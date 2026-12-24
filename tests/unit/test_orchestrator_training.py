@@ -208,6 +208,7 @@ def _deps(tmp_path, registry, gx_ok=True):
             offline, "cicids2017", end, n, refs, direct_historical(offline, "cicids2017")
         ),
         validator=GX(),
+        get_rollout_mode=lambda ds: modes[-1] if modes else "champion_only",
         set_rollout_mode=lambda ds, mode: modes.append(mode),
         report_status=lambda tid, status: statuses.append(status),
         model_config=model_cfg,
@@ -294,3 +295,35 @@ def test_retraining_flow_refuses_to_replace_an_existing_challenger(tmp_path):
     assert second["status"] == "skipped_active_challenger"
     assert registry.versions == versions_before and modes == ["shadow"]
     assert statuses[-1] == "skipped_active_challenger"
+
+
+def test_a_failed_shadow_call_does_not_block_later_retraining(tmp_path):
+    """Regression: a run that failed before shadow left a challenger that blocked later runs."""
+    registry = FakeRegistry(tmp_path)
+    deps, statuses, modes = _deps(tmp_path, registry)
+    start_shadow = deps.set_rollout_mode
+
+    def unreachable(_dataset, _mode):
+        raise ConnectionError("serving is restarting")
+
+    deps.set_rollout_mode = unreachable
+    with pytest.raises(ConnectionError):
+        run_retraining(PARAMS, deps)
+    deps.set_rollout_mode = start_shadow
+    second = run_retraining({**PARAMS, "trigger_id": "t2"}, deps)
+    assert second["status"] == STATUS_REGISTERED and statuses == [STATUS_REGISTERED]
+    assert modes == ["shadow"]
+    assert registry.aliases[(model_name("cicids2017"), CHALLENGER)] == second["challenger_version"]
+
+
+def test_retraining_reads_the_rollout_mode_the_admin_api_sets(monkeypatch):
+    from driftguard.common.settings import Settings
+    from driftguard.serving.admin import set_mode
+    from driftguard.training.deps import rollout_reader
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr("redis.Redis.from_url", lambda *args, **kwargs: redis)
+    get_mode = rollout_reader(Settings(_env_file=None))
+    assert get_mode("cicids2017") == "champion_only"
+    set_mode(redis, "cicids2017", "shadow")
+    assert get_mode("cicids2017") == "shadow"

@@ -56,6 +56,16 @@ def feast_historical(settings: Settings):
     return historical
 
 
+def rollout_reader(settings: Settings):
+    """Return `get_mode(dataset)` reading the rollout mode that the serving router follows."""
+    from redis import Redis
+
+    from driftguard.orchestrator.triggers import ROLLOUT_KEY
+
+    redis = Redis.from_url(settings.redis_url, decode_responses=True)
+    return lambda dataset: redis.get(ROLLOUT_KEY.format(dataset=dataset)) or "champion_only"
+
+
 def rollout_setter(settings: Settings):
     """Return `set_mode(dataset, mode)` calling the token-protected serving admin API."""
 
@@ -109,6 +119,7 @@ def build_retrain_deps(dataset: str, settings: Settings) -> RetrainDeps:
             offline, dataset, end_ms, n, refs, historical
         ),
         validator=validator,
+        get_rollout_mode=rollout_reader(settings),
         set_rollout_mode=rollout_setter(settings),
         report_status=status_reporter(settings),
         model_config=load_config(settings.config_path("model.yaml")).data,

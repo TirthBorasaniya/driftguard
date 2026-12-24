@@ -20,6 +20,7 @@ from driftguard.common.mlflow_client import (
     features_json,
     model_name,
 )
+from driftguard.orchestrator.triggers import ACTIVE_ROLLOUT_MODES
 from driftguard.training.evaluate import evaluate_scores
 from driftguard.training.export import onnx_scores, onnx_session, parity_check, to_onnx_bytes
 from driftguard.training.train import (
@@ -182,6 +183,7 @@ class RetrainDeps:
     registry: Any
     build_window: Any
     validator: Any
+    get_rollout_mode: Any
     set_rollout_mode: Any
     report_status: Any
     model_config: dict[str, Any]
@@ -211,8 +213,12 @@ def run_retraining(params: dict[str, Any], deps: RetrainDeps) -> dict[str, Any]:
     """
     dataset, trigger_id = params["dataset"], params["trigger_id"]
     cfg = deps.retrain_config
-    if deps.registry.get_alias(model_name(dataset), CHALLENGER) is not None:
-        # never replace the challenger of an in-flight shadow or canary stage
+    if (
+        deps.registry.get_alias(model_name(dataset), CHALLENGER) is not None
+        and deps.get_rollout_mode(dataset) in ACTIVE_ROLLOUT_MODES
+    ):
+        # never replace the challenger of an in-flight shadow or canary stage; a challenger without
+        # a stage was left by a run that failed before shadow started, and this run replaces it
         deps.report_status(trigger_id, STATUS_ACTIVE_CHALLENGER)
         return {"trigger_id": trigger_id, "status": STATUS_ACTIVE_CHALLENGER}
     frame = deps.build_window(int(params["window_end_ms"]), int(cfg["train_window_labeled"]))
