@@ -206,6 +206,13 @@ class RolloutController:
 
     def step(self) -> dict[str, Any] | None:
         """Advance the state machine; returns a decision record when an action was taken."""
+        record = admin.finish_interrupted_move(
+            self.registry, self.redis, self.dataset, self.log_path
+        )
+        if record is not None:
+            self.decisions.append(record)
+            logger.warning("interrupted_alias_move_finished", action=record["action"])
+            return record
         self._sync_challenger()
         mode = self.mode()
         if mode == "shadow" and self.challenger_version is not None:

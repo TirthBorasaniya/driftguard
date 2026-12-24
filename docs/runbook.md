@@ -22,7 +22,8 @@ make rollback DATASET=cicids2017
 
 This calls `POST /admin/rollback`, which moves `previous_champion` to `champion` and returns to
 `champion_only`. The serving watcher swaps sessions within 10 s. The change is appended to
-`results/promotions.jsonl`. It fails with a conflict when no previous champion exists.
+`results/promotions.jsonl`. It fails with a conflict when no previous champion exists. A rollback
+that fails part-way can be run again, and it cancels a promotion that a crash interrupted.
 
 ## Pause or resume retraining
 

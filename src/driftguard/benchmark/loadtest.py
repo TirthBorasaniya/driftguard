@@ -328,9 +328,10 @@ def reset_step_state(redis_client, registry, dataset: str) -> None:
     stream-feature window state.
     """
     from driftguard.common.mlflow_client import CHALLENGER, model_name
+    from driftguard.serving.admin import set_mode
 
     registry.delete_alias(model_name(dataset), CHALLENGER)
-    redis_client.set(f"dg:rollout:{dataset}", "champion_only")
+    set_mode(redis_client, dataset, "champion_only")
     clear_prefix(redis_client, "dg:seen:")
     clear_prefix(redis_client, "dg:sf:")
 

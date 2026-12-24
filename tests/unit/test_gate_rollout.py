@@ -1,5 +1,7 @@
 """Tests for the bootstrap gate and the rollout controller state machine."""
 
+import contextlib
+
 import fakeredis
 import numpy as np
 import pytest
@@ -13,6 +15,8 @@ from driftguard.orchestrator.rollout import (
     evaluate_guardrails,
     guardrail_queries,
 )
+from driftguard.orchestrator.triggers import TriggerStore, handle_drift_event
+from driftguard.serving import admin
 from driftguard.training.gate import average_precision_rows, paired_bootstrap_delta, shadow_gate
 
 from .fakes import FakeRegistry
@@ -207,3 +211,153 @@ def test_canary_rolls_back_after_repeated_missing_guardrail_data(tmp_path):
     assert rolled["breaches"] == ["guardrail_data_unavailable"]
     assert registry.get_alias(NAME, CHALLENGER) is None
     assert redis.get("dg:rollout:cicids2017") == "champion_only"
+
+
+# ----- alias moves interrupted by a crash -----
+
+HEALTHY = {"histogram_quantile": 0.01, "scoring_errors": 0.0, "positive_decisions": 1.0}
+MODE = "dg:rollout:cicids2017"
+
+
+class Killed(BaseException):
+    """The process dies instead of performing its next write."""
+
+
+def _kill_after(patch, registry, redis, writes):
+    """Let `writes` writes through, then die. Alias moves, Redis writes, and the log all count."""
+    remaining = iter(range(writes))
+
+    def guard(write):
+        def guarded(*args, **kwargs):
+            if next(remaining, None) is None:
+                raise Killed
+            return write(*args, **kwargs)
+
+        return guarded
+
+    make_pipeline = redis.pipeline
+
+    def pipeline(*args, **kwargs):
+        pipe = make_pipeline(*args, **kwargs)
+        pipe.execute = guard(pipe.execute)
+        return pipe
+
+    for target, name in (
+        (registry, "set_alias"),
+        (registry, "delete_alias"),
+        (redis, "set"),
+        (redis, "delete"),
+        (admin, "append_promotion"),
+    ):
+        patch.setattr(target, name, guard(getattr(target, name)))
+    patch.setattr(redis, "pipeline", pipeline)
+
+
+def _in_canary(tmp_path, values):
+    """Version 2 serves, 1 is the rollback target, and 3 has collected enough canary traffic."""
+    controller, registry, redis = _controller(tmp_path, values=values)
+    registry.register("cicids2017", {}, {"threshold": 0.0})
+    for alias, version in ((PREVIOUS, "1"), (CHAMPION, "2"), (CHALLENGER, "3")):
+        registry.set_alias(NAME, alias, version)
+    redis.set(MODE, "canary")
+    _canary_traffic(controller)
+    return controller, registry, redis
+
+
+def _canary_traffic(controller, n=150):
+    controller.on_predictions(
+        [{"event_id": f"c{i}", "model_alias": "challenger", "shadow_score": None} for i in range(n)]
+    )
+
+
+def _restarted(controller):
+    """A new controller process over the same registry, Redis, and log."""
+    return RolloutController(
+        controller.dataset,
+        controller.config,
+        controller.registry,
+        controller.redis,
+        controller.log_path,
+        controller.query,
+        controller.clock,
+    )
+
+
+def _aliases(registry):
+    return {a: registry.aliases.get((NAME, a)) for a in (PREVIOUS, CHAMPION, CHALLENGER)}
+
+
+@pytest.mark.parametrize("writes", range(7))
+def test_promotion_killed_at_any_write_is_finished_on_restart(tmp_path, monkeypatch, writes):
+    """Regression: a restart after a half-done promotion replaced the rollback target."""
+    controller, registry, redis = _in_canary(tmp_path, HEALTHY)
+    with monkeypatch.context() as patch, contextlib.suppress(Killed):
+        _kill_after(patch, registry, redis, writes)
+        controller.step()
+    restarted = _restarted(controller)
+    _canary_traffic(restarted)
+    restarted.step()
+    assert _aliases(registry) == {PREVIOUS: "2", CHAMPION: "3", CHALLENGER: None}
+    assert redis.get(MODE) == "champion_only"
+    log = tmp_path / "promotions.jsonl"
+    promoted = [e for e in read_promotions(log) if e["action"] == "promote"]
+    assert promoted and promoted[-1]["previous_champion"] == "2"
+    assert promoted[-1]["canary_events"] == 150  # the evidence survives the crash too
+    assert admin.rollback(registry, redis, "cicids2017", log)["champion"] == "2"
+
+
+@pytest.mark.parametrize("writes", range(6))
+def test_decline_killed_at_any_write_does_not_block_retraining(tmp_path, monkeypatch, writes):
+    """Regression: the mode stayed `canary` with no challenger, so every drift event was skipped."""
+    controller, registry, redis = _in_canary(tmp_path, {**HEALTHY, "histogram_quantile": 0.2})
+    with monkeypatch.context() as patch, contextlib.suppress(Killed):
+        _kill_after(patch, registry, redis, writes)
+        controller.step()
+    _restarted(controller).step()
+    assert _aliases(registry) == {PREVIOUS: "1", CHAMPION: "2", CHALLENGER: None}
+    actions = [e["action"] for e in read_promotions(tmp_path / "promotions.jsonl")]
+    assert "canary_rolled_back" in actions
+    event = {"dataset": "cicids2017", "window_id": "w", "detected_at": 1, "signals": {}}
+    store = TriggerStore(tmp_path / "o.db")
+    assert handle_drift_event(event, store, redis, lambda p: "run-1").status == "submitted"
+
+
+@pytest.mark.parametrize("writes", range(7))
+def test_restart_never_undoes_a_rollback_of_a_half_done_promotion(tmp_path, monkeypatch, writes):
+    controller, registry, redis = _in_canary(tmp_path, HEALTHY)
+    with monkeypatch.context() as patch, contextlib.suppress(Killed):
+        _kill_after(patch, registry, redis, writes)
+        controller.step()
+    admin.rollback(registry, redis, "cicids2017", tmp_path / "promotions.jsonl")
+    after_rollback = _aliases(registry)
+    assert after_rollback[CHAMPION] in ("1", "2") and after_rollback[CHALLENGER] is None
+    restarted = _restarted(controller)
+    _canary_traffic(restarted)
+    restarted.step()
+    assert _aliases(registry) == after_rollback
+    assert redis.get(MODE) == "champion_only"
+
+
+def test_promotion_keeps_the_rollback_target_when_the_stored_move_is_lost(tmp_path):
+    """Redis may lose its last second of writes in a power cut, after MLflow moved the aliases."""
+    controller, registry, _ = _in_canary(tmp_path, HEALTHY)
+    registry.set_alias(NAME, PREVIOUS, "2")
+    registry.set_alias(NAME, CHAMPION, "3")
+    controller.step()
+    assert _aliases(registry) == {PREVIOUS: "2", CHAMPION: "3", CHALLENGER: None}
+
+
+@pytest.mark.parametrize("writes", range(6))
+def test_rollback_killed_at_any_write_can_be_repeated(tmp_path, monkeypatch, writes):
+    controller, registry, redis = _in_canary(tmp_path, HEALTHY)
+    log = tmp_path / "promotions.jsonl"
+    with monkeypatch.context() as patch, contextlib.suppress(Killed):
+        _kill_after(patch, registry, redis, writes)
+        admin.rollback(registry, redis, "cicids2017", log)
+    if registry.get_alias(NAME, PREVIOUS) is not None:
+        admin.rollback(registry, redis, "cicids2017", log)
+    restarted = _restarted(controller)
+    _canary_traffic(restarted)
+    restarted.step()
+    assert _aliases(registry) == {PREVIOUS: None, CHAMPION: "1", CHALLENGER: None}
+    assert redis.get(MODE) == "champion_only"
