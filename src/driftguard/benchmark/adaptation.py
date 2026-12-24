@@ -21,11 +21,14 @@ from driftguard.common.mlflow_client import (
 )
 from driftguard.common.promotions import read_promotions
 from driftguard.common.settings import REPO_ROOT, get_settings
+from driftguard.serving.admin import set_mode
 
 # ============= Constants =============
 
 logger = get_logger("benchmark.e4")
 PAUSE_KEY = "dg:retrain:paused:{dataset}"
+# services that keep stream state in memory: closed months, drift counters, shadow pairs
+STATEFUL_SERVICES = ("monitor", "orchestrator")
 
 
 # ============= Metrics from collected streams =============
@@ -106,7 +109,7 @@ def reset_for_run(dataset: str, initial_version: str, redis_client, registry) ->
     registry.set_alias(name, CHAMPION, initial_version)
     registry.delete_alias(name, CHALLENGER)
     registry.delete_alias(name, PREVIOUS)
-    redis_client.set(f"dg:rollout:{dataset}", "champion_only")
+    set_mode(redis_client, dataset, "champion_only")
     redis_client.delete(PAUSE_KEY.format(dataset=dataset))
     cursor = 0
     while True:
@@ -115,6 +118,16 @@ def reset_for_run(dataset: str, initial_version: str, redis_client, registry) ->
             redis_client.delete(*keys)
         if cursor == 0:
             break
+
+
+def recreate_stateful_services(dataset: str) -> None:
+    """
+    Recreate the monitor and the orchestrator so that a pass starts without the last one's state.
+
+    Every pass replays the same months. A monitor that has closed a month drops its events as
+    late, so a second pass through the same process evaluates no window and can never retrain.
+    """
+    compose("up", "-d", "--force-recreate", "--wait", *STATEFUL_SERVICES, dataset=dataset)
 
 
 class StreamCollector:
@@ -222,6 +235,7 @@ def run_mode(
     reset_for_run(dataset, initial, redis_client, registry)
     if mode == "static":
         redis_client.set(PAUSE_KEY.format(dataset=dataset), "operator:e4-static")
+    recreate_stateful_services(dataset)
     started_ms = int(time.time() * 1000)
     collector = StreamCollector(dataset, started_ms)
     thread = threading.Thread(target=collector.run, daemon=True)

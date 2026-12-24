@@ -16,7 +16,8 @@ DEFAULT_CONFIG = REPO_ROOT / "configs" / "eval" / "e4.yaml"
 NOTES = (
     "Live Compose stack. Kyoto: initial champion trained on 2006 and 2007, stream 2008 to 2015 "
     "replayed twice from the same initial champion, static (retraining paused by an operator "
-    "flag) and adaptive (full policy). CICIDS2017: initial champion on Monday and Tuesday, full "
+    "flag) and adaptive (full policy). The monitor and the orchestrator are recreated before each "
+    "pass. CICIDS2017: initial champion on Monday and Tuesday, full "
     "week streamed with the policy enabled. PR-AUC is computed on the served score."
 )
 
