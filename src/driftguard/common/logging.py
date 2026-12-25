@@ -102,5 +102,11 @@ def configure_logging(service: str, level: str = "INFO") -> structlog.stdlib.Bou
 
 
 def get_logger(service: str = "driftguard") -> structlog.stdlib.BoundLogger:
-    """Return a logger bound to a service name without reconfiguring structlog."""
-    return structlog.get_logger().bind(service=service)
+    """
+    Return a logger for a service without reconfiguring structlog.
+
+    The logger reads the configuration at every call. Modules create theirs at import, before
+    `configure_logging` runs; one bound at that moment would keep the default format, without the
+    level filter and the IP redaction.
+    """
+    return structlog.get_logger(service=service)

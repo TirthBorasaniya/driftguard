@@ -4,9 +4,10 @@ import json
 import logging
 
 import pytest
+import structlog
 
 from driftguard.common.config import load_config
-from driftguard.common.logging import REDACTED, configure_logging, redact_value
+from driftguard.common.logging import REDACTED, configure_logging, get_logger, redact_value
 from driftguard.common.settings import Settings
 
 pytestmark = pytest.mark.unit
@@ -45,3 +46,17 @@ def test_logger_never_emits_ip(capsys):
     record = json.loads(out)
     assert "10.0.0.9" not in out and "172.16.5.4" not in out
     assert record["service"] == "test" and record["event"] == "scored" and "ts" in record
+
+
+def test_loggers_created_at_import_follow_the_configuration(capsys):
+    """Modules create their logger before the service configures logging."""
+    structlog.reset_defaults()
+    logger = get_logger("module")
+    configure_logging("test", "WARNING")
+    logger.info("hidden", src_ip="10.0.0.9")
+    logger.warning("shown", src_ip="10.0.0.9")
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert len(lines) == 1
+    record = json.loads(lines[0])
+    assert record["event"] == "shown" and record["service"] == "module"
+    assert record["src_ip"] == REDACTED
