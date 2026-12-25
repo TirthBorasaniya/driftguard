@@ -24,6 +24,8 @@ dependencies = [
     "confluent-kafka[avro,schemaregistry]==2.16.0",
     "fastavro==1.13.1",
     "redis==4.6.0",
+    "sqlalchemy==2.1.4",
+    "alembic==1.20.0",
     "fastapi==0.143.1",
     "uvicorn[standard]==0.34.0",
     "httpx==0.28.1",
