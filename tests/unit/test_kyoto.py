@@ -1,5 +1,7 @@
 """Tests for the Kyoto adapter: leakage exclusions, labels, bins, categories, month windows."""
 
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -104,3 +106,34 @@ def test_non_contiguous_input_index_does_not_misalign_columns():
     assert frame["label"].tolist() == reference["label"].tolist()
     assert frame["duration_bin"].tolist() == reference["duration_bin"].tolist()
     assert frame["event_id"].tolist() == reference["event_id"].tolist()
+
+
+def test_arrays_hold_the_same_rows_in_the_same_order_as_the_frame(tmp_path):
+    base = dataset_config("kyoto")
+    raw, processed = tmp_path / "raw", tmp_path / "processed"
+    folders = {"raw_dir": str(raw), "member_dir": "", "processed_dir": str(processed)}
+    config = replace(base, data={**base.data, **folders})
+    raw.mkdir()
+    for year in (2006, 2007):
+        frame = raw_frame()
+        # equal times within a file keep their row order
+        frame["14"] = (
+            frame["14"]
+            .str.replace("2006", str(year))
+            .replace(f"{year}1229 03:40:01", f"{year}1226 22:44:18")
+        )
+        frame.to_parquet(raw / f"{year}_subset.parquet")
+    arrays = kyoto.load_arrays([2006, 2007], config)
+    frame = kyoto.load_years([2006, 2007], config)
+    assert arrays.features == feature_names("kyoto") and len(arrays.label) == len(frame) == 10
+    np.testing.assert_array_equal(arrays.x, frame[arrays.features].to_numpy(np.float32))
+    np.testing.assert_array_equal(arrays.label, frame["label"])
+    np.testing.assert_array_equal(arrays.event_time, frame["event_time"])
+
+    # both years are cached now, so neither a second load nor another range reads this file again
+    (raw / "2006_subset.parquet").write_bytes(b"")
+    np.testing.assert_array_equal(kyoto.load_arrays([2006, 2007], config).x, arrays.x)
+    np.testing.assert_array_equal(kyoto.load_arrays([2006], config).x, arrays.x[:5])
+    edited = replace(config, sha256="0" * 64)
+    with pytest.raises(Exception, match="(?i)parquet"):
+        kyoto.load_arrays([2006, 2007], edited)

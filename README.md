@@ -190,13 +190,27 @@ Reproduce with `make eval-e5`.
 <!-- results:e5_gate:start -->
 <!-- results:e5_gate:end -->
 
+### E6 Recovery policy (Kyoto 2006+)
+
+An offline replay of 2008 to 2015 compares five ways to maintain the model: never retrain, retrain
+every month and always deploy, retrain every month behind a ranking gate, the live drift policy, and
+a recovery policy that explains a loss of quality by traffic type and then waits, resets the
+threshold, retrains, rolls back, or asks a person. `docs/evaluation-protocol.md` fixes the settings,
+metrics, and success criteria. Settings are chosen on 2008 to 2010. The report years 2011 to 2015
+had been looked at during the design, so they are not an untouched test. Reproduce with
+`make download-kyoto && make eval-e6-tune`, then commit the result and run `make eval-e6`.
+
+<!-- results:e6_recovery:start -->
+<!-- results:e6_recovery:end -->
+
 ## Design decisions
 
 `DECISIONS.md` records each significant choice with its alternatives. The main ones:
 asynchronous retraining through a Prefect deployment (D-007), leased idempotency claims (D-003),
 alias-based serving and rollback (D-005), a paired-bootstrap promotion gate, Redis for window state
-instead of a JVM stream processor (D-014), and a partitioned-parquet offline store behind the
-Feast `PushSource` (D-006).
+instead of a JVM stream processor (D-014), a partitioned-parquet offline store behind the
+Feast `PushSource` (D-006), and a recovery policy that acts on labelled error rates per traffic
+type (D-028 to D-032).
 
 ## Limitations
 
@@ -215,6 +229,8 @@ Feast `PushSource` (D-006).
   subset is dominated by attacks.
 - E2 runs offline on shuffled base segments and uses event-count windows for both datasets; live
   Kyoto monitoring uses calendar months.
+- The recovery policy, the decision log, and the ranking gate run in the E6 replay only. The live
+  stack still uses the drift policy and the PR-AUC gate.
 - Kafka runs a single broker with replication factor 1, and the kind cluster is a single node.
 - Evidently costs about 0.6 s per window at the default sample size, which bounds how fast the
   monitor can close windows on large streams.

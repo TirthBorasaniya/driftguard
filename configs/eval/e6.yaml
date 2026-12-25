@@ -1,0 +1,39 @@
+# E6 recovery policy against fixed retraining schedules and the live policy, on Kyoto 2006+.
+# docs/evaluation-protocol.md explains every value. The tuning stage reads 2006 to 2010 only.
+version: 1
+dataset: kyoto
+policy_config: configs/recovery_policy.yaml
+live_configs:
+  model: configs/model.yaml
+  drift_policy: configs/drift_policy.yaml
+  retrain: configs/retrain.yaml
+  rollout: configs/rollout.yaml
+history_years: [2006, 2007]
+tuning: {years: [2008, 2009, 2010], breaks: ["2009-04", "2009-11"]}
+report: {years: [2011, 2012, 2013, 2014, 2015], breaks: ["2013-06", "2014-08"]}
+arms: [static, monthly, monthly_gated, drift_triggered, policy]
+# a seed sets the label delays, the LightGBM seed, and the monitoring sample
+seeds: {tuning: [1, 2, 3], final: [1, 2, 3, 4, 5], sensitivity: [1]}
+# events between an event and its label
+label_delay: {min: 2000, max: 10000}
+grid:
+  # recipe shared by every arm that retrains, except the live policy, which keeps its own
+  recipe:
+    training: {window_days: [30, 60, 90, 180], max_rows_per_class: [20000, 60000]}
+  policy:
+    limits: {false_alarm_rate: [0.02, 0.03, 0.05], recall_drop: [0.05, 0.10, 0.20]}
+    wait: {confirm_days: [3, 7]}
+selection:
+  # policy settings this close to monthly retraining count as equal; the fewest model changes win
+  roc_auc_tolerance: 0.005
+metrics:
+  # events of one model in one month are left out below this many rows of a class
+  min_rows_per_class: 100
+  bootstrap: {resamples: 1000, block_days: 7, seed: 11}
+  break_mix: {before_days: 28, after_days: 3}
+  recovery: {window_days: 7, horizon_days: 180}
+# a month is below target when it is this far below the median month of the monthly arm in the
+# tuning years
+targets: {roc_auc: 0.05, recall_at_budget: 0.15}
+# largest loss against monthly retraining that still counts as a tie
+margins: {roc_auc: 0.01, recall_at_budget: 0.03}

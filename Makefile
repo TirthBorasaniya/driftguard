@@ -143,6 +143,15 @@ eval-e4:
 	$(PY) scripts/eval_e4.py
 	$(PY) scripts/render_results.py
 
+.PHONY: eval-e6-tune eval-e6
+
+eval-e6-tune:
+	$(PY) scripts/eval_e6.py --stage tune
+
+eval-e6:
+	$(PY) scripts/eval_e6.py --stage final
+	$(PY) scripts/render_results.py
+
 .PHONY: k8s-up k8s-down loadtest-k8s k8s-validate chart-files
 
 HELM ?= $(if $(wildcard .cache/bin/helm),.cache/bin/helm,helm)

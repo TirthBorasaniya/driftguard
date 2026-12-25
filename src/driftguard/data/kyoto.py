@@ -1,6 +1,7 @@
 """Kyoto 2006+ adapter over the AnoShift parquet subsets."""
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -81,7 +82,8 @@ def check_no_leakage(columns: list[str], config: LoadedConfig) -> None:
         raise ValueError(f"leakage columns requested as features: {leaked}")
 
 
-def transform(raw: pd.DataFrame, source_file: str, config: LoadedConfig) -> tuple[pd.DataFrame, dict]:
+def transform(raw: pd.DataFrame, source_file: str, config: LoadedConfig,
+              o_event_ids: bool = True) -> tuple[pd.DataFrame, dict]:
     """
     Convert one AnoShift frame into the adapter output.
 
@@ -93,6 +95,8 @@ def transform(raw: pd.DataFrame, source_file: str, config: LoadedConfig) -> tupl
         File name used in event ids.
     config : LoadedConfig
         Loaded `configs/data/kyoto.yaml`.
+    o_event_ids : bool
+        Add the `event_id` and `month` text columns; replays on arrays need neither.
 
     Returns
     -------
@@ -139,8 +143,11 @@ def transform(raw: pd.DataFrame, source_file: str, config: LoadedConfig) -> tupl
     frame = frame.loc[valid].copy()
     names = [spec["name"] for spec in specs]
     frame[names] = frame[names].astype("float32")
-    frame.insert(0, "event_id", make_event_ids(DATASET, source_file, frame["row_index"].to_numpy()))
-    frame["month"] = pd.to_datetime(frame["event_time"], unit="ms", utc=True).dt.strftime("%Y-%m")
+    if o_event_ids:
+        ids = make_event_ids(DATASET, source_file, frame["row_index"].to_numpy())
+        frame.insert(0, "event_id", ids)
+        times = pd.to_datetime(frame["event_time"], unit="ms", utc=True)
+        frame["month"] = times.dt.strftime("%Y-%m")
     report = {"rows_read": len(raw), "dropped_invalid": int((~valid).sum()),
               "rows_kept": len(frame), "unseen_categories": unseen}
     logger.info("kyoto_file_loaded", source_file=source_file, **report)
@@ -198,3 +205,47 @@ def load_stream(config: LoadedConfig | None = None, o_run_from_scratch: bool = F
     """The streamed years (2008 to 2015 by default) in event-time order."""
     config = config or dataset_config(DATASET)
     return load_years(list(config["stream_years"]), config, o_run_from_scratch)
+
+
+@dataclass(frozen=True)
+class EventArrays:
+    """Events in time order as parallel arrays."""
+
+    features: list[str]
+    x: np.ndarray
+    label: np.ndarray
+    event_time: np.ndarray
+
+
+def load_arrays(years: list[int], config: LoadedConfig | None = None,
+                o_run_from_scratch: bool = False) -> EventArrays:
+    """
+    The rows of `load_years` in the same order, without its text columns.
+
+    A replay of ten years needs only numbers, and a frame with event ids for ten million rows does
+    not fit in memory next to the models. Each year is cached once and compressed, so ranges that
+    overlap share the files. The cache folder carries the config digest, so an edited feature list
+    or vocabulary is never served from old arrays.
+    """
+    config = config or dataset_config(DATASET)
+    names = [spec["name"] for spec in config["features"]]
+    folder = REPO_ROOT / config["processed_dir"] / f"arrays_{config.sha256[:12]}"
+    columns: dict[str, list[np.ndarray]] = {"x": [], "label": [], "event_time": []}
+    for year in sorted(years):
+        path = folder / f"{year}.npz"
+        if o_run_from_scratch or not path.exists():
+            source = year_path(year, config)
+            frame, _ = transform(pd.read_parquet(source), source.name, config, o_event_ids=False)
+            folder.mkdir(parents=True, exist_ok=True)
+            partial = folder / f"{year}.partial.npz"
+            np.savez_compressed(partial, x=frame[names].to_numpy(np.float32),
+                                label=frame["label"].to_numpy(np.int8),
+                                event_time=frame["event_time"].to_numpy(np.int64))
+            partial.replace(path)
+        with np.load(path) as saved:
+            for name, parts in columns.items():
+                parts.append(saved[name])
+    joined = {name: np.concatenate(columns.pop(name)) for name in list(columns)}
+    # files are read in name order, so a stable sort keeps source file and row index as ties
+    order = np.argsort(joined["event_time"], kind="stable")
+    return EventArrays(names, *(joined.pop(name)[order] for name in ("x", "label", "event_time")))

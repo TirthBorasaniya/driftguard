@@ -65,6 +65,22 @@ stateDiagram-v2
   ChampionOnly --> ChampionOnly: rollback restores previous_champion
 ```
 
+## Recovery policy (offline)
+
+`driftguard.recovery` holds a second policy that so far runs only in the E6 replay. It reads labelled
+decisions from the decision log instead of drift signals:
+
+1. `segments` names the traffic type of an event from columns that the source config lists.
+2. `controller` compares the false-alarm and miss rates of the serving model with its limits, waits
+   until an excursion is confirmed, and explains it by segment.
+3. It then resets the threshold, or trains a candidate and starts a `trial` against the serving
+   model, and it can bring the replaced model back. When it runs out of evidence or time it asks a
+   person.
+
+The controller talks to its surroundings through four calls (read labelled decisions, train, score,
+deploy), so the replay and a live service can share it. See D-028 to D-032 and
+`docs/evaluation-protocol.md`.
+
 ## Kubernetes
 
 The same images run on kind. Strimzi runs Kafka in KRaft mode with the topics as `KafkaTopic`
