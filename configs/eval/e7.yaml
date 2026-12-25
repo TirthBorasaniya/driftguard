@@ -1,0 +1,55 @@
+# E7 injected breaks: does the policy name the right cause, how fast does it act, and does a segment
+# hold help? docs/evaluation-protocol.md explains every value. Nothing here reads events after 2010.
+version: 1
+# real days that the scenarios are built from
+years: [2008, 2009, 2010]
+scenarios:
+  # days that train the first model, then days that are served
+  history_days: 30
+  served_days: 75
+  # the break falls at a random moment of one of these served days
+  break_day: [25, 40]
+  # a segment that is removed or shifted holds this much of the events, and this much of the events
+  # in the class that is shifted
+  large_share: 0.10
+  class_share: 0.02
+  # an added segment was rarer than this; besides segments of the source, it can be a new service
+  rare_share: 0.01
+  new_segments: [tcp/unknown, udp/unknown]
+  # added events relative to the events after the break, and the shifted part of a class
+  added_share: [0.1, 0.5]
+  shifted_share: [0.3, 1.0]
+# the policy and the hold are tuned on one set of scenarios and tested on another
+tuning: {first_seed: 10000, kinds: {none: 40, remove: 20, add: 40, shift: 60}}
+test: {first_seed: 20000, kinds: {none: 80, remove: 60, add: 100, shift: 200}}
+# what an earlier rule chose (fewest model changes); the policy may not act more often than this on
+# quiet days, and the test reports both
+previous_policy:
+  training: {window_days: 180, max_rows_per_class: 60000}
+  limits: {false_alarm_rate: 0.02, recall_drop: 0.20}
+  wait: {confirm_days: 7}
+# errors and actions are counted for this many days around a break; a break is harmful when it raises
+# the errors of the first model, left alone, by this factor
+break_days: 30
+harmful_ratio: 1.5
+# a new model or threshold is useful when it makes this much fewer wrong decisions over the next days
+useful: {days: 7, fewer_errors: 0.1}
+# settings of the segment hold
+grid:
+  surge: {factor: [2, 5, 10, 20], min_share: [0.02, 0.05]}
+  evidence: {blame: [0.5, 0.7, 0.9]}
+# settings of the hold this close to the highest net benefit count as equal; the one that names the
+# fewest causes on quiet days wins
+selection: {benefit_tolerance: 0.05}
+# reviewing this many events costs as much as one wrong decision
+reviews_per_error: 5
+caps: [0.02, 0.05, 0.10]
+# does the hold still help with worse reviewers, and when a wrong decision is worth more or less?
+sensitivity:
+  reviewers:
+    right, next day: {error_rate: 0.0, days: 1}
+    10% wrong, next day: {error_rate: 0.1, days: 1}
+    right, after 3 days: {error_rate: 0.0, days: 3}
+    10% wrong, after 3 days: {error_rate: 0.1, days: 3}
+  reviews_per_error: [2, 5, 10, 20]
+bootstrap: {resamples: 2000, block_days: 7, seed: 11}

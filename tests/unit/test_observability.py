@@ -245,8 +245,9 @@ def test_headline_lists_every_guarantee_with_a_results_file(tmp_path):
         "e4_adaptation",
         "e5_gate",
         "e6_recovery",
+        "e7_injected_breaks",
     }
-    assert len(HEADLINE_ROWS) == 8
+    assert len(HEADLINE_ROWS) == 9
     assert render_headline(tmp_path) == ""
     metrics = {"challengers": {"better": {"decision": "promote"}}, "all_match_expected": True}
     write_results("e5_gate", metrics, None, results_dir=tmp_path)

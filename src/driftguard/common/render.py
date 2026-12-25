@@ -497,6 +497,7 @@ E6_ARMS = {
     "error_triggered": "Error-triggered, ranking gate",
     "drift_triggered": "Live policy (drift signals, PR-AUC gate)",
     "policy": "Recovery policy",
+    "policy_hold": "Recovery policy with segment hold",
 }
 
 
@@ -508,18 +509,97 @@ def _interval(comparison: dict[str, Any]) -> str:
     )
 
 
-def _e6_recovery_rows(recovery: dict[str, list[dict[str, int | None]]]) -> list[list[Any]]:
-    """Days to recover per break: median over the seeds that recovered, and how many did not."""
+def _median_days(values: list[float | None]) -> str:
+    """Median over the runs that got there, and how many did not."""
+    days = sorted(value for value in values if value is not None)
+    missing = len(values) - len(days)
+    if not days:
+        return "never"
+    note = f" (never in {missing} of {len(values)})" if missing else ""
+    return f"{days[len(days) // 2]:.0f}{note}"
+
+
+def _e6_break_tables(
+    breaks: dict[str, list[dict[str, dict[str, Any]]]], arms: list[str]
+) -> list[str]:
+    """One table per break: how long each arm needed, and its errors and reviews meanwhile."""
+    parts = []
+    for day in breaks[arms[0]][0]:
+        rows = []
+        for arm in arms:
+            runs = [run[day] for run in breaks[arm]]
+            counts = [
+                f"{sum(run[name] for run in runs) / len(runs):,.0f} "
+                f"({sum(run[f'{name}_rate'] or 0 for run in runs) / len(runs):.1%})"
+                for name in ("false_alarms", "missed", "reviews")
+            ]
+            days = [
+                _median_days([run[n] for run in runs])
+                for n in ("first_useful_action", "recovery_days")
+            ]
+            rows.append([E6_ARMS[arm], *days, *counts])
+        headers = [
+            "Arm",
+            "Days to the first useful action",
+            "Days until ROC-AUC is back at the target",
+            "False alarms",
+            "Missed attacks",
+            "Reviews",
+        ]
+        parts += [
+            f"Break of {day}, errors and reviews in the first 30 days (share of normal events, "
+            "attacks, and all events):",
+            "",
+            table(headers, rows),
+            "",
+        ]
+    return parts
+
+
+def _benefit_table(variants: dict[str, dict[str, dict[str, Any]]], titles: dict[str, str]) -> str:
+    """What the reviews of the hold and of the baseline are worth on each source of events."""
     rows = []
-    for day in next(iter(recovery.values()))[0]:
+    for source, title in titles.items():
+        for name, by_source in variants.items():
+            item = by_source[source]
+            label = (
+                "Same reviews nearest the threshold"
+                if name == "nearest_threshold"
+                else f"Hold, at most {float(name):.0%} reviewed"
+            )
+            found = item["review_yield"]
+            rows.append(
+                [
+                    f"{label}, {title}",
+                    f"{item['review_share']:.2%}",
+                    "n/a" if found is None else f"{found:.0%}",
+                    f"{item['errors_avoided'] / max(item['errors'], 1):.1%}",
+                    f"{item['net_per_1000_events']:+.2f} [{item['low']:+.2f}, {item['high']:+.2f}]",
+                ]
+            )
+    headers = [
+        "",
+        "Events reviewed",
+        "Reviews that avoided a wrong decision",
+        "Wrong decisions avoided",
+        "Net wrong decisions avoided per 1,000 events",
+    ]
+    return table(headers, rows)
+
+
+def _still_helps_table(
+    still_helps: dict[str, dict[str, dict[str, Any]]], titles: dict[str, str]
+) -> str:
+    """Whether the hold helps for every kind of reviewers and price, with its net benefit."""
+    prices = list(next(iter(still_helps.values())))
+    rows = []
+    for reviewers, by_price in still_helps.items():
         cells = []
-        for runs in recovery.values():
-            days = sorted(run[day] for run in runs if run[day] is not None)
-            missing = len(runs) - len(days)
-            note = f" (not reached: {missing} of {len(runs)} seeds)" if missing else ""
-            cells.append(f"{days[len(days) // 2]}{note}" if days else "not reached")
-        rows.append([day, *cells])
-    return rows
+        for item in by_price.values():
+            values = " / ".join(f"{item[s]['net_per_1000_events']:+.1f}" for s in titles)
+            cells.append(f"{'yes' if item['helps'] else 'no'} ({values})")
+        rows.append([f"Reviewers {reviewers}", *cells])
+    return table(["", *(f"Worth {price} reviews" for price in prices)], rows)
 
 
 def _e6_setting(setting: dict[str, dict[str, Any]]) -> str:
@@ -539,8 +619,8 @@ def render_e6_recovery(doc: dict[str, Any]) -> str:
     Returns
     -------
     markdown : str
-        One table each for the arms, every reference, the recovery times, and the years, and a
-        folded one with every setting of the grid.
+        One table each for the arms, every reference, every break, and the years, and a folded one
+        with every setting of the grid.
     """
     m = doc["metrics"]
     report, budget = m["periods"]["report"], f"{m['budget']:.0%}"
@@ -560,7 +640,7 @@ def render_e6_recovery(doc: dict[str, Any]) -> str:
             f"{row['months_below_target']['recall_at_budget']:.1f}",
             f"{row['model_changes']:.1f} / {row['trainings']:.1f}",
             f"{row['threshold_resets']:.1f}",
-            f"{row['labels_used']:,.0f}",
+            f"{row['labels_used']:,.0f} / {row['reviews']:,.0f}",
         ]
         for arm, row in ((arm, report["arms"][arm]) for arm in arms)
     ]
@@ -614,19 +694,23 @@ def render_e6_recovery(doc: dict[str, Any]) -> str:
                     "Months below target (ROC-AUC / recall)",
                     "Model changes / trainings",
                     "Threshold resets",
-                    "Labels used",
+                    "Labels used / reviews",
                 ],
                 main,
                 digits=3,
             ),
             "",
             *against,
-            "Days from a break until ROC-AUC is back at the target, median over seeds:",
+            *_e6_break_tables(report["breaks"], arms),
+            "What the reviews of the segment hold are worth when 5 of them cost as much as one "
+            "wrong decision:",
             "",
-            table(
-                ["Break", *(E6_ARMS[a] for a in arms)],
-                _e6_recovery_rows({a: report["recovery_days"][a] for a in arms}),
-            ),
+            _benefit_table(report["hold"]["variants"], {"real_years": years}),
+            "",
+            "Does the hold still help when a wrong decision is worth more or fewer reviews, or "
+            "when reviewers are worse? Net wrong decisions avoided per 1,000 events:",
+            "",
+            _still_helps_table(report["hold"]["still_helps"], {"real_years": years}),
             "",
             "Per year. AUPRC depends on the attack share, so it is shown next to it:",
             "",
@@ -656,6 +740,181 @@ def _headline_e6(doc: dict[str, Any]) -> str:
     )
 
 
+E7_KINDS = {
+    "all": "All breaks",
+    "remove": "Segment removed",
+    "add": "Segment added",
+    "shift": "Segment shifted",
+}
+
+
+def _percent(rate: dict[str, Any]) -> str:
+    """A share with its interval."""
+    if rate["value"] is None:
+        return "n/a"
+    return f"{rate['value']:.0%} [{rate['low']:.0%}, {rate['high']:.0%}]"
+
+
+def _e7_cause(cause: dict[str, Any]) -> str:
+    """How often a source named the right segment first, and its median delay."""
+    text, delay = _percent(cause["right"]), cause["delay_days"]["median"]
+    return text if delay is None else f"{text}, {delay:.1f} days"
+
+
+def render_e7_injected_breaks(doc: dict[str, Any]) -> str:
+    """
+    Render E7: named causes, errors after a break, and the benefit of the segment hold.
+
+    Parameters
+    ----------
+    doc : dict[str, Any]
+        Results document (`results/<name>.json`) with its `metrics` block.
+
+    Returns
+    -------
+    markdown : str
+        One table each for the reaction of the policy, the causes, the errors, the benefit of the
+        hold, and its sensitivity, and the false-alarm rates.
+    """
+    m = doc["metrics"]
+    kinds = [kind for kind in E7_KINDS if kind in m["causes"]]
+    causes = []
+    for kind in kinds:
+        item = m["causes"][kind]
+        first = item["first"]
+        causes.append(
+            [
+                E7_KINDS[kind],
+                first["right"]["n"],
+                *(_e7_cause(item[name]) for name in ("without_labels", "hold", "policy", "first")),
+                f"{first['wrong']} / {first['nothing_named']} ({first['harm_not_named']})",
+            ]
+        )
+    errors = []
+    for kind in kinds:
+        for name, label in (
+            ("before", "before the break"),
+            ("policy", "after, policy"),
+            ("policy_hold", "after, with hold"),
+        ):
+            row = m["after_break"][kind][name]
+            action = row.get("first_useful_action")
+            errors.append(
+                [
+                    E7_KINDS[kind],
+                    label,
+                    f"{row['false_alarms_per_day']:.1f}",
+                    f"{row['missed_per_day']:.1f}",
+                    f"{row['reviews_per_day']:.1f}",
+                    ""
+                    if action is None
+                    else f"{fmt(action['median'], 1)} (in {action['acted']['value']:.0%})",
+                ]
+            )
+    reactions = []
+    for name, label in (
+        ("previous", f"Earlier choice: {_e6_setting(m['previous_policy'])}"),
+        ("policy", "Policy"),
+        ("policy_hold", "Policy with segment hold"),
+    ):
+        item = m["reactions"][name]
+        hidden = item["hidden_attacks"]["all"]
+        reactions.append(
+            [
+                label,
+                fmt(item["mean_days_to_useful_action"], 1),
+                _percent(item["no_useful_action"]),
+                _percent(hidden["no_action"]),
+                _percent(hidden["no_useful_action"]),
+                f"{item['quiet_actions_per_100_days']:.2f}",
+            ]
+        )
+    titles = {"injected": "test scenarios", "real_years": "2008 to 2010"}
+    alarms = m["false_alarms_per_100_days"]
+    return "\n".join(
+        [
+            f"{sum(m['test_scenarios'].values())} test scenarios. Policy: "
+            f"{_e6_setting(m['policy_setting'])}. Hold: {_e6_setting(m['hold_setting'])}.",
+            "",
+            f"How fast the policy acts on the {m['harmful']['all']} harmful breaks, how often it "
+            f"does not act within {m['break_days']} days when attacks start to look like normal "
+            f"traffic ({m['reactions']['policy']['hidden_attacks']['all']['no_action']['n']} "
+            "breaks), and how often it resets the threshold or retrains on quiet days:",
+            "",
+            table(
+                [
+                    "",
+                    f"Mean days to a useful action ({m['break_days']} if none)",
+                    "No useful action",
+                    "Hidden attacks: no action",
+                    "Hidden attacks: no useful action",
+                    "Resets and retrainings per 100 quiet days",
+                ],
+                reactions,
+            ),
+            "",
+            f"Share of breaks whose cause was named rightly within {m['break_days']} days (95% "
+            "interval), and the median delay:",
+            "",
+            table(
+                [
+                    "Break",
+                    "Scenarios",
+                    "Without labels",
+                    "Hold started by labels",
+                    "Policy, when it acts",
+                    "Whichever came first",
+                    "First cause wrong / none named (of these harmful)",
+                ],
+                causes,
+            ),
+            "",
+            f"Per 100 days without a break ({m['quiet_days']:,.0f} days in total), "
+            f"{alarms['without_labels']:.2f} causes are named without labels and "
+            f"{alarms['policy']:.2f} by the policy. {alarms['holds']:.2f} holds start, of which "
+            f"{alarms['useless_holds']:.2f} find too few wrong decisions to be useful.",
+            "",
+            f"Per day, over {m['break_days']} days:",
+            "",
+            table(
+                [
+                    "Break",
+                    "",
+                    "False alarms",
+                    "Missed attacks",
+                    "Reviews",
+                    "Median days to a useful action (share of breaks)",
+                ],
+                errors,
+            ),
+            "",
+            f"What the reviews are worth when {m['reviews_per_error']} of them cost as much as one "
+            "wrong decision:",
+            "",
+            _benefit_table(m["variants"], titles),
+            "",
+            "Does the hold still help when a wrong decision is worth more or fewer reviews, or "
+            "when reviewers are worse? Net wrong decisions avoided per 1,000 events, test "
+            "scenarios / 2008 to 2010; yes only if both intervals lie above zero:",
+            "",
+            _still_helps_table(m["still_helps"], titles),
+        ]
+    )
+
+
+def _headline_e7(doc: dict[str, Any]) -> str:
+    m = doc["metrics"]
+    right = m["causes"]["all"]["first"]["right"]
+    actions = [
+        m["after_break"]["all"][name]["first_useful_action"]["median"]
+        for name in ("policy", "policy_hold")
+    ]
+    return (
+        f"{right['value']:.0%} of {right['n']} injected breaks named rightly; first useful action "
+        f"after {fmt(actions[1], 1)} days with the hold and {fmt(actions[0], 1)} without"
+    )
+
+
 RENDERERS: dict[str, tuple[str, Renderer | None]] = {
     "e1_model_quality": ("make eval-e1", render_e1_model_quality),
     "e2_drift_detection": ("make benchmark-drift", render_e2_drift_detection),
@@ -665,6 +924,7 @@ RENDERERS: dict[str, tuple[str, Renderer | None]] = {
     "e4_adaptation": ("make eval-e4", render_e4_adaptation),
     "e3b_k8s_autoscaling": ("make loadtest-k8s", render_e3b),
     "e6_recovery": ("make eval-e6", render_e6_recovery),
+    "e7_injected_breaks": ("make eval-e7", render_e7_injected_breaks),
 }
 
 
@@ -705,6 +965,12 @@ HEADLINE_ROWS: list[tuple[str, str, str, Callable[[dict[str, Any]], str]]] = [
         "e6_recovery",
         "make eval-e6",
         _headline_e6,
+    ),
+    (
+        "Named cause of a break and time to a useful action, injected breaks",
+        "e7_injected_breaks",
+        "make eval-e7",
+        _headline_e7,
     ),
     (
         "Precision and recall at target recall, time-ordered",

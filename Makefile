@@ -143,10 +143,14 @@ eval-e4:
 	$(PY) scripts/eval_e4.py
 	$(PY) scripts/render_results.py
 
-.PHONY: eval-e6-tune eval-e6
+.PHONY: eval-e6-tune eval-e6 eval-e7
 
 eval-e6-tune:
 	$(PY) scripts/eval_e6.py --stage tune
+
+eval-e7:
+	$(PY) scripts/eval_e7.py
+	$(PY) scripts/render_results.py
 
 eval-e6:
 	$(PY) scripts/eval_e6.py --stage final

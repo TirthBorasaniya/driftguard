@@ -1,7 +1,7 @@
 """Offline replay: one arm serves a recorded stream day by day and reads labels as they arrive."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -175,6 +175,7 @@ class Deployment:
     at_ms: int
     version: str
     threshold: float
+    model: Scorer = field(repr=False, compare=False)
 
 
 class ReplayHost:
@@ -208,6 +209,9 @@ class ReplayHost:
         self.trained_at: list[int] = []
         # labelled events that the arm has read, for monitoring, comparison, or training
         self.used = np.zeros(len(stream.label), dtype=bool)
+        # events that a person decided instead of the model, and the segment holds that sent them
+        self.review = np.zeros(len(stream.label), dtype=bool)
+        self.holds: Any = None
 
     def read(self, after_ms: int, until_ms: int) -> Labelled:
         """Decisions whose label arrived in (after_ms, until_ms], at most `rows_per_class` each."""
@@ -239,7 +243,7 @@ class ReplayHost:
     def deploy(self, model: Scorer, now_ms: int) -> None:
         """Serve this model and threshold from `now_ms` on."""
         self.model = model
-        self.deployments.append(Deployment(now_ms, model.version, model.threshold))
+        self.deployments.append(Deployment(now_ms, model.version, model.threshold, model))
 
     def serve(self, first: int, last: int) -> None:
         """Score the events at these positions and record the decisions."""

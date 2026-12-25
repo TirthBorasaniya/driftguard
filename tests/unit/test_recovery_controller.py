@@ -66,8 +66,14 @@ def _model(threshold=0.55, recall=1.0):
 
 
 def _config(**changes):
+    """The policy config with settings that do not follow the tuning."""
     config = load_config(REPO_ROOT / "configs" / "recovery_policy.yaml").data
-    return {**config, "gate": {**config["gate"], "resamples": 300}, **changes}
+    fixed = {
+        "limits": {"false_alarm_rate": 0.03, "recall_drop": 0.10},
+        "wait": {"confirm_days": 3, "max_days": 14},
+        "gate": {**config["gate"], "resamples": 300},
+    }
+    return {**config, **fixed, **changes}
 
 
 def _controller(host, **changes):

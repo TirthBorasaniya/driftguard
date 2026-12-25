@@ -47,12 +47,15 @@ def quality(
     quality : dict
         Counts, attack share, ROC-AUC (groups weighted by pairs), recall at the budget with the
         threshold set on the same events and AUPRC (weighted by attacks), the false alarms, their
-        rate, and the recall of the served decisions, and the share of events left out. Ranking
-        values are None when every group is too small.
+        rate, and the recall of the served decisions, the reviews, and the share of events left
+        out. A reviewed event is neither a false alarm nor missed. Ranking values are None when
+        every group is too small.
     """
     label, log = host.stream.label, host.log
     normal = label[first:last] == NORMAL
-    decision = log.decision[first:last]
+    review = host.review[first:last]
+    # what happens in the end: a reviewed event is decided rightly by a person
+    decision = np.where(review, ~normal, log.decision[first:last] == 1)
     groups = split_by_model(host, first, last, min_rows)
     out = {
         "normal": int(normal.sum()),
@@ -61,6 +64,7 @@ def quality(
         "models": len(np.unique(log.model[first:last])),
         "left_out": 1.0 - sum(len(keys) for keys in groups) / max(last - first, 1),
         "false_alarms": int(decision[normal].sum()),
+        "reviews": int(review.sum()),
         "false_alarm_rate": float(decision[normal].mean()) if normal.any() else None,
         "recall": float(decision[~normal].mean()) if (~normal).any() else None,
         "roc_auc": None,
@@ -168,12 +172,18 @@ class ArmRun:
     threshold_resets: int = 0
     trainings: int = 0
     labels_used: int = 0
-    recovery_days: dict[str, int | None] = field(default_factory=dict)
+    # what happened around each break, by its date
+    breaks: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @property
     def false_alarms(self) -> int:
         """Normal events that raised an alarm."""
         return sum(month["false_alarms"] for month in self.months)
+
+    @property
+    def reviews(self) -> int:
+        """Events that went to review."""
+        return sum(month["reviews"] for month in self.months)
 
     def mean(self, name: str) -> float:
         """Mean of a monthly value over the months that have it."""
@@ -219,7 +229,8 @@ def measure(
             ranked += resampled_quality(
                 stream.label[keys], log.score[keys], day[keys - first], draws, budget
             )
-        attack, alarm = stream.label[first:last] != NORMAL, log.decision[first:last] == 1
+        attack = stream.label[first:last] != NORMAL
+        alarm = np.where(host.review[first:last], attack, log.decision[first:last] == 1)
         served = [
             draws @ np.bincount(day[own], minlength=len(days))
             for own in (~attack & alarm, ~attack, attack & alarm, attack)

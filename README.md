@@ -192,16 +192,30 @@ Reproduce with `make eval-e5`.
 
 ### E6 Recovery policy (Kyoto 2006+)
 
-An offline replay of 2008 to 2015 compares seven ways to maintain the model: never retrain, retrain
-every month and always deploy, retrain every month or every quarter behind a ranking gate, retrain as
-soon as labelled errors pass a limit, the live drift policy, and a recovery policy that explains a
-loss of quality by traffic type and then waits, resets the threshold, retrains, rolls back, or asks a
-person. `docs/evaluation-protocol.md` fixes the settings, metrics, and success criteria. Settings are chosen on 2008 to 2010. The report years 2011 to 2015
-had been looked at during the design, so they are not an untouched test. Reproduce with
-`make download-kyoto && make eval-e6-tune`, then commit the result and run `make eval-e6`.
+An offline replay of 2008 to 2015 compares eight ways to maintain the model: never retrain, retrain
+every month and always deploy, retrain every month or every quarter behind a ranking gate, retrain
+as soon as labelled errors pass a limit, the live drift policy, and a recovery policy with and
+without a segment hold. The policy explains a loss of quality by traffic type and then waits, resets
+the threshold, retrains, rolls back, or asks a person. The hold sends only the suspicious part of
+the traffic to review, at most 5% of a day, and works without labels.
+`docs/evaluation-protocol.md` fixes the settings, metrics, and success criteria. Settings are chosen
+on 2008 to 2010. The report years 2011 to 2015 had been looked at during the design, so they are not
+an untouched test. Reproduce with `make download-kyoto && make eval-e6-tune && make eval-e7`, then
+commit the results and run `make eval-e6`.
 
 <!-- results:e6_recovery:start -->
 <!-- results:e6_recovery:end -->
+
+### E7 Injected breaks (Kyoto 2006+)
+
+Real days from 2008 to 2010 in random order, with one break at a random moment: a segment falls
+silent, a new kind of normal traffic appears, or part of a segment starts to look like the other
+class. The test asks whether the recovery policy names the right segment, how long that takes, how
+often it names a cause when nothing happened, and what the segment hold saves. Reviewers are assumed
+to be right and to answer by the next day. Reproduce with `make eval-e7`.
+
+<!-- results:e7_injected_breaks:start -->
+<!-- results:e7_injected_breaks:end -->
 
 ## Design decisions
 
@@ -210,7 +224,7 @@ asynchronous retraining through a Prefect deployment (D-007), leased idempotency
 alias-based serving and rollback (D-005), a paired-bootstrap promotion gate, Redis for window state
 instead of a JVM stream processor (D-014), a partitioned-parquet offline store behind the
 Feast `PushSource` (D-006), and a recovery policy that acts on labelled error rates per traffic
-type (D-028 to D-032).
+type (D-028 to D-035).
 
 ## Limitations
 
@@ -229,8 +243,13 @@ type (D-028 to D-032).
   subset is dominated by attacks.
 - E2 runs offline on shuffled base segments and uses event-count windows for both datasets; live
   Kyoto monitoring uses calendar months.
-- The recovery policy, the decision log, and the ranking gate run in the E6 replay only. The live
-  stack still uses the drift policy and the PR-AUC gate.
+- The recovery policy, the segment hold, the decision log, and the ranking gate run in the E6 and E7
+  replays only. The live stack still uses the drift policy and the PR-AUC gate.
+- Without labels, the segment hold sees only traffic that is new or grows fast. It cannot see a
+  change inside a large segment, for example attacks that start to look like the normal traffic of
+  that segment. Such a change is found only when labels arrive.
+- The segment hold is tuned and judged with reviewers who are always right and answer by the next
+  day. E7 also reports it for reviewers who are wrong 10% of the time or need 3 days.
 - Kafka runs a single broker with replication factor 1, and the kind cluster is a single node.
 - Evidently costs about 0.6 s per window at the default sample size, which bounds how fast the
   monitor can close windows on large streams.

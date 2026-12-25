@@ -78,8 +78,12 @@ decisions from the decision log instead of drift signals:
    person.
 
 The controller talks to its surroundings through four calls (read labelled decisions, train, score,
-deploy), so the replay and a live service can share it. See D-028 to D-032 and
-`docs/evaluation-protocol.md`.
+deploy), so the replay and a live service can share it.
+
+A `hold` runs beside it. It watches the mix of segments and scores, which needs no labels, sends one
+suspicious part of the traffic to review under a daily cap, and releases it when the verdicts are
+good or another model serves. It takes only counts, verdicts, and labelled decisions, and it changes
+nothing that the controller sees. See D-028 to D-034 and `docs/evaluation-protocol.md`.
 
 ## Kubernetes
 
