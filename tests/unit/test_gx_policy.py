@@ -18,10 +18,10 @@ def lognormal_frame(n, scale=1.0, seed=0):
 
 
 def test_percentile_bounds_flag_a_covariate_shift_as_broken_data():
-    """Records why the monitor cannot use fitted percentile bounds (E2 smoke: 100% blocked).
+    """Fitted percentile bounds reject drifted windows as broken data, so the monitor avoids them.
 
-    Real flow features have heavier tails than this synthetic data, so a 1.2x shift was already
-    enough there; here a 3x shift pushes more than 1% of values past the fitted 99.9th percentile.
+    Real flow features have heavier tails than this synthetic data and fail at a 1.2x shift; here a
+    3x shift pushes more than 1% of values past the fitted 99.9th percentile.
     """
     reference = lognormal_frame(100_000, seed=1)
     names = list(reference.columns)

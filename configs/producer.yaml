@@ -1,4 +1,4 @@
-# Replay producer configuration (SPEC 3.4).
+# Replay producer configuration.
 version: 1
 dataset: cicids2017
 # dataset: replay the adapter output; synthetic: generated flows for CI and integration tests

@@ -1,4 +1,4 @@
-"""Results artifact writer following CONVENTIONS 7 (one JSON file per run under results/)."""
+"""Results artifact writer: one JSON file per run under results/."""
 
 import json
 import os
@@ -142,7 +142,7 @@ def build_results(
     Returns
     -------
     document : dict
-        Results document matching CONVENTIONS 7.
+        Run id, git state, config hash, environment, metrics, and notes.
     """
     now = now or datetime.now(UTC)
     config_rel, config_hash = None, None

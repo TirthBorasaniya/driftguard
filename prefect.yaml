@@ -1,4 +1,4 @@
-# Prefect 3 deployment for asynchronous retraining (SPEC 6.1).
+# Prefect 3 deployment for asynchronous retraining.
 name: driftguard
 prefect-version: 3.4.25
 

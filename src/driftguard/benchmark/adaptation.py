@@ -1,4 +1,4 @@
-"""E4 end-to-end adaptation on the live stack: static versus adaptive (SPEC 9, E4)."""
+"""E4 end-to-end adaptation on the live stack: static versus adaptive."""
 
 import os
 import subprocess

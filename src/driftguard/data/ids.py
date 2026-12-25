@@ -1,4 +1,4 @@
-"""Deterministic event identifiers (SPEC 3.1)."""
+"""Deterministic event identifiers."""
 
 import uuid
 

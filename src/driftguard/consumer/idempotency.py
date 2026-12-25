@@ -1,4 +1,4 @@
-"""Redis idempotency keys with claim leases: at-least-once, effectively-once (SPEC 4.1)."""
+"""Redis idempotency keys with claim leases: at-least-once, effectively-once."""
 
 import time
 from collections.abc import Callable

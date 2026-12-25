@@ -1,4 +1,4 @@
-"""Versioned drift decision policy: flags, debounce, min_labeled, cooldown, severity (SPEC 5.3)."""
+"""Versioned drift decision policy: flags, debounce, min_labeled, cooldown, severity."""
 
 from dataclasses import dataclass, field
 from typing import Any

@@ -1,4 +1,4 @@
-"""Alias moves for rollback, promotion, and decline, each logged to promotions.jsonl (SPEC 7)."""
+"""Alias moves for rollback, promotion, and decline, each logged to promotions.jsonl."""
 
 import json
 from pathlib import Path

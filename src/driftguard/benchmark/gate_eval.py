@@ -1,4 +1,4 @@
-"""E5 gate correctness: better, equal, and worse challengers through the shadow gate (SPEC 9)."""
+"""E5 gate correctness: better, equal, and worse challengers through the shadow gate."""
 
 from typing import Any
 

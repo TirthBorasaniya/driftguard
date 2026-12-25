@@ -1,4 +1,4 @@
-# Single-node kind cluster for DriftGuard (SPEC 8.1). The repository's data/ directory is mounted
+# Single-node kind cluster for DriftGuard. The repository's data/ directory is mounted
 # into the node so jobs can read the raw datasets; the offline store lives on a local-path PVC.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4

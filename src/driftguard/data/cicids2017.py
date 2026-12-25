@@ -1,4 +1,4 @@
-"""CICIDS2017 adapter: load, clean, label, and order flows for replay and training (SPEC 3.2)."""
+"""CICIDS2017 adapter: load, clean, label, and order flows for replay and training."""
 
 import json
 import re
@@ -135,7 +135,7 @@ def load_day(
     attempted_policy : str or None
         Overrides the configured `attempted_policy`.
     nrows : int or None
-        Read only the first rows (tests and smoke runs).
+        Read only the first rows (tests and short runs).
 
     Returns
     -------

@@ -1,4 +1,4 @@
-"""Avro serialization over Confluent Schema Registry with fixed subjects (SPEC 3.1)."""
+"""Avro serialization over Confluent Schema Registry with fixed subjects."""
 
 import json
 from datetime import datetime

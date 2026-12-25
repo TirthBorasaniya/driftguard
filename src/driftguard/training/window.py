@@ -1,4 +1,4 @@
-"""Training window construction with point-in-time features and time-ordered splits (SPEC 6.2)."""
+"""Training window construction with point-in-time features and time-ordered splits."""
 
 import hashlib
 from dataclasses import dataclass

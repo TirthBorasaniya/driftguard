@@ -1,4 +1,4 @@
-"""Great Expectations suite with bounds fitted once on the initial reference data (SPEC 6.2)."""
+"""Great Expectations suite with bounds fitted once on the initial reference data."""
 
 import json
 from dataclasses import dataclass

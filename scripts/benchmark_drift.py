@@ -1,4 +1,4 @@
-"""E2 drift detection benchmark: writes results/e2_drift_detection.json (SPEC 9, E2)."""
+"""E2 drift detection benchmark: writes results/e2_drift_detection.json."""
 
 import argparse
 from pathlib import Path

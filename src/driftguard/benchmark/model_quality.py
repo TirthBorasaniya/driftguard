@@ -1,4 +1,4 @@
-"""E1 model quality: time-ordered, within-day, and random splits with ablations (SPEC 9)."""
+"""E1 model quality: time-ordered, within-day, and random splits with ablations."""
 
 from collections.abc import Callable
 from typing import Any
@@ -288,8 +288,8 @@ def run_e1(
 def trace_v1_figure(metrics: dict[str, Any]) -> dict[str, Any]:
     """
     Report, per protocol, the oracle precision at recall 0.99 and the precision and recall at the
-    validation-chosen recall-0.99 threshold, for comparison with the unverified "98% precision at
-    99% recall" figure (SPEC 9, E1). Only the validation-chosen numbers are deployable.
+    validation-chosen recall-0.99 threshold, next to the 98% precision at 99% recall that the first
+    version reported and no run reproduces. Only the validation-chosen numbers are deployable.
     """
     return {
         name: {

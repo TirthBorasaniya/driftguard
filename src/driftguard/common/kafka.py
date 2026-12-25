@@ -48,7 +48,7 @@ def producer_config(bootstrap: str, client_id: str, **overrides: object) -> dict
 
 def consumer_config(bootstrap: str, group_id: str, client_id: str, **overrides: object) -> dict:
     """
-    Consumer settings: manual commits, cooperative-sticky assignment (SPEC 4.1, 8.1).
+    Consumer settings: manual commits, cooperative-sticky assignment.
 
     Parameters
     ----------
@@ -84,7 +84,7 @@ def consumer_config(bootstrap: str, group_id: str, client_id: str, **overrides: 
 
 
 def desired_topics(datasets: tuple[str, ...]) -> dict[str, int]:
-    """Return every topic name mapped to its partition count (SPEC 3.1)."""
+    """Return every topic name mapped to its partition count."""
     topics = {}
     for dataset in datasets:
         topics[topic_name("flows", dataset)] = PARTITIONS["flows"]
@@ -97,7 +97,7 @@ def desired_topics(datasets: tuple[str, ...]) -> dict[str, int]:
 
 def ensure_topics(bootstrap: str, datasets: tuple[str, ...], replication: int = 1) -> list[str]:
     """
-    Create missing topics with the SPEC partition counts.
+    Create missing topics with the partition counts in `PARTITIONS`.
 
     Parameters
     ----------

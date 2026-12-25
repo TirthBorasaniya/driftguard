@@ -1,4 +1,4 @@
-# Topics declared as KafkaTopic resources (SPEC 3.1, 8.1).
+# Topics declared as KafkaTopic resources.
 ---
 apiVersion: kafka.strimzi.io/v1beta2
 kind: KafkaTopic

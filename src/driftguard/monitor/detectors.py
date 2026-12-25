@@ -1,4 +1,4 @@
-"""Drift detectors: Evidently drift share, score PSI, ADWIN and KSWIN wrappers (SPEC 5.2)."""
+"""Drift detectors: Evidently drift share, score PSI, ADWIN and KSWIN wrappers."""
 
 import logging
 import warnings
@@ -78,7 +78,7 @@ class AdwinErrorDetector:
     Parameters
     ----------
     delta : float
-        Confidence parameter (SPEC: 0.002).
+        Confidence parameter.
     """
 
     def __init__(self, delta: float = 0.002):
@@ -115,16 +115,17 @@ class KswinScoreDetector:
 
     KSWIN runs a KS test on every update. Fed every event, a 5,000-event window holds thousands
     of overlapping tests at alpha 0.005 and fires in essentially every stationary window
-    (measured: about 4 detections per 5,000 events in 40 of 40 windows). Its detection count is
-    also no larger under a persistent shift than under the null, because it resets after each
-    detection, so a count threshold cannot repair this. Testing one score in `stride` keeps the
-    spec parameters and bounds the tests per window: with stride 100 about 5% of stationary
-    windows are flagged, a strong shift is caught in the first window, and a mild one within two
-    (measured on beta-distributed scores; see DECISIONS D-020).
+    (measured: about 4 detections per 5,000 events in 40 of 40 windows). Its detection count under
+    a persistent shift is close to its count without one, because it resets after each detection,
+    so a count threshold cannot repair this. Testing one score in `stride` bounds the tests per
+    window: with stride 100 about 5% of stationary windows are flagged, a strong shift is caught
+    in the first window, and a mild one within two (measured on beta-distributed scores; see
+    DECISIONS D-020).
 
     Parameters
     ----------
-    alpha, window_size, stat_size : SPEC 5.2 defaults 0.005, 500, 100.
+    alpha, window_size, stat_size : float, int, int
+        KSWIN significance level, sliding window, and recent-sample size.
     stride : int
         Every `stride`-th score is fed to KSWIN; the offset persists across windows.
     seed : int

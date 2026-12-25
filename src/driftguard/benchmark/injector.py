@@ -186,7 +186,7 @@ def inject(
     onset : int
         Row index where the shift starts.
     params : dict
-        Shift parameters (SPEC 3.5 table).
+        Shift parameters, as in `configs/eval/e2.yaml`.
     seed : int
         Random seed.
     reference : pd.DataFrame

@@ -1,4 +1,4 @@
-"""E5 gate correctness: writes results/e5_gate.json (SPEC 9, E5)."""
+"""E5 gate correctness: writes results/e5_gate.json."""
 
 import argparse
 from pathlib import Path

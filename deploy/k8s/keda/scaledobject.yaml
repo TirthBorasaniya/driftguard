@@ -1,4 +1,4 @@
-# Scale scoring consumers on Kafka consumer lag (SPEC 8.1).
+# Scale scoring consumers on Kafka consumer lag.
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:

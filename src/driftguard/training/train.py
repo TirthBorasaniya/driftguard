@@ -80,7 +80,7 @@ def select_threshold(y: np.ndarray, scores: np.ndarray, target_recall: float) ->
 
     Scanning thresholds from high to low, recall first reaches `target_recall` at the k-th
     largest positive score with `k = ceil(target_recall * n_positive)`. That threshold is the
-    strictest one meeting the target, so it maximizes precision subject to the recall floor.
+    strictest one meeting the target, so it raises the fewest false alarms at that recall.
 
     Parameters
     ----------

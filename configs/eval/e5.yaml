@@ -1,4 +1,4 @@
-# E5 gate correctness (SPEC 9, E5): synthetic challengers against a fixed champion on the same
+# E5 gate correctness: synthetic challengers against a fixed champion on the same
 # shadow-scored events. Expected decisions: better -> promote, equal -> decline, worse -> decline.
 version: 1
 dataset: cicids2017

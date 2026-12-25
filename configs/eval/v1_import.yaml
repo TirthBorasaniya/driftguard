@@ -1,14 +1,12 @@
-# Transcription record for the first version's verified numbers (SPEC P1).
-# These values were measured in earlier sessions and reported in the private
-# IMPLEMENTATION_REPORT.md; they were not re-measured by this repository's v2 code.
-# scripts/import_v1_results.py copies them into results/v1_verified_run.json with provenance.
+# Measurements of the first version of the pipeline. The current code has not re-measured them.
+# scripts/import_v1_results.py copies them into results/v1_verified_run.json with their source.
 version: 1
-source_document: "IMPLEMENTATION_REPORT.md (private, not committed), final verification run"
+source_document: "run report of the first version (not in this repository)"
 source_commit: "d0f531e"
 split: >-
   Chronological 75/15/10 percentile split over the five concatenated original CICIDS2017
   TrafficLabelling days (Monday to Friday): train rows 0 to P75, test P75 to P90, stream P90 to end.
-  Not the SPEC E1 protocol (Monday to Wednesday train, Thursday and Friday test).
+  E1 uses a different split (Monday to Wednesday train, Thursday and Friday test).
 items:
   - claim: "Flows processed by the replay (original CICIDS2017, 5 days)"
     value: 863882

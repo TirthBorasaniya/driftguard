@@ -62,7 +62,7 @@ def evaluate_scores(
     families: np.ndarray | None = None,
 ) -> dict[str, Any]:
     """
-    Compute the SPEC 6.2 step 5 metrics for one model on one dataset.
+    Compute the evaluation metrics for one model on one dataset.
 
     Parameters
     ----------

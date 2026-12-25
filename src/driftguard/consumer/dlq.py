@@ -1,4 +1,4 @@
-"""Dead-letter queue routing with error headers (SPEC 3.1, 4.1)."""
+"""Dead-letter queue routing with error headers."""
 
 from collections.abc import Callable
 

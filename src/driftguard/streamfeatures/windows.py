@@ -25,7 +25,7 @@ BEHAVIOR_FEATURES = (
 
 class StreamFeatureComputer:
     """
-    Computes SPEC 4.3 behavioral features for poll batches.
+    Computes behavioral features for poll batches.
 
     State per source key: a sorted set of event ids scored by event time (10 s and 60 s counts),
     HyperLogLogs of destination ports and destination hosts per 10 s bucket, and a hash of

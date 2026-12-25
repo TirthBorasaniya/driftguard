@@ -1,4 +1,4 @@
-# Scoring consumer configuration (SPEC 4.1).
+# Scoring consumer configuration.
 version: 1
 group_id: driftguard-scoring
 max_poll_records: 500

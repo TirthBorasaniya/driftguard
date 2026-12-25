@@ -1,4 +1,4 @@
-"""Prefect flow `retrain`, deployed as `retrain/retrain-on-drift` (SPEC 6.1, 6.2)."""
+"""Prefect flow `retrain`, deployed as `retrain/retrain-on-drift`."""
 
 from prefect import flow, get_run_logger
 

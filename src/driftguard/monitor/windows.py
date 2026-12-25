@@ -30,7 +30,7 @@ class ClosedWindow:
 @dataclass
 class CountWindows:
     """
-    Tumbling windows of `size` events per stream (CICIDS2017, SPEC 5.1).
+    Tumbling windows of `size` events per stream (CICIDS2017).
 
     The k-th window holds flows k*size .. (k+1)*size-1 from the flow stream and the same index
     range from the prediction stream; it closes once both streams have filled it.
@@ -75,7 +75,7 @@ class CountWindows:
 @dataclass
 class MonthWindows:
     """
-    Calendar-month windows (Kyoto, SPEC 5.1).
+    Calendar-month windows (Kyoto).
 
     Month M closes once each stream has seen `close_after` events from later months; this
     absorbs the interleaving of six partitions. Events arriving for a closed month are counted

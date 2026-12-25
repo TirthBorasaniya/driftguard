@@ -1,4 +1,4 @@
-# Rollout configuration (SPEC 7, 12).
+# Rollout configuration.
 version: 2
 shadow_min_labeled: 3000
 promotion_margin: 0.01

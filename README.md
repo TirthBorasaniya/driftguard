@@ -74,8 +74,8 @@ make setup && make up && make demo
 bounds once, and starts the Compose stack. `make demo` bootstraps the initial champion, injects a
 covariate shift into a real stream, and narrates detection, retraining, shadow evaluation, the gate
 decision, and rollback. Copy `.env.example` to `.env` and set the three secrets first. The Compose
-stack is sized for about 10 GB of free RAM and the Kubernetes stack for about 12 GB (the
-specification's figures; neither has been measured yet).
+stack is sized for about 10 GB of free RAM and the Kubernetes stack for about 12 GB (estimates;
+neither has been measured).
 
 ## How it works
 
@@ -89,7 +89,8 @@ are excluded because the labels derive from them. Both rules are unit-tested.
 batched scoring (up to 256 events per call, 2 s timeout, 3 jittered retries), and the prediction log.
 Failures go to `flows.dlq` with `error_type`, `error_msg`, `source_topic`, and `source_offset`. A
 claim is a short lease that becomes a 48 h done key only after the prediction is flushed, so a
-consumer killed mid-batch loses nothing and duplicates nothing.
+consumer killed mid-batch loses nothing. If it dies between the flush and the done key, that batch is
+scored a second time.
 
 **Stream features.** For CICIDS2017 the consumer computes per-source and per-destination
 connection counts over 10 s and 60 s event-time windows, unique destination ports and hosts
@@ -199,14 +200,12 @@ Feast `PushSource` (D-006).
 
 ## Limitations
 
-- An earlier report of "98% precision at 99% recall" could not be traced to any run or split and
-  is retired; this repository does not cite it. E1 reports precision at recall 0.99 for every
-  protocol.
+- The first version reported 98% precision at 99% recall. No run or split reproduces that figure, so
+  it is not used. E1 reports precision at recall 0.99 for every protocol.
 - The initial champion is the only model that serves without passing the gate, because there is no
   incumbent to compare it against.
-- The model capacity (100 trees) was chosen by a validation-only criterion after an E1 diagnostic
-  that looked at test-day per-family recall, so E1's test numbers are not perfectly untouched by
-  that investigation (DECISIONS D-019).
+- The tree count (100) comes from a validation-only rule, but the analysis behind it used per-family
+  recall on the test days, so E1's test numbers are not fully independent (DECISIONS D-019).
 - Shadow pairs are held in the rollout controller's memory; a restart during shadow evaluation
   restarts the collection.
 - Idempotency keys expire after 48 h, so a replay older than that can be scored again.
@@ -220,9 +219,8 @@ Feast `PushSource` (D-006).
 - Evidently costs about 0.6 s per window at the default sample size, which bounds how fast the
   monitor can close windows on large streams.
 - The training flow validates with physical data-quality bounds (finite, non-null, within physical
-  limits), not the fitted percentile bounds that SPEC 6.2 prescribes, because percentile bounds
-  reject drifted windows as data-quality failures. The percentile bounds remain a reported
-  monitoring signal that never gates retraining (DECISIONS D-022).
+  limits). Fitted percentile bounds would reject drifted windows as data-quality failures, so they
+  are only a reported monitoring signal and never gate retraining (DECISIONS D-022).
 - KSWIN tests one score in 100 because per-event tests fire in nearly every stationary window; it
   needs about 50,000 events before its first test (D-020).
 - ADWIN and KSWIN detections stay flagged for the debounce span (policy version 5), so a single

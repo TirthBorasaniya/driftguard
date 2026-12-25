@@ -1,4 +1,4 @@
-"""Synthetic flows with the dataset schema, for CI integration tests and smoke runs only."""
+"""Synthetic flows with the dataset schema, for CI integration tests and short runs only."""
 
 import numpy as np
 import pandas as pd

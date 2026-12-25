@@ -1,4 +1,4 @@
-"""Population stability index with reference-quantile bins (SPEC 5.2)."""
+"""Population stability index with reference-quantile bins."""
 
 from dataclasses import dataclass
 

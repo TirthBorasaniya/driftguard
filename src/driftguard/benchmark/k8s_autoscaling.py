@@ -1,4 +1,4 @@
-"""E3b: consumer autoscaling on Kafka lag in kind, with a duplicate and loss check (SPEC 9)."""
+"""E3b: consumer autoscaling on Kafka lag in kind, with a duplicate and loss check."""
 
 import json
 import os

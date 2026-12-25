@@ -1,4 +1,4 @@
-"""Pacing for the replay producer: token bucket and event-time scaling (SPEC 3.4)."""
+"""Pacing for the replay producer: token bucket and event-time scaling."""
 
 import time
 from collections.abc import Callable

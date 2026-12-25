@@ -1,4 +1,4 @@
-"""Regression tests for review findings H2, H3, M3, M4, M7, and M10."""
+"""Tests for failure handling: delivery errors, operator pauses, claim leases, and sink failures."""
 
 import json
 
@@ -26,7 +26,7 @@ class FakeMsg:
         return 0
 
 
-# ----- H2: delivery failures must stop mark_done and the offset commit -----
+# ----- delivery failures must stop mark_done and the offset commit -----
 
 
 def test_failed_delivery_aborts_batch_before_done_marking():
@@ -79,7 +79,7 @@ def test_drift_event_delivery_failure_is_raised():
         service.publish_drift_events([event])
 
 
-# ----- H3: an operator pause survives data-quality failures -----
+# ----- an operator pause survives data-quality failures -----
 
 
 def test_operator_pause_survives_gx_failure_then_clean_window():
@@ -101,7 +101,7 @@ def test_data_quality_pause_is_set_and_lifted():
     assert redis.get(key) is None
 
 
-# ----- M10: leases are renewed and held ids fail the batch -----
+# ----- leases are renewed and held ids fail the batch -----
 
 
 def test_renew_extends_only_own_pending_claims():
@@ -140,7 +140,7 @@ def test_lease_is_renewed_between_chunks():
     assert len(renewals) == 3
 
 
-# ----- M4: label sink write failures keep the buffer and do not commit -----
+# ----- label sink write failures keep the buffer and do not commit -----
 
 
 class FlakyOffline:
@@ -174,7 +174,7 @@ def test_label_sink_retries_failed_write_without_commit_or_loss():
     assert isinstance(offline.rows[0], pd.DataFrame)
 
 
-# ----- M3: a poison record does not end the rollout controller -----
+# ----- a poison record does not end the rollout controller -----
 
 
 def test_rollout_service_skips_undecodable_records():
@@ -232,7 +232,7 @@ def test_rollout_service_skips_undecodable_records():
     assert service.decode_failures == 1
 
 
-# ----- M7: load-test off mode never writes behavioral rows -----
+# ----- load-test off mode never writes behavioral rows -----
 
 
 def test_behavior_sink_disabled_in_off_mode():

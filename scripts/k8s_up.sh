@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Create the kind cluster and install Strimzi, KEDA, kube-prometheus-stack, and DriftGuard
-# (SPEC 8.1). Refuses to start while the Compose stack or another kind cluster is running.
+# Create the kind cluster and install Strimzi, KEDA, kube-prometheus-stack, and DriftGuard.
+# Refuses to start while the Compose stack or another kind cluster is running.
 set -euo pipefail
 
 CLUSTER=driftguard

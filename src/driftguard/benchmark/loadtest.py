@@ -1,4 +1,4 @@
-"""E3 load test: fixed-rate steps with and without a concurrent retraining run (SPEC 9, E3)."""
+"""E3 load test: fixed-rate steps with and without a concurrent retraining run."""
 
 import json
 import os

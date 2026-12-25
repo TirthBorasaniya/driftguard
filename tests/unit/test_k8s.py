@@ -144,7 +144,7 @@ def test_analyze_scaling_timings():
 
 
 def test_install_does_not_wait_on_serving_before_bootstrap_runs():
-    """Regression (M11): `helm install --wait` blocks on serving readiness, which needs the champion
+    """Regression: `helm install --wait` blocks on serving readiness, which needs the champion
     created by the bootstrap Job, so a post-install hook plus --wait deadlocks."""
     script = (ROOT / "scripts" / "k8s_up.sh").read_text()
     install = script[

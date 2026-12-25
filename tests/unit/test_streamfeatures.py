@@ -93,7 +93,7 @@ def test_mean_bytes_and_syn_share_include_only_events_up_to_the_current_one():
 
 
 def test_long_batch_matches_one_event_per_batch():
-    """Regression (H1): pruning by the newest event of a batch used to erase earlier events."""
+    """Regression: pruning by the newest event of a batch used to erase earlier events."""
     events = [
         flow(i, i, port=2000 + i % 9, dst=f"10.2.0.{i % 5}", fwd=10.0 + i, syn=i % 2)
         for i in range(120)
@@ -109,7 +109,7 @@ def test_long_batch_matches_one_event_per_batch():
 
 @pytest.mark.parametrize("batch_size", [1, 7, 37, 500])
 def test_features_do_not_depend_on_batch_boundaries(batch_size):
-    """Regression (M12): the same stream gave different features for different poll splits."""
+    """Regression: the same stream gave different features for different poll splits."""
     frame = synthetic_flows("cicids2017", 1500, seed=9, step_ms=400)
     frame["src_ip"] = [f"10.0.0.{i % 6}" for i in range(len(frame))]
     frame["dst_ip"] = [f"10.1.0.{i % 11}" for i in range(len(frame))]

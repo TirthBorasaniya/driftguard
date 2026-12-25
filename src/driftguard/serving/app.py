@@ -1,4 +1,4 @@
-"""FastAPI serving router: `/score`, `/score/shadow`, health, metrics, and admin API (SPEC 4.2)."""
+"""FastAPI serving router: `/score`, `/score/shadow`, health, metrics, and admin API."""
 
 import hmac
 from contextlib import asynccontextmanager

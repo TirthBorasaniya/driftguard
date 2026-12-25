@@ -14,9 +14,3 @@ prints each stage as it happens:
 
 Run it with the stack up and bootstrapped, and watch the Grafana dashboards (Pipeline health,
 Drift monitor, Model lifecycle) at http://localhost:3000.
-
-## Recording
-
-Record a terminal window running `make demo` next to the Model lifecycle dashboard. Export a GIF or
-a short video to `docs/demo.gif` (or `docs/demo.mp4`) and embed it in the README under the
-quickstart. The recording is a manual step because the stack must be running on real data.

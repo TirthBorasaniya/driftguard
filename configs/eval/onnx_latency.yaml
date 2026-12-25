@@ -1,4 +1,4 @@
-# ONNX Runtime versus native LightGBM inference latency (evidence map: ONNX latency reduction).
+# ONNX Runtime versus native LightGBM inference latency.
 version: 1
 dataset: cicids2017
 model_config: configs/model.yaml

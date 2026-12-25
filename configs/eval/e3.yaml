@@ -1,4 +1,4 @@
-# E3 system load (SPEC 9, E3). Runs against the Compose stack started with `make up`.
+# E3 system load. Runs against the Compose stack started with `make up`.
 version: 1
 dataset: cicids2017
 rates_eps: [100, 250, 500, 1000, 2000]

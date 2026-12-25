@@ -1,4 +1,4 @@
-# E3b Kubernetes autoscaling (SPEC 9, E3b). Runs on the kind cluster created by `make k8s-up`.
+# E3b Kubernetes autoscaling. Runs on the kind cluster created by `make k8s-up`.
 version: 1
 dataset: cicids2017
 namespace: driftguard

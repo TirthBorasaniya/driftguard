@@ -1,4 +1,4 @@
-# DriftGuard development stack (SPEC 2). Every published port is bound to 127.0.0.1; Kafka,
+# DriftGuard development stack. Every published port is bound to 127.0.0.1; Kafka,
 # Redis, and the Schema Registry have no authentication in this local stack.
 x-app: &app
   build:

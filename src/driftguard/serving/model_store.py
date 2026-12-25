@@ -1,4 +1,4 @@
-"""Alias-based model loading with warmup and atomic swaps (SPEC 4.2)."""
+"""Alias-based model loading with warmup and atomic swaps."""
 
 import json
 import tempfile
@@ -149,7 +149,7 @@ class ModelStore:
 
 
 class AliasWatcher:
-    """Background thread polling the registry every `poll_s` seconds (SPEC: 10 s)."""
+    """Background thread polling the registry every `poll_s` seconds."""
 
     def __init__(self, store: ModelStore, poll_s: float = 10.0):
         self.store = store

@@ -1,4 +1,4 @@
-# LightGBM model configuration (SPEC 6.2 step 3). Hyperparameters are fixed; scale_pos_weight
+# LightGBM model configuration. Hyperparameters are fixed; scale_pos_weight
 # is computed per training window as n_negative / n_positive.
 version: 1
 seed: 42

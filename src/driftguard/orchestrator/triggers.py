@@ -1,4 +1,4 @@
-"""Trigger log in SQLite (`orchestrator.db`) and the trigger decision (SPEC 6.1)."""
+"""Trigger log in SQLite (`orchestrator.db`) and the trigger decision."""
 
 import sqlite3
 import uuid

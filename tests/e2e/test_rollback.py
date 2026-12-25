@@ -1,4 +1,4 @@
-"""E2E: rollback restores the previous champion within 15 seconds (SPEC 10)."""
+"""E2E: rollback restores the previous champion within 15 seconds."""
 
 import subprocess
 import time

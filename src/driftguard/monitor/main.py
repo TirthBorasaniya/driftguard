@@ -1,4 +1,4 @@
-"""Monitor service: windowed drift signals, policy decisions, drift events (SPEC 5)."""
+"""Monitor service: windowed drift signals, policy decisions, drift events."""
 
 import signal
 import time
@@ -177,7 +177,7 @@ class MonitorCore:
         return [event for window in self.windows.ready() if (event := self._evaluate(window))]
 
     def compute_signals(self, window: ClosedWindow) -> dict[str, float]:
-        """Compute every SPEC 5.2 signal for one window."""
+        """Compute every drift signal for one window."""
         ref = self.reference
         index = [self.features.index(name) for name in ref.features]
         current = window.features[:, index]

@@ -1,4 +1,4 @@
-"""Kyoto 2006+ adapter over the AnoShift parquet subsets (SPEC 3.3)."""
+"""Kyoto 2006+ adapter over the AnoShift parquet subsets."""
 
 import json
 from pathlib import Path

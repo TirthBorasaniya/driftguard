@@ -273,7 +273,7 @@ def test_gx_validator_bounds_and_mostly():
 
 
 def test_trigger_skipped_during_active_rollout(tmp_path):
-    """Regression (M2): a new run replaced the challenger under an in-flight shadow or canary."""
+    """Regression: a new run replaced the challenger under an in-flight shadow or canary."""
     store, redis = TriggerStore(tmp_path / "o.db"), fakeredis.FakeRedis(decode_responses=True)
     for mode in ("shadow", "canary"):
         redis.set("dg:rollout:cicids2017", mode)

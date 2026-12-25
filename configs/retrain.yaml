@@ -1,4 +1,4 @@
-# Retraining flow and orchestrator configuration (SPEC 6).
+# Retraining flow and orchestrator configuration.
 version: 1
 deployment: retrain/retrain-on-drift
 train_window_labeled: 60000

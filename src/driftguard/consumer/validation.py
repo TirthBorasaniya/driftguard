@@ -1,4 +1,4 @@
-"""Schema-level validation of decoded flow events (SPEC 4.1 step 2)."""
+"""Schema-level validation of decoded flow events."""
 
 import math
 from dataclasses import dataclass

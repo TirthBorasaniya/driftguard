@@ -1,4 +1,4 @@
-"""E2 drift detection benchmark: delay, false alarms, and misses per detector (SPEC 9, E2)."""
+"""E2 drift detection benchmark: delay, false alarms, and misses per detector."""
 
 import zlib
 from dataclasses import dataclass

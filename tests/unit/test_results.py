@@ -11,7 +11,7 @@ from driftguard.common.results import build_results, load_results, write_results
 pytestmark = pytest.mark.unit
 
 
-def test_build_results_has_convention_fields(tmp_path):
+def test_build_results_has_every_required_field(tmp_path):
     config = tmp_path / "c.yaml"
     config.write_text("version: 1\n")
     doc = build_results(

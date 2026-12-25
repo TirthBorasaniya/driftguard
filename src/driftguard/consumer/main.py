@@ -1,4 +1,4 @@
-"""Scoring consumer service: decode, validate, dedupe, write features, score, log (SPEC 4.1)."""
+"""Scoring consumer service: decode, validate, dedupe, write features, score, log."""
 
 import contextlib
 import os
@@ -101,9 +101,9 @@ class BatchProcessor:
     flush : callable
         Flushes the producer; must return only after delivery.
     stream_features : callable or None
-        Computes behavioral features for the new events (SPEC 4.3).
+        Computes behavioral features for the new events.
     batch_size : int
-        Events per scoring request (SPEC: 256).
+        Events per scoring request.
     """
 
     def __init__(
@@ -191,7 +191,7 @@ class BatchProcessor:
 
     def process(self, messages: list[Message]) -> BatchOutcome:
         """
-        Run steps 1 to 6 of SPEC 4.1 on one poll batch.
+        Decode, validate, claim, write features, score, and publish one poll batch.
 
         Predictions are produced and flushed, then the claimed ids are marked done. The caller
         commits offsets only after this returns, which makes processing at-least-once and the

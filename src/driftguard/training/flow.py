@@ -1,4 +1,4 @@
-"""Retraining logic shared by the Prefect flow and the bootstrap script (SPEC 6.2)."""
+"""Retraining logic shared by the Prefect flow and the bootstrap script."""
 
 import io
 import json
@@ -152,7 +152,7 @@ def compare_on_holdout(
     champion_threshold: float | None,
 ) -> dict[str, Any]:
     """
-    Score champion and challenger on the same holdout (the newest data) - SPEC 6.2 step 5.
+    Score champion and challenger on the same holdout, the newest data.
 
     Returns
     -------

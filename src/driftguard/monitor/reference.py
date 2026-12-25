@@ -1,4 +1,4 @@
-"""Reference window of the current champion, loaded from its MLflow artifacts (SPEC 5.1)."""
+"""Reference window of the current champion, loaded from its MLflow artifacts."""
 
 import json
 import tempfile

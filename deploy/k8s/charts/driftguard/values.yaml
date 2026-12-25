@@ -58,7 +58,7 @@ prefectWorker:
 
 bootstrap:
   enabled: true
-  # "dataset" reads the mounted raw data; "synthetic" for CI smoke runs
+  # "dataset" reads the mounted raw data; "synthetic" for CI runs
   source: dataset
   # parsing the raw CSVs on the first run needs several GB; later runs read the parquet cache
   resources: {requests: {cpu: 500m, memory: 2Gi}, limits: {cpu: "2", memory: 6Gi}}

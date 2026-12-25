@@ -1,4 +1,4 @@
-"""Promotion gate: paired bootstrap of the PR-AUC difference on shadow traffic (SPEC 7.1)."""
+"""Promotion gate: paired bootstrap of the PR-AUC difference on shadow traffic."""
 
 from dataclasses import asdict, dataclass
 

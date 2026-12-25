@@ -1,4 +1,4 @@
-"""Replay producer: emits flows in event-time order and delayed labels to Kafka (SPEC 3.4)."""
+"""Replay producer: emits flows in event-time order and delayed labels to Kafka."""
 
 import argparse
 import time

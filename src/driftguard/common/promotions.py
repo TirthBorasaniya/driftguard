@@ -1,4 +1,4 @@
-"""Append-only log of alias changes (`results/promotions.jsonl`, SPEC 7.3)."""
+"""Append-only log of alias changes (`results/promotions.jsonl`)."""
 
 import json
 import threading

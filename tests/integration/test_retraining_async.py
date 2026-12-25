@@ -1,4 +1,4 @@
-"""Integration: a retraining run does not slow the consumer by more than 10% (SPEC 10)."""
+"""Integration: a retraining run does not slow the consumer by more than 10%."""
 
 import threading
 import time

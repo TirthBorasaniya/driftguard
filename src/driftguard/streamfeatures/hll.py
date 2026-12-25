@@ -23,6 +23,6 @@ def merged_count(pipe, keys: list[str]) -> None:
     Queue the union cardinality of several HyperLogLog buckets.
 
     `PFCOUNT k1 .. kn` merges the buckets server side into a temporary HyperLogLog and counts it,
-    which is the PFMERGE-then-PFCOUNT of SPEC 4.3 without writing a destination key.
+    which gives the result of PFMERGE then PFCOUNT without writing a destination key.
     """
     pipe.pfcount(*keys)

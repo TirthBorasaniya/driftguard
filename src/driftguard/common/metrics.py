@@ -1,4 +1,4 @@
-"""Prometheus metric definitions (SPEC 8) and a minimal metrics and health HTTP server."""
+"""Prometheus metric definitions and a minimal metrics and health HTTP server."""
 
 import re
 import threading

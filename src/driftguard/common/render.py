@@ -52,14 +52,14 @@ def provenance(doc: dict[str, Any]) -> str:
 
 
 def render_v1_verified_run(doc: dict[str, Any]) -> str:
-    """Render the transcribed first-version numbers with their provenance."""
+    """Render the first version's measurements with their source."""
     metrics = doc["metrics"]
     rows = [[item["claim"], item["value"], item["source"]] for item in metrics["items"]]
     return "\n".join(
         [
-            table(["Claim (v1, historical)", "Value", "Source"], rows),
+            table(["Measurement (first version)", "Value", "Source"], rows),
             "",
-            f"_Transcribed, not re-measured: {doc['notes']}_",
+            f"_Not re-measured: {doc['notes']}_",
         ]
     )
 
@@ -573,7 +573,7 @@ HEADLINE_ROWS: list[tuple[str, str, str, Callable[[dict[str, Any]], str]]] = [
 
 def render_headline(results_dir: Path) -> str:
     """
-    Render the headline section, one row per SPEC guarantee whose results file exists.
+    Render the headline section, one row per guarantee whose results file exists.
 
     Parameters
     ----------

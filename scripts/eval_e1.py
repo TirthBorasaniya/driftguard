@@ -1,4 +1,4 @@
-"""E1 model quality on CICIDS2017: writes results/e1_model_quality.json (SPEC 9, E1)."""
+"""E1 model quality on CICIDS2017: writes results/e1_model_quality.json."""
 
 import argparse
 from pathlib import Path

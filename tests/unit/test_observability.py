@@ -1,4 +1,4 @@
-"""Tests for metric names (SPEC 8), alert rules, dashboards, and load-test helpers."""
+"""Tests for metric names, alert rules, dashboards, and load-test helpers."""
 
 import json
 import re
@@ -15,7 +15,7 @@ from driftguard.common import metrics
 
 pytestmark = pytest.mark.unit
 
-SPEC_METRICS = {
+EXPECTED_METRICS = {
     "events_consumed_total": ("counter", {"dataset"}),
     "events_dlq_total": ("counter", {"dataset", "error_type"}),
     "duplicates_total": ("counter", {"dataset"}),
@@ -33,7 +33,7 @@ SPEC_METRICS = {
     "model_info": ("gauge", {"dataset", "alias", "version"}),
     "shadow_agreement_ratio": ("gauge", {"dataset"}),
 }
-SPEC_ALERTS = {
+EXPECTED_ALERTS = {
     "ScoringLatencyP95Breach",
     "ScoringLatencyP99Breach",
     "ConsumerLagHigh",
@@ -60,9 +60,9 @@ def load_yaml(path: str) -> dict:
     return yaml.safe_load(Path(path).read_text())
 
 
-def test_spec_metrics_exist_with_labels():
+def test_expected_metrics_exist_with_labels():
     found = registered_metrics()
-    for name, (kind, labels) in SPEC_METRICS.items():
+    for name, (kind, labels) in EXPECTED_METRICS.items():
         family = f"driftguard_{name}".removesuffix("_total")
         assert family in found, name
         assert found[family][0] == kind, name
@@ -72,7 +72,7 @@ def test_spec_metrics_exist_with_labels():
 def test_alert_rules_present_and_reference_existing_metrics():
     rules = load_yaml("prometheus/alerts.yml")
     alerts = {rule["alert"]: rule["expr"] for group in rules["groups"] for rule in group["rules"]}
-    assert set(alerts) == SPEC_ALERTS
+    assert set(alerts) == EXPECTED_ALERTS
     families = set(registered_metrics())
     for name, expr in alerts.items():
         for metric in re.findall(r"driftguard_[a-z_]+", expr):
@@ -135,7 +135,7 @@ def test_compose_has_twelve_long_running_services_and_loopback_ports():
 
 
 def test_step_quantile_query_covers_the_whole_step_not_a_window():
-    """Regression (M6): E3 used to report the median of per-30 s p99 samples."""
+    """Regression: E3 used to report the median of per-30 s p99 samples."""
     from driftguard.benchmark.loadtest import step_quantile_query
 
     query = step_quantile_query(
@@ -146,7 +146,7 @@ def test_step_quantile_query_covers_the_whole_step_not_a_window():
 
 
 def test_reset_step_state_returns_the_stack_to_idle():
-    """Regression (M7): a forced retraining left shadow mode and a challenger for later steps."""
+    """Regression: a forced retraining left shadow mode and a challenger for later steps."""
     import fakeredis
 
     from driftguard.benchmark.loadtest import reset_step_state
@@ -232,7 +232,7 @@ def test_e2_renderer_shows_the_data_quality_gate_table():
 
 
 def test_headline_lists_every_guarantee_with_a_results_file(tmp_path):
-    """Regression: several rows were silently dropped by a failed text replacement."""
+    """Regression: the headline table was missing rows whose results existed."""
     from driftguard.common.render import HEADLINE_ROWS, render_headline
     from driftguard.common.results import write_results
 
@@ -276,7 +276,7 @@ def _protocol():
 
 
 def test_every_renderer_and_headline_extractor_works_on_a_realistic_document():
-    """Regression: E3b and E4 renderers and several headline rows were never exercised."""
+    """Covers the E3b and E4 renderers and every headline row."""
     from driftguard.common.render import HEADLINE_ROWS, RENDERERS
 
     detector = {

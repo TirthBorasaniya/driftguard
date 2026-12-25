@@ -1,4 +1,4 @@
-# Stream-computed behavioral features (SPEC 4.3).
+# Stream-computed behavioral features.
 version: 1
 key_prefix: "dg:sf:"
 short_window_s: 10

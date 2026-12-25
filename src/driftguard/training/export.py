@@ -1,4 +1,4 @@
-"""ONNX export of LightGBM models with a native-versus-ONNX parity check (SPEC 6.2 step 4)."""
+"""ONNX export of LightGBM models with a native-versus-ONNX parity check."""
 
 from pathlib import Path
 

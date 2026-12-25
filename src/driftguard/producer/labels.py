@@ -1,4 +1,4 @@
-"""Deterministic emission plan: flows, delayed labels, and injected duplicates (SPEC 3.4)."""
+"""Deterministic emission plan: flows, delayed labels, and injected duplicates."""
 
 import heapq
 from collections.abc import Iterator

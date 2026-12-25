@@ -102,7 +102,7 @@ def test_configured_model_is_not_saturated_on_stereotyped_attacks():
 
 
 def test_oracle_precision_is_labeled_and_bounds_a_validated_threshold():
-    """Regression (M9): the oracle column used to be presented as an operating point."""
+    """Regression: the oracle column used to be presented as an operating point."""
     rng = np.random.default_rng(0)
     y = (rng.random(4000) < 0.2).astype(int)
     scores = rng.normal(size=4000) + 1.5 * y

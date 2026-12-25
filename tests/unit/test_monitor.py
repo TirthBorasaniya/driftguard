@@ -259,12 +259,12 @@ def test_labels_join_predictions_for_adwin():
 
 
 def test_kswin_stride_bounds_stationary_false_alarms_and_still_detects_shift():
-    """Regression: per-event KSWIN tests fired in every stationary window (E2 smoke run)."""
+    """Regression: per-event KSWIN tests fired in every stationary window."""
     rng = np.random.default_rng(5)
     window = 5000
     per_event = KswinScoreDetector(0.005, 500, 100, seed=1, stride=1)
     per_event_flags = [per_event.window_signal(rng.beta(2, 8, window))[0] for _ in range(5)]
-    assert sum(per_event_flags) >= 4  # the spec parameters on every event: constant false alarms
+    assert sum(per_event_flags) >= 4  # tested on every event: constant false alarms
 
     flagged = 0
     for seed in range(3):

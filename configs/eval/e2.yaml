@@ -1,4 +1,4 @@
-# E2 drift detection benchmark (SPEC 9, E2). Offline: production detectors and policy code run on
+# E2 drift detection benchmark. Offline: production detectors and policy code run on
 # windows of stationary base segments with one injected shift at a random, known onset.
 version: 1
 datasets: [cicids2017, kyoto]

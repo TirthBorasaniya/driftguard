@@ -20,7 +20,7 @@ RESULT_TTL_S = 7 * 24 * 3600
 
 
 def model_features(dataset: str) -> list[str]:
-    """Model inputs: allowlisted features plus stream features when enabled (SPEC 4.3)."""
+    """Model inputs: allowlisted features plus stream features when enabled."""
     names = feature_names(dataset)
     if stream_features_enabled(dataset):
         from driftguard.streamfeatures.windows import BEHAVIOR_FEATURES
@@ -100,8 +100,8 @@ def build_retrain_deps(dataset: str, settings: Settings) -> RetrainDeps:
     historical = feast_historical(settings)
     refs = feature_refs(dataset)
     gx_cfg = dataset_config(dataset)["gx"]
-    # `percentile_bounds` is SPEC 6.2 (bounds fitted once on the initial data); `physical_bounds`
-    # validates only data quality and lets drifted windows through (DECISIONS D-022)
+    # `percentile_bounds` are fitted once on the initial data and reject drifted windows;
+    # `physical_bounds` check data quality only and let them through (DECISIONS D-022)
     bounds = (
         physical_bounds(dataset)
         if gx_cfg["training_bounds"] == "physical_bounds"

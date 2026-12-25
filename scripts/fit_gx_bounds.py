@@ -1,4 +1,4 @@
-"""Fit GX bounds once on the initial reference data (0.1 and 99.9 percentiles, SPEC 6.2)."""
+"""Fit GX bounds once on the initial reference data (0.1 and 99.9 percentiles)."""
 
 import argparse
 import sys

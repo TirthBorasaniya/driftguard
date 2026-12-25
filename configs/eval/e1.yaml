@@ -1,4 +1,4 @@
-# E1 model quality (SPEC 9, E1).
+# E1 model quality.
 version: 1
 dataset: cicids2017
 model_config: configs/model.yaml

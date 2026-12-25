@@ -54,10 +54,10 @@ Messages on `flows.dlq` keep their original bytes and carry `error_type`, `error
 `source_topic`, and `source_offset`. Fix the cause, then re-produce the original value to the
 source topic; idempotency keys prevent double scoring of events that were already scored.
 
-## Refit nothing to make a run pass
+## Percentile bounds and rejected runs
 
 The percentile GX bounds are fitted once (`make fit-gx-bounds`) and only feed the reported
-`gx_percentile_failure` signal; never refit them to change that signal. Training validation uses
+`gx_percentile_failure` signal; refitting them would hide drift. Training validation uses
 physical bounds (DECISIONS D-022). A rejected retraining run (`rejected_data_quality`) means the
 window holds null, infinite, or physically impossible values; do not loosen those limits.
 `make report-gx-percentile` counts the real windows that fall outside the percentile bounds.

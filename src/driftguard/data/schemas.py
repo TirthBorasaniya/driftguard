@@ -1,4 +1,4 @@
-"""Avro schema generation and loading for every DriftGuard topic (SPEC 3.1)."""
+"""Avro schema generation and loading for every DriftGuard topic."""
 
 import json
 from pathlib import Path

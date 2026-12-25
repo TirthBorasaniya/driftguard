@@ -1,4 +1,4 @@
-"""Orchestrator: consumes drift events and submits retraining runs without waiting (SPEC 6.1)."""
+"""Orchestrator: consumes drift events and submits retraining runs without waiting."""
 
 import asyncio
 import signal

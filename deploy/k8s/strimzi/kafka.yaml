@@ -1,4 +1,4 @@
-# Strimzi Kafka in KRaft mode with one combined controller and broker node (SPEC 8.1).
+# Strimzi Kafka in KRaft mode with one combined controller and broker node.
 apiVersion: kafka.strimzi.io/v1beta2
 kind: KafkaNodePool
 metadata:

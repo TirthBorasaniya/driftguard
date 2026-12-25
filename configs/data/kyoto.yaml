@@ -1,5 +1,5 @@
-# Kyoto 2006+ adapter configuration (SPEC 3.3), AnoShift preprocessed parquet subsets.
-# Column meanings were verified against 2006_subset.parquet (see the audit): columns 0 to 13 are
+# Kyoto 2006+ adapter configuration for the AnoShift preprocessed parquet subsets.
+# Column meanings were verified against 2006_subset.parquet: columns 0 to 13 are
 # the conventional features in original order (0, 2, 3 discretized as "c<col><bin>"), column 14 is
 # the timestamp, 15 to 17 are detector outputs, 18 is the label, 19 is the protocol.
 version: 1
@@ -35,9 +35,10 @@ monitor_windows: month
 stream_features:
   enabled: false
 gx:
-  # training validation (SPEC 6.2): fitted percentile bounds and the share that must lie inside
+  # training validation: share of values that must lie inside the bounds
   mostly: 0.99
-  # physical_bounds (data quality only, DECISIONS D-022) or percentile_bounds (SPEC 6.2 literal)
+  # physical_bounds checks data quality only; percentile_bounds also rejects drifted windows
+  # (DECISIONS D-022)
   training_bounds: physical_bounds
   # monitor window suite: data quality only (physical limits, finite, non-null); no row may violate
   monitor_mostly: 1.0

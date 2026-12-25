@@ -1,4 +1,4 @@
-"""Serving router client with timeouts, jittered retries, and shadow calls (SPEC 4.1)."""
+"""Serving router client with timeouts, jittered retries, and shadow calls."""
 
 import random
 import time
@@ -51,9 +51,9 @@ class ScoringClient:
     dataset : str
         Dataset name sent with each request.
     timeout_s : float
-        Per-request timeout (SPEC: 2 s).
+        Per-request timeout in seconds.
     retries : int
-        Retries after the first attempt (SPEC: 3).
+        Retries after the first attempt.
     backoff_base_s, backoff_max_s : float
         Jittered backoff parameters.
     shadow_timeout_s : float

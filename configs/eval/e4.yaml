@@ -1,4 +1,4 @@
-# E4 end-to-end adaptation (SPEC 9, E4). Drives the live Compose stack: restarts the app services
+# E4 end-to-end adaptation. Drives the live Compose stack: restarts the app services
 # per dataset, bootstraps the initial champion, replays the stream, and collects predictions,
 # labels, drift events, and alias changes.
 version: 1

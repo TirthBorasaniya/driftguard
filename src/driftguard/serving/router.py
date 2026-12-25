@@ -1,4 +1,4 @@
-"""Rollout routing: champion only, shadow, and deterministic canary split (SPEC 4.2)."""
+"""Rollout routing: champion only, shadow, and deterministic canary split."""
 
 import hashlib
 import time

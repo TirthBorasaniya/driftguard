@@ -70,7 +70,7 @@ def test_guardrail_evaluation_and_queries():
 
 
 def test_missing_guardrail_data_is_missing_not_a_pass():
-    """Regression (M1): None and NaN used to count as 'not breached'."""
+    """Regression: None and NaN used to count as 'not breached'."""
     rails = {"p99_latency_ms": 50, "error_rate": 0.005, "positive_rate_ratio": [0.5, 1.5]}
     values = {"p99_latency_s": None, "error_rate": float("nan"), "positive_rate_ratio": 1.0}
     assert evaluate_guardrails(values, rails) == ([], ["p99_latency", "error_rate"])
@@ -193,7 +193,7 @@ def _canary_controller(tmp_path, values):
 
 
 def test_canary_never_promotes_without_guardrail_evidence(tmp_path):
-    """Regression (M1): Prometheus down used to promote after canary_min_events."""
+    """Regression: Prometheus down used to promote after canary_min_events."""
     controller, registry, redis = _canary_controller(tmp_path, values={})
     assert controller.step() is None  # first check: data missing, no promotion
     assert registry.get_alias(NAME, CHAMPION).version == "1"

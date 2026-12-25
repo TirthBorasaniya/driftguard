@@ -46,7 +46,7 @@ features follow the same path through a `PushSource`.
 
 ## Idempotency
 
-A claim is `SET dg:seen:{event_id} pending:<owner> NX EX 30`. After the prediction is flushed the key
+A claim is `SET dg:seen:{event_id} pending:<owner> NX EX 120`. After the prediction is flushed the key
 becomes `1` with a 48 h TTL. A redelivered event is a duplicate when its key is `1`; a pending key
 whose lease expired is reclaimed, so events claimed by a crashed consumer are scored by its
 successor. Idempotency keys absorb redelivery after a rebalance, which is what makes lag-based

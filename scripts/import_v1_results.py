@@ -1,4 +1,4 @@
-"""Copy the first version's verified numbers from configs/eval/v1_import.yaml into results/."""
+"""Copy the first version's measurements from configs/eval/v1_import.yaml into results/."""
 
 import argparse
 from pathlib import Path
@@ -16,7 +16,7 @@ DEFAULT_CONFIG = REPO_ROOT / "configs" / "eval" / "v1_import.yaml"
 
 
 def main() -> None:
-    """Write results/v1_verified_run.json from the transcription record."""
+    """Write results/v1_verified_run.json from the config."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     args = parser.parse_args()
@@ -28,7 +28,7 @@ def main() -> None:
         "items": config["items"],
     }
     notes = (
-        f"historical numbers from {config['source_document']} at commit "
+        f"copied from the {config['source_document']}, commit "
         f"{config['source_commit']}; split: {metrics['split']}"
     )
     path = write_results("v1_verified_run", metrics, args.config, notes=notes)
