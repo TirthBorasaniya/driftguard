@@ -294,6 +294,9 @@ hold still helps:
   equally good, but 120,000 rows per class are better than 60,000, so more rows might help further.
   Monthly retraining and the policy share the recipe.
 - The report years had been seen, and all results come from one data source.
+- Found after the final run: the break date of August 2014 lies before the change of traffic that
+  makes the models fail. The recovery time of 0 days for that break does not describe the recovery,
+  and its first 30 days cover only part of the failure.
 
 ## Amendments
 

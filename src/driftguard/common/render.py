@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -729,14 +730,14 @@ def render_e6_recovery(doc: dict[str, Any]) -> str:
     )
 
 
-def _headline_e6(doc: dict[str, Any]) -> str:
+def _headline_e6(doc: dict[str, Any], reference: str = "monthly") -> str:
     report = doc["metrics"]["periods"]["report"]
-    against, arms = report["against"]["monthly"]["policy"], report["arms"]
+    against, arms = report["against"][reference]["policy"], report["arms"]
     return (
         f"Kyoto {report['years'][0]} to {report['years'][-1]}: ROC-AUC "
-        f"{_interval(against['roc_auc'])}; recall {_interval(against['recall_at_budget'])}; "
-        f"{arms['policy']['model_changes']:.0f} model changes instead of "
-        f"{arms['monthly']['model_changes']:.0f}"
+        f"{_interval(against['roc_auc'])}; recall at {doc['metrics']['budget']:.0%} false alarms "
+        f"{_interval(against['recall_at_budget'])}; {arms['policy']['model_changes']:.0f} model "
+        f"changes instead of {arms[reference]['model_changes']:.0f}"
     )
 
 
@@ -966,6 +967,12 @@ HEADLINE_ROWS: list[tuple[str, str, str, Callable[[dict[str, Any]], str]]] = [
         "e6_recovery",
         "make eval-e6",
         _headline_e6,
+    ),
+    (
+        "Recovery policy versus error-triggered retraining",
+        "e6_recovery",
+        "make eval-e6",
+        partial(_headline_e6, reference="error_triggered"),
     ),
     (
         "Named cause of a break and time to a useful action, injected breaks",

@@ -13,6 +13,8 @@ improved release), where new attack families appear on later days (abrupt drift)
 
 | Guarantee | Measured result | Evidence |
 |---|---|---|
+| Recovery policy versus monthly retraining | Kyoto 2011 to 2015: ROC-AUC -0.0017 [-0.0030, +0.0025], tie; recall at 1% false alarms -0.0044 [-0.0123, +0.0025], tie; 28 model changes instead of 60 | `results/e6_recovery.json` |
+| Recovery policy versus error-triggered retraining | Kyoto 2011 to 2015: ROC-AUC -0.0024 [-0.0058, -0.0002], worse, within margin; recall at 1% false alarms -0.0068 [-0.0160, -0.0017], worse, within margin; 28 model changes instead of 63 | `results/e6_recovery.json` |
 | Named cause of a break and time to a useful action, injected breaks | Cause of 86% of 360 breaks named rightly; mean days to a useful action on the 264 harmful ones (30 if none): 10.7 with the segment hold, 19.1 without | `results/e7_injected_breaks.json` |
 <!-- results:headline:end -->
 
@@ -202,13 +204,165 @@ every month and always deploy, retrain every month or every quarter behind a ran
 as soon as labelled errors pass a limit, the live drift policy, and a recovery policy with and
 without a segment hold. The policy explains a loss of quality by traffic type and then waits, resets
 the threshold, retrains, rolls back, or asks a person. The hold sends only the suspicious part of
-the traffic to review, at most 5% of a day, and works without labels.
+the traffic to review, at most 5% of a day. It can start without labels, but labels started most of
+the holds in this replay.
 `docs/evaluation-protocol.md` fixes the settings, metrics, and success criteria. Settings are chosen
 on 2008 to 2010. The report years 2011 to 2015 had been looked at during the design, so they are not
 an untouched test. Reproduce with `make download-kyoto && make eval-e6-tune && make eval-e7`, then
 commit the results and run `make eval-e6`.
 
+The policy meets both success criteria against monthly retraining. It loses to error-triggered
+retraining: it ranks slightly worse, within the margins, and catches fewer attacks, but needs fewer
+model changes, trainings, and labels. In the 30 days after both breaks it makes more wrong decisions
+than any other arm that retrains on a schedule or on labelled errors. After the break of August 2014
+it promotes a model whose threshold misses most attacks until the next retraining, because a trial
+compares rankings and not the threshold that will be served. The hold avoids more wrong decisions
+than the same number of reviews nearest the threshold.
+
+The break date found for August 2014 lies before the change of traffic that makes the models fail, so
+the recovery time of 0 days in its table does not describe the recovery.
+
 <!-- results:e6_recovery:start -->
+2011 to 2015, mean over months and 5 seeds. Settings chosen on 2008 to 2010: window_days 365, max_rows_per_class 120000, false_alarm_rate 0.03, recall_drop 0.05, confirm_days 3. Monthly targets: ROC-AUC 0.949, recall 0.837.
+
+| Arm | ROC-AUC | Recall at 1% false alarms | False alarms served: share of normal events (count) | Recall served | Months below target (ROC-AUC / recall) | Model changes / trainings | Threshold resets | Labels used / reviews |
+|---|---|---|---|---|---|---|---|---|
+| Never retrain | 0.718 | 0.196 | 40.1% (599,513) | 0.754 | 38.0 / 60.0 | 0.0 / 0.0 | 0.0 | 0 / 0 |
+| Monthly, always deploy | 0.983 | 0.887 | 4.5% (41,355) | 0.931 | 3.0 / 17.0 | 60.0 / 60.0 | 0.0 | 6,290,738 / 0 |
+| Monthly, ranking gate | 0.982 | 0.881 | 5.0% (45,897) | 0.934 | 4.0 / 18.0 | 37.4 / 60.0 | 0.0 | 6,355,230 / 0 |
+| Quarterly, ranking gate | 0.971 | 0.851 | 6.4% (87,020) | 0.922 | 8.4 / 20.4 | 14.2 / 20.0 | 0.0 | 3,368,302 / 0 |
+| Error-triggered, ranking gate | 0.984 | 0.889 | 4.3% (39,367) | 0.934 | 3.0 / 16.0 | 63.0 / 100.8 | 0.0 | 6,918,217 / 0 |
+| Live policy (drift signals, PR-AUC gate) | 0.942 | 0.716 | 11.0% (161,601) | 0.862 | 18.0 / 35.0 | 3.2 / 15.0 | 0.0 | 7,807,451 / 0 |
+| Recovery policy | 0.981 | 0.883 | 3.4% (39,455) | 0.923 | 3.4 / 19.0 | 27.8 / 38.0 | 6.2 | 4,683,140 / 0 |
+| Recovery policy with segment hold | 0.981 | 0.883 | 3.4% (38,982) | 0.936 | 3.4 / 19.0 | 27.8 / 38.0 | 6.2 | 4,683,140 / 139,792 |
+
+Difference from *Monthly, always deploy*, 95% interval over blocks of days and seeds:
+
+| Arm | ROC-AUC | Recall at 1% false alarms | False alarms served | Recall served |
+|---|---|---|---|---|
+| Never retrain | -0.2647 [-0.2727, -0.2568], worse | -0.6914 [-0.7073, -0.6749], worse | +0.3561 [+0.3489, +0.3687], higher | -0.1768 [-0.1873, -0.1648], lower |
+| Monthly, ranking gate | -0.0008 [-0.0018, -0.0002], worse, within margin | -0.0062 [-0.0118, +0.0025], tie | +0.0057 [+0.0022, +0.0092], higher | +0.0025 [-0.0001, +0.0048], no clear difference |
+| Quarterly, ranking gate | -0.0121 [-0.0139, -0.0106], worse | -0.0359 [-0.0422, -0.0286], worse | +0.0196 [+0.0169, +0.0224], higher | -0.0094 [-0.0123, -0.0069], lower |
+| Error-triggered, ranking gate | +0.0007 [-0.0006, +0.0051], tie | +0.0024 [-0.0032, +0.0116], tie | -0.0014 [-0.0087, +0.0048], no clear difference | +0.0024 [-0.0010, +0.0057], no clear difference |
+| Live policy (drift signals, PR-AUC gate) | -0.0414 [-0.0454, -0.0381], worse | -0.1714 [-0.1838, -0.1603], worse | +0.0659 [+0.0606, +0.0716], higher | -0.0697 [-0.0766, -0.0646], lower |
+| Recovery policy | -0.0017 [-0.0030, +0.0025], tie | -0.0044 [-0.0123, +0.0025], tie | -0.0102 [-0.0168, -0.0063], lower | -0.0082 [-0.0138, -0.0026], lower |
+
+Difference from *Error-triggered, ranking gate*, 95% interval over blocks of days and seeds:
+
+| Arm | ROC-AUC | Recall at 1% false alarms | False alarms served | Recall served |
+|---|---|---|---|---|
+| Recovery policy | -0.0024 [-0.0058, -0.0002], worse, within margin | -0.0068 [-0.0160, -0.0017], worse, within margin | -0.0089 [-0.0133, -0.0045], lower | -0.0106 [-0.0159, -0.0061], lower |
+
+Difference from *Recovery policy*, 95% interval over blocks of days and seeds:
+
+| Arm | ROC-AUC | Recall at 1% false alarms | False alarms served | Recall served |
+|---|---|---|---|---|
+| Recovery policy with segment hold | +0.0000 [+0.0000, +0.0000], tie | +0.0000 [+0.0000, +0.0000], tie | -0.0005 [-0.0008, -0.0000], lower | +0.0127 [+0.0117, +0.0139], higher |
+
+Break of 2013-06-01, errors and reviews in the first 30 days (share of normal events, attacks, and all events):
+
+| Arm | Days to the first useful action | Days until ROC-AUC is back at the target | False alarms | Missed attacks | Reviews |
+|---|---|---|---|---|---|
+| Never retrain | never | never | 699 (25.9%) | 85,730 (35.5%) | 0 (0.0%) |
+| Monthly, always deploy | 0 | 0 | 448 (16.6%) | 743 (0.3%) | 0 (0.0%) |
+| Monthly, ranking gate | 4 | 0 | 445 (16.5%) | 1,658 (0.7%) | 0 (0.0%) |
+| Quarterly, ranking gate | 35 | 0 | 397 (14.7%) | 6,131 (2.5%) | 0 (0.0%) |
+| Error-triggered, ranking gate | 5 | 0 | 428 (15.9%) | 2,629 (1.1%) | 0 (0.0%) |
+| Live policy (drift signals, PR-AUC gate) | never | 0 | 146 (5.4%) | 48,870 (20.2%) | 0 (0.0%) |
+| Recovery policy | 8 | 0 | 207 (7.7%) | 7,449 (3.1%) | 0 (0.0%) |
+| Recovery policy with segment hold | 0 | 0 | 207 (7.7%) | 6,028 (2.5%) | 1,437 (0.6%) |
+
+Break of 2014-08-05, errors and reviews in the first 30 days (share of normal events, attacks, and all events):
+
+| Arm | Days to the first useful action | Days until ROC-AUC is back at the target | False alarms | Missed attacks | Reviews |
+|---|---|---|---|---|---|
+| Never retrain | never | never | 16,898 (88.4%) | 20,223 (30.9%) | 0 (0.0%) |
+| Monthly, always deploy | 27 | 0 | 13,074 (68.4%) | 4,123 (6.3%) | 0 (0.0%) |
+| Monthly, ranking gate | 29 | 0 | 16,346 (85.5%) | 3,399 (5.2%) | 0 (0.0%) |
+| Quarterly, ranking gate | 59 | 0 | 17,483 (91.5%) | 2,622 (4.0%) | 0 (0.0%) |
+| Error-triggered, ranking gate | 23 | 0 | 8,988 (47.0%) | 3,620 (5.5%) | 0 (0.0%) |
+| Live policy (drift signals, PR-AUC gate) | 90 | 89 | 11,976 (62.7%) | 19,090 (29.2%) | 0 (0.0%) |
+| Recovery policy | 33 | 0 | 10,582 (55.4%) | 13,967 (21.3%) | 0 (0.0%) |
+| Recovery policy with segment hold | 20 | 0 | 10,129 (53.0%) | 12,940 (19.8%) | 2,103 (2.5%) |
+
+What the reviews of the segment hold are worth when 5 of them cost as much as one wrong decision:
+
+|  | Events reviewed | Reviews that avoided a wrong decision | Wrong decisions avoided | Net wrong decisions avoided per 1,000 events |
+|---|---|---|---|---|
+| Hold, at most 2% reviewed, 2011 to 2015 | 0.89% | 79% | 9.2% | +5.24 [+4.57, +5.90] |
+| Hold, at most 5% reviewed, 2011 to 2015 | 1.79% | 80% | 18.5% | +10.65 [+9.13, +12.18] |
+| Hold, at most 10% reviewed, 2011 to 2015 | 2.75% | 80% | 28.6% | +16.47 [+13.89, +19.12] |
+| Same reviews nearest the threshold, 2011 to 2015 | 1.79% | 40% | 9.4% | +3.63 [+3.36, +3.89] |
+
+Does the hold still help when a wrong decision is worth more or fewer reviews, or when reviewers are worse? Net wrong decisions avoided per 1,000 events:
+
+|  | Worth 2 reviews | Worth 5 reviews | Worth 10 reviews | Worth 20 reviews |
+|---|---|---|---|---|
+| Reviewers right, next day | yes (+5.3) | yes (+10.7) | yes (+12.4) | yes (+13.3) |
+| Reviewers 10% wrong, next day | yes (+3.5) | yes (+8.9) | yes (+10.8) | yes (+11.7) |
+| Reviewers right, after 3 days | yes (+5.3) | yes (+10.7) | yes (+12.5) | yes (+13.4) |
+| Reviewers 10% wrong, after 3 days | yes (+3.4) | yes (+8.9) | yes (+10.8) | yes (+11.7) |
+
+Per year. AUPRC depends on the attack share, so it is shown next to it:
+
+| Year | Attack share | ROC-AUC, monthly | ROC-AUC, policy | Recall at 1% false alarms, monthly | Recall at 1% false alarms, policy | AUPRC, monthly | AUPRC, policy |
+|---|---|---|---|---|---|---|---|
+| 2011 | 68% | 0.999 | 0.998 | 0.963 | 0.948 | 0.998 | 0.998 |
+| 2012 | 48% | 0.999 | 0.998 | 0.976 | 0.969 | 0.997 | 0.996 |
+| 2013 | 80% | 0.997 | 0.996 | 0.946 | 0.936 | 0.999 | 0.999 |
+| 2014 | 88% | 0.958 | 0.952 | 0.798 | 0.808 | 0.989 | 0.988 |
+| 2015 | 87% | 0.963 | 0.963 | 0.752 | 0.753 | 0.994 | 0.994 |
+
+<details><summary>Every setting of the grid</summary>
+
+| Arm | Setting | ROC-AUC | Recall at 1% false alarms | Model changes |
+|---|---|---|---|---|
+| Monthly, always deploy | window_days 30, max_rows_per_class 20000 | 0.9783 | 0.8441 | 57.0 |
+| Monthly, always deploy | window_days 30, max_rows_per_class 60000 | 0.9809 | 0.8626 | 60.0 |
+| Monthly, always deploy | window_days 30, max_rows_per_class 120000 | 0.9820 | 0.8657 | 60.0 |
+| Monthly, always deploy | window_days 60, max_rows_per_class 20000 | 0.9784 | 0.8510 | 57.0 |
+| Monthly, always deploy | window_days 60, max_rows_per_class 60000 | 0.9817 | 0.8751 | 60.0 |
+| Monthly, always deploy | window_days 60, max_rows_per_class 120000 | 0.9831 | 0.8821 | 60.0 |
+| Monthly, always deploy | window_days 90, max_rows_per_class 20000 | 0.9791 | 0.8505 | 57.0 |
+| Monthly, always deploy | window_days 90, max_rows_per_class 60000 | 0.9814 | 0.8749 | 60.0 |
+| Monthly, always deploy | window_days 90, max_rows_per_class 120000 | 0.9818 | 0.8835 | 60.0 |
+| Monthly, always deploy | window_days 180, max_rows_per_class 20000 | 0.9782 | 0.8528 | 58.0 |
+| Monthly, always deploy | window_days 180, max_rows_per_class 60000 | 0.9821 | 0.8728 | 60.0 |
+| Monthly, always deploy | window_days 180, max_rows_per_class 120000 | 0.9823 | 0.8766 | 60.0 |
+| Monthly, always deploy | window_days 365, max_rows_per_class 20000 | 0.9774 | 0.8417 | 57.0 |
+| Monthly, always deploy | window_days 365, max_rows_per_class 60000 | 0.9830 | 0.8816 | 60.0 |
+| Monthly, always deploy | window_days 365, max_rows_per_class 120000 | 0.9828 | 0.8858 | 60.0 |
+| Recovery policy | false_alarm_rate 0.02, recall_drop 0.03, confirm_days 3 | 0.9818 | 0.8846 | 39.0 |
+| Recovery policy | false_alarm_rate 0.02, recall_drop 0.03, confirm_days 7 | 0.9807 | 0.8777 | 36.0 |
+| Recovery policy | false_alarm_rate 0.02, recall_drop 0.05, confirm_days 3 | 0.9815 | 0.8812 | 36.0 |
+| Recovery policy | false_alarm_rate 0.02, recall_drop 0.05, confirm_days 7 | 0.9803 | 0.8805 | 27.0 |
+| Recovery policy | false_alarm_rate 0.02, recall_drop 0.1, confirm_days 3 | 0.9788 | 0.8670 | 27.0 |
+| Recovery policy | false_alarm_rate 0.02, recall_drop 0.1, confirm_days 7 | 0.9790 | 0.8662 | 19.0 |
+| Recovery policy | false_alarm_rate 0.03, recall_drop 0.03, confirm_days 3 | 0.9810 | 0.8759 | 39.0 |
+| Recovery policy | false_alarm_rate 0.03, recall_drop 0.03, confirm_days 7 | 0.9799 | 0.8745 | 22.0 |
+| Recovery policy | false_alarm_rate 0.03, recall_drop 0.05, confirm_days 3 | 0.9826 | 0.8840 | 31.0 |
+| Recovery policy | false_alarm_rate 0.03, recall_drop 0.05, confirm_days 7 | 0.9789 | 0.8624 | 18.0 |
+| Recovery policy | false_alarm_rate 0.03, recall_drop 0.1, confirm_days 3 | 0.9789 | 0.8677 | 18.0 |
+| Recovery policy | false_alarm_rate 0.03, recall_drop 0.1, confirm_days 7 | 0.9791 | 0.8631 | 11.0 |
+| Recovery policy | false_alarm_rate 0.05, recall_drop 0.03, confirm_days 3 | 0.9796 | 0.8712 | 29.0 |
+| Recovery policy | false_alarm_rate 0.05, recall_drop 0.03, confirm_days 7 | 0.9784 | 0.8629 | 16.0 |
+| Recovery policy | false_alarm_rate 0.05, recall_drop 0.05, confirm_days 3 | 0.9805 | 0.8775 | 25.0 |
+| Recovery policy | false_alarm_rate 0.05, recall_drop 0.05, confirm_days 7 | 0.9781 | 0.8674 | 14.0 |
+| Recovery policy | false_alarm_rate 0.05, recall_drop 0.1, confirm_days 3 | 0.9807 | 0.8675 | 18.0 |
+| Recovery policy | false_alarm_rate 0.05, recall_drop 0.1, confirm_days 7 | 0.9779 | 0.8468 | 7.0 |
+| Error-triggered, ranking gate | false_alarm_rate 0.02, recall_drop 0.03 | 0.9827 | 0.8917 | 76.0 |
+| Error-triggered, ranking gate | false_alarm_rate 0.02, recall_drop 0.05 | 0.9826 | 0.8931 | 67.0 |
+| Error-triggered, ranking gate | false_alarm_rate 0.02, recall_drop 0.1 | 0.9821 | 0.8936 | 66.0 |
+| Error-triggered, ranking gate | false_alarm_rate 0.03, recall_drop 0.03 | 0.9830 | 0.8856 | 67.0 |
+| Error-triggered, ranking gate | false_alarm_rate 0.03, recall_drop 0.05 | 0.9834 | 0.8866 | 61.0 |
+| Error-triggered, ranking gate | false_alarm_rate 0.03, recall_drop 0.1 | 0.9841 | 0.8914 | 52.0 |
+| Error-triggered, ranking gate | false_alarm_rate 0.05, recall_drop 0.03 | 0.9828 | 0.8864 | 72.0 |
+| Error-triggered, ranking gate | false_alarm_rate 0.05, recall_drop 0.05 | 0.9824 | 0.8883 | 58.0 |
+| Error-triggered, ranking gate | false_alarm_rate 0.05, recall_drop 0.1 | 0.9816 | 0.8906 | 49.0 |
+
+</details>
+
+_Source: `results/e6_recovery.json`, run `2026-12-25T06-26-12Z_e6_recovery`, git `2a2bfae`, hardware: Apple M4, 10 logical CPUs, 16 GB._
 <!-- results:e6_recovery:end -->
 
 ### E7 Injected breaks (Kyoto 2006+)

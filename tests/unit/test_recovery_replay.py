@@ -391,7 +391,13 @@ def test_the_readme_table_shows_what_the_results_file_holds(final, tmp_path):
     assert "| 2009 |" in text and "window_days 30" in text
     assert text.count("confirm_days") == 3  # the chosen settings and both rows of the grid
     assert "| Reviewers 10% wrong, after 3 days |" in text and "| Worth 20 reviews |" in text
-    assert "Recovery policy versus monthly retraining" in render_headline(tmp_path)
+    headline = render_headline(tmp_path).splitlines()
+    for reference, title in (("monthly", "monthly"), ("error_triggered", "error-triggered")):
+        row = next(line for line in headline if f"policy versus {title} retraining" in line)
+        compared = final["periods"]["report"]["against"][reference]["policy"]
+        assert f"ROC-AUC {compared['roc_auc']['difference']:+.4f}" in row
+        assert f"], {compared['recall_at_budget']['verdict']}; " in row
+        assert f"instead of {arms[reference]['model_changes']:.0f} |" in row
 
     # every arm has its row in the table of a break: median days, mean errors, and reviews
     row = {
