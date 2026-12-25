@@ -287,6 +287,12 @@ hold still helps:
 - The injected breaks change one thing at a time, and their kinds and sizes are choices.
 - Tuning and test scenarios are different draws from the same days of 2008 to 2010. The test shows
   how the settings handle new breaks, not new traffic.
+- No setting that met the success criteria was as quiet as the earlier choice, so step 2 of the rule
+  for the policy could not be met. The setting in use, the quietest of them, resets the threshold or
+  retrains between two and three times as often on quiet days.
+- The training recipe in use is the largest of the grid. Windows of 180 and 365 days are about
+  equally good, but 120,000 rows per class are better than 60,000, so more rows might help further.
+  Monthly retraining and the policy share the recipe.
 - The report years had been seen, and all results come from one data source.
 
 ## Amendments

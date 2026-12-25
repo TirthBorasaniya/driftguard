@@ -1,0 +1,1213 @@
+{
+  "schema_version": 1,
+  "run_id": "2026-12-25T05-02-52Z_e7_injected_breaks",
+  "git_sha": "550bfec",
+  "git_dirty": false,
+  "timestamp_utc": "2026-12-25T05:02:52Z",
+  "config_path": "configs/eval/e7.yaml",
+  "config_sha256": "1bfa1ddf603d51e3443de2425145a244a4dd39a3def7caff2a48053709d0a12f",
+  "environment": {
+    "python": "3.11.17",
+    "platform": "darwin",
+    "packages": {
+      "lightgbm": "4.6.0",
+      "numpy": "1.26.4",
+      "pandas": "2.2.3",
+      "scikit-learn": "1.6.1",
+      "onnxruntime": "1.31.0",
+      "onnxmltools": "1.16.0",
+      "mlflow": "2.22.5",
+      "prefect": "3.4.25",
+      "feast": "0.49.0",
+      "great-expectations": "1.24.0",
+      "evidently": "0.4.40",
+      "river": "0.23.0",
+      "confluent-kafka": "2.16.0",
+      "redis": "4.6.0",
+      "fastapi": "0.143.1"
+    },
+    "hardware": "Apple M4, 10 logical CPUs, 16 GB"
+  },
+  "metrics": {
+    "years": [
+      2008,
+      2009,
+      2010
+    ],
+    "test_scenarios": {
+      "none": 80,
+      "remove": 60,
+      "add": 100,
+      "shift": 200
+    },
+    "policy_setting": {
+      "training": {
+        "window_days": 365,
+        "max_rows_per_class": 120000
+      },
+      "limits": {
+        "false_alarm_rate": 0.03,
+        "recall_drop": 0.05
+      },
+      "wait": {
+        "confirm_days": 3
+      }
+    },
+    "hold_setting": {
+      "surge": {
+        "factor": 10,
+        "min_share": 0.05
+      },
+      "evidence": {
+        "blame": 0.5
+      }
+    },
+    "policy_config": {
+      "version": 1,
+      "false_alarm_budget": 0.01,
+      "window": {
+        "min_rows_per_class": 200,
+        "max_rows_per_class_per_day": 500
+      },
+      "limits": {
+        "false_alarm_rate": 0.03,
+        "recall_drop": 0.05
+      },
+      "wait": {
+        "confirm_days": 3,
+        "max_days": 14
+      },
+      "gate": {
+        "min_rows_per_class": 200,
+        "max_rows_per_class": 1000,
+        "resamples": 2000,
+        "confidence": 0.975
+      },
+      "refusals_before_escalation": 2,
+      "probation_days": 14,
+      "training": {
+        "window_days": 365,
+        "max_rows_per_class": 120000,
+        "holdout_every_days": 5
+      }
+    },
+    "hold_config": {
+      "version": 1,
+      "cap": 0.05,
+      "band_edges": [
+        0.4,
+        1.0
+      ],
+      "reference_days": 28,
+      "surge": {
+        "factor": 10,
+        "min_share": 0.05
+      },
+      "evidence": {
+        "blame": 0.5,
+        "error_rate": 0.2
+      },
+      "probe": 50,
+      "verdicts": {
+        "min": 30,
+        "newest": 100
+      },
+      "labels": {
+        "days": 3,
+        "min_rows": 50
+      }
+    },
+    "previous_policy": {
+      "training": {
+        "window_days": 180,
+        "max_rows_per_class": 60000
+      },
+      "limits": {
+        "false_alarm_rate": 0.02,
+        "recall_drop": 0.2
+      },
+      "wait": {
+        "confirm_days": 7
+      }
+    },
+    "reviews_per_error": 5,
+    "causes": {
+      "all": {
+        "without_labels": {
+          "right": {
+            "value": 0.5083333333333333,
+            "low": 0.45687620697654047,
+            "high": 0.5596144920725679,
+            "n": 360
+          },
+          "wrong": 24,
+          "nothing_named": 153,
+          "harm_not_named": 120,
+          "delay_days": {
+            "median": 1.0498355787037037,
+            "low_quartile": 0.6802034432870371,
+            "high_quartile": 1.3502718344907407
+          }
+        },
+        "hold": {
+          "right": {
+            "value": 0.3388888888888889,
+            "low": 0.2919241670071628,
+            "high": 0.38925565137674156,
+            "n": 360
+          },
+          "wrong": 31,
+          "nothing_named": 207,
+          "harm_not_named": 137,
+          "delay_days": {
+            "median": 8.383920509259259,
+            "low_quartile": 5.089849007523148,
+            "high_quartile": 13.599514053819444
+          }
+        },
+        "policy": {
+          "right": {
+            "value": 0.65,
+            "low": 0.5993809357028037,
+            "high": 0.6974516471811475,
+            "n": 360
+          },
+          "wrong": 31,
+          "nothing_named": 95,
+          "harm_not_named": 25,
+          "delay_days": {
+            "median": 9.133158136574075,
+            "low_quartile": 6.278314516782407,
+            "high_quartile": 11.420307349537037
+          }
+        },
+        "first": {
+          "right": {
+            "value": 0.8611111111111112,
+            "low": 0.821559610507237,
+            "high": 0.8930373482874603,
+            "n": 360
+          },
+          "wrong": 21,
+          "nothing_named": 29,
+          "harm_not_named": 10,
+          "delay_days": {
+            "median": 1.4061704976851852,
+            "low_quartile": 0.9287929456018518,
+            "high_quartile": 6.171102039930556
+          }
+        }
+      },
+      "remove": {
+        "without_labels": {
+          "right": {
+            "value": 0.6666666666666666,
+            "low": 0.5405686635056333,
+            "high": 0.7727073854829576,
+            "n": 60
+          },
+          "wrong": 4,
+          "nothing_named": 16,
+          "harm_not_named": 12,
+          "delay_days": {
+            "median": 1.3452709143518518,
+            "low_quartile": 1.1753917332175927,
+            "high_quartile": 1.6338286689814814
+          }
+        },
+        "hold": {
+          "right": {
+            "value": 0.0,
+            "low": 0.0,
+            "high": 0.060171853034227174,
+            "n": 60
+          },
+          "wrong": 9,
+          "nothing_named": 51,
+          "harm_not_named": 19,
+          "delay_days": {
+            "median": null,
+            "low_quartile": null,
+            "high_quartile": null
+          }
+        },
+        "policy": {
+          "right": {
+            "value": 0.0,
+            "low": 0.0,
+            "high": 0.060171853034227174,
+            "n": 60
+          },
+          "wrong": 15,
+          "nothing_named": 45,
+          "harm_not_named": 13,
+          "delay_days": {
+            "median": null,
+            "low_quartile": null,
+            "high_quartile": null
+          }
+        },
+        "first": {
+          "right": {
+            "value": 0.6666666666666666,
+            "low": 0.5405686635056333,
+            "high": 0.7727073854829576,
+            "n": 60
+          },
+          "wrong": 7,
+          "nothing_named": 13,
+          "harm_not_named": 9,
+          "delay_days": {
+            "median": 1.3452709143518518,
+            "low_quartile": 1.1753917332175927,
+            "high_quartile": 1.6338286689814814
+          }
+        }
+      },
+      "add": {
+        "without_labels": {
+          "right": {
+            "value": 0.98,
+            "low": 0.9299882086824252,
+            "high": 0.9944980324993383,
+            "n": 100
+          },
+          "wrong": 0,
+          "nothing_named": 2,
+          "harm_not_named": 2,
+          "delay_days": {
+            "median": 0.8168634664351853,
+            "low_quartile": 0.5186078067129629,
+            "high_quartile": 1.0801786718750002
+          }
+        },
+        "hold": {
+          "right": {
+            "value": 0.15,
+            "low": 0.09305985248417561,
+            "high": 0.2328355966541218,
+            "n": 100
+          },
+          "wrong": 12,
+          "nothing_named": 73,
+          "harm_not_named": 60,
+          "delay_days": {
+            "median": 9.686781574074073,
+            "low_quartile": 7.7347276157407405,
+            "high_quartile": 13.495494820601852
+          }
+        },
+        "policy": {
+          "right": {
+            "value": 0.7,
+            "low": 0.6041514528775587,
+            "high": 0.7810511476148428,
+            "n": 100
+          },
+          "wrong": 12,
+          "nothing_named": 18,
+          "harm_not_named": 5,
+          "delay_days": {
+            "median": 7.439246707175926,
+            "low_quartile": 5.456196154513889,
+            "high_quartile": 10.454951258680556
+          }
+        },
+        "first": {
+          "right": {
+            "value": 1.0,
+            "low": 0.9630065012310038,
+            "high": 1.0,
+            "n": 100
+          },
+          "wrong": 0,
+          "nothing_named": 0,
+          "harm_not_named": 0,
+          "delay_days": {
+            "median": 0.8252138657407408,
+            "low_quartile": 0.5487055729166667,
+            "high_quartile": 1.0906030034722223
+          }
+        }
+      },
+      "shift": {
+        "without_labels": {
+          "right": {
+            "value": 0.225,
+            "low": 0.17262369678203637,
+            "high": 0.2877412328858932,
+            "n": 200
+          },
+          "wrong": 20,
+          "nothing_named": 135,
+          "harm_not_named": 106,
+          "delay_days": {
+            "median": 1.2689074074074074,
+            "low_quartile": 0.8931411458333334,
+            "high_quartile": 2.4094763078703703
+          }
+        },
+        "hold": {
+          "right": {
+            "value": 0.535,
+            "low": 0.46586646818343785,
+            "high": 0.6028143589497348,
+            "n": 200
+          },
+          "wrong": 10,
+          "nothing_named": 83,
+          "harm_not_named": 58,
+          "delay_days": {
+            "median": 8.260077118055555,
+            "low_quartile": 4.63806056712963,
+            "high_quartile": 13.573072806712963
+          }
+        },
+        "policy": {
+          "right": {
+            "value": 0.82,
+            "low": 0.7608852492032754,
+            "high": 0.8670537417285882,
+            "n": 200
+          },
+          "wrong": 4,
+          "nothing_named": 32,
+          "harm_not_named": 7,
+          "delay_days": {
+            "median": 9.42429984375,
+            "low_quartile": 7.049843903356481,
+            "high_quartile": 11.989696733217592
+          }
+        },
+        "first": {
+          "right": {
+            "value": 0.85,
+            "low": 0.7939442066666507,
+            "high": 0.8928640646650752,
+            "n": 200
+          },
+          "wrong": 14,
+          "nothing_named": 16,
+          "harm_not_named": 1,
+          "delay_days": {
+            "median": 5.802027071759259,
+            "low_quartile": 2.083040095486111,
+            "high_quartile": 9.387895755208334
+          }
+        }
+      }
+    },
+    "false_alarms_per_100_days": {
+      "without_labels": 0.5552542959774831,
+      "policy": 0.6052271826154566,
+      "holds": 1.4991865991392044,
+      "useless_holds": 1.1105085919549662
+    },
+    "quiet_days": 18009.76610616899,
+    "break_days": 30,
+    "harmful": {
+      "all": 264,
+      "remove": 21,
+      "add": 82,
+      "shift": 161
+    },
+    "after_break": {
+      "all": {
+        "before": {
+          "false_alarms_per_day": 11.923728807484933,
+          "missed_per_day": 10.738145610244864,
+          "reviews_per_day": 0.0
+        },
+        "policy": {
+          "false_alarms_per_day": 63.09425925925926,
+          "missed_per_day": 36.39972222222222,
+          "reviews_per_day": 0.0,
+          "first_useful_action": {
+            "median": 15.435728449074073,
+            "low_quartile": 10.621444681712962,
+            "high_quartile": 19.91055820023148,
+            "acted": {
+              "value": 0.5777777777777777,
+              "low": 0.5261991441317037,
+              "high": 0.6277140469933079,
+              "n": 360
+            }
+          }
+        },
+        "policy_hold": {
+          "false_alarms_per_day": 54.782222222222224,
+          "missed_per_day": 32.41231481481481,
+          "reviews_per_day": 16.51462962962963,
+          "first_useful_action": {
+            "median": 5.0996116898148145,
+            "low_quartile": 1.0845116203703704,
+            "high_quartile": 13.526448015046295,
+            "acted": {
+              "value": 0.675,
+              "low": 0.6249902427447704,
+              "high": 0.721314437286506,
+              "n": 360
+            }
+          }
+        }
+      },
+      "remove": {
+        "before": {
+          "false_alarms_per_day": 15.578116217176499,
+          "missed_per_day": 6.92450258988447,
+          "reviews_per_day": 0.0
+        },
+        "policy": {
+          "false_alarms_per_day": 8.882222222222222,
+          "missed_per_day": 5.016666666666667,
+          "reviews_per_day": 0.0,
+          "first_useful_action": {
+            "median": 26.199646747685186,
+            "low_quartile": 26.199646747685186,
+            "high_quartile": 26.199646747685186,
+            "acted": {
+              "value": 0.016666666666666666,
+              "low": 0.0029481597621903942,
+              "high": 0.08855129817089587,
+              "n": 60
+            }
+          }
+        },
+        "policy_hold": {
+          "false_alarms_per_day": 8.767777777777777,
+          "missed_per_day": 4.903333333333333,
+          "reviews_per_day": 0.6577777777777778,
+          "first_useful_action": {
+            "median": 21.274077239583335,
+            "low_quartile": 16.166908683449076,
+            "high_quartile": 26.642901889467595,
+            "acted": {
+              "value": 0.06666666666666667,
+              "low": 0.026228698542249244,
+              "high": 0.15925357408741433,
+              "n": 60
+            }
+          }
+        }
+      },
+      "add": {
+        "before": {
+          "false_alarms_per_day": 10.03933541191207,
+          "missed_per_day": 9.588064073980403,
+          "reviews_per_day": 0.0
+        },
+        "policy": {
+          "false_alarms_per_day": 105.21933333333334,
+          "missed_per_day": 8.344666666666667,
+          "reviews_per_day": 0.0,
+          "first_useful_action": {
+            "median": 12.953482366898148,
+            "low_quartile": 9.359067931134259,
+            "high_quartile": 17.254066024305555,
+            "acted": {
+              "value": 0.82,
+              "low": 0.7333264153744679,
+              "high": 0.8829977454133745,
+              "n": 100
+            }
+          }
+        },
+        "policy_hold": {
+          "false_alarms_per_day": 85.41066666666667,
+          "missed_per_day": 7.503,
+          "reviews_per_day": 21.966333333333335,
+          "first_useful_action": {
+            "median": 0.982704380787037,
+            "low_quartile": 0.5983838744212964,
+            "high_quartile": 1.3700371151620372,
+            "acted": {
+              "value": 0.82,
+              "low": 0.7333264153744679,
+              "high": 0.8829977454133745,
+              "n": 100
+            }
+          }
+        }
+      },
+      "shift": {
+        "before": {
+          "false_alarms_per_day": 11.781787107430816,
+          "missed_per_day": 12.441511270840843,
+          "reviews_per_day": 0.0
+        },
+        "policy": {
+          "false_alarms_per_day": 58.29533333333333,
+          "missed_per_day": 59.842166666666664,
+          "reviews_per_day": 0.0,
+          "first_useful_action": {
+            "median": 16.424558275462964,
+            "low_quartile": 11.646385925925927,
+            "high_quartile": 21.053200659722222,
+            "acted": {
+              "value": 0.625,
+              "low": 0.5561430364380054,
+              "high": 0.6891456318947539,
+              "n": 200
+            }
+          }
+        },
+        "policy_hold": {
+          "false_alarms_per_day": 53.272333333333336,
+          "missed_per_day": 53.11966666666667,
+          "reviews_per_day": 18.545833333333334,
+          "first_useful_action": {
+            "median": 7.720801111111111,
+            "low_quartile": 3.714278090277778,
+            "high_quartile": 15.90038199074074,
+            "acted": {
+              "value": 0.785,
+              "low": 0.722976925984516,
+              "high": 0.8362812378141752,
+              "n": 200
+            }
+          }
+        }
+      }
+    },
+    "reactions": {
+      "previous": {
+        "harmful_breaks": 264,
+        "mean_days_to_useful_action": 22.381248116407125,
+        "no_useful_action": {
+          "value": 0.3977272727272727,
+          "low": 0.340562135364538,
+          "high": 0.45782605955665184,
+          "n": 264
+        },
+        "hidden_attacks": {
+          "all": {
+            "no_action": {
+              "value": 0.4375,
+              "low": 0.34256827405553947,
+              "high": 0.5372411744996233,
+              "n": 96
+            },
+            "no_useful_action": {
+              "value": 0.59375,
+              "low": 0.4937388481547986,
+              "high": 0.6865469790124571,
+              "n": 96
+            }
+          },
+          "harmful": {
+            "no_action": {
+              "value": 0.4,
+              "low": 0.30236232428259757,
+              "high": 0.5062855726107407,
+              "n": 85
+            },
+            "no_useful_action": {
+              "value": 0.5529411764705883,
+              "low": 0.4472406107566165,
+              "high": 0.6540634438292634,
+              "n": 85
+            }
+          }
+        },
+        "quiet_actions_per_100_days": 0.23320680431054291
+      },
+      "policy": {
+        "harmful_breaks": 264,
+        "mean_days_to_useful_action": 19.126539259785357,
+        "no_useful_action": {
+          "value": 0.25757575757575757,
+          "low": 0.2085667597918338,
+          "high": 0.313538591132468,
+          "n": 264
+        },
+        "hidden_attacks": {
+          "all": {
+            "no_action": {
+              "value": 0.03125,
+              "low": 0.010684070288098646,
+              "high": 0.08788679387562272,
+              "n": 96
+            },
+            "no_useful_action": {
+              "value": 0.20833333333333334,
+              "low": 0.13910828860699517,
+              "high": 0.30000247131709806,
+              "n": 96
+            }
+          },
+          "harmful": {
+            "no_action": {
+              "value": 0.011764705882352941,
+              "low": 0.0020797871116782054,
+              "high": 0.06367170948520867,
+              "n": 85
+            },
+            "no_useful_action": {
+              "value": 0.15294117647058825,
+              "low": 0.09161380457346624,
+              "high": 0.24428183758576666,
+              "n": 85
+            }
+          }
+        },
+        "quiet_actions_per_100_days": 0.6052271826154566
+      },
+      "policy_hold": {
+        "harmful_breaks": 264,
+        "mean_days_to_useful_action": 10.67633406762942,
+        "no_useful_action": {
+          "value": 0.15151515151515152,
+          "low": 0.11328359236852437,
+          "high": 0.19974284958515953,
+          "n": 264
+        },
+        "hidden_attacks": {
+          "all": {
+            "no_action": {
+              "value": 0.020833333333333332,
+              "low": 0.005731969800857613,
+              "high": 0.07280713578872423,
+              "n": 96
+            },
+            "no_useful_action": {
+              "value": 0.09375,
+              "low": 0.05010810796843601,
+              "high": 0.1686533076401225,
+              "n": 96
+            }
+          },
+          "harmful": {
+            "no_action": {
+              "value": 0.011764705882352941,
+              "low": 0.0020797871116782054,
+              "high": 0.06367170948520867,
+              "n": 85
+            },
+            "no_useful_action": {
+              "value": 0.047058823529411764,
+              "low": 0.01845026070490652,
+              "high": 0.11483727228256685,
+              "n": 85
+            }
+          }
+        },
+        "quiet_actions_per_100_days": 0.6052271826154566
+      }
+    },
+    "variants": {
+      "0.02": {
+        "injected": {
+          "events": 41997783.0,
+          "errors": 1745296.0,
+          "errors_avoided": 83986.0,
+          "reviews": 130718.0,
+          "review_share": 0.003112497628743879,
+          "review_yield": 0.6424975902324087,
+          "net_per_1000_events": 1.3772727003232528,
+          "low": 1.1957556009294865,
+          "high": 1.5622868522151803
+        },
+        "real_years": {
+          "events": 1345374.0,
+          "errors": 43019.66666666668,
+          "errors_avoided": 1619.6666666666667,
+          "reviews": 3446.333333333334,
+          "review_share": 0.002561617314838353,
+          "review_yield": 0.4699680820195376,
+          "net_per_1000_events": 0.6915549133549481,
+          "low": 0.34370619188866053,
+          "high": 1.1057067815356563
+        }
+      },
+      "0.05": {
+        "injected": {
+          "events": 41997783.0,
+          "errors": 1745296.0,
+          "errors_avoided": 185550.0,
+          "reviews": 270105.0,
+          "review_share": 0.0064314109151904515,
+          "review_yield": 0.6869550730271561,
+          "net_per_1000_events": 3.1318081718742152,
+          "low": 2.7058469908293326,
+          "high": 3.5695834397003194
+        },
+        "real_years": {
+          "events": 1345374.0,
+          "errors": 43019.66666666668,
+          "errors_avoided": 3097.6666666666665,
+          "reviews": 5721.999999999995,
+          "review_share": 0.00425309244864253,
+          "review_yield": 0.5413608295467789,
+          "net_per_1000_events": 1.4518391664077555,
+          "low": 0.5847990380253735,
+          "high": 2.527202643917751
+        }
+      },
+      "0.1": {
+        "injected": {
+          "events": 41997783.0,
+          "errors": 1745296.0,
+          "errors_avoided": 313628.0,
+          "reviews": 446518.0,
+          "review_share": 0.010631942167042484,
+          "review_yield": 0.7023860180328677,
+          "net_per_1000_events": 5.341339089256212,
+          "low": 4.611643811027523,
+          "high": 6.072171343559094
+        },
+        "real_years": {
+          "events": 1345374.0,
+          "errors": 43019.66666666668,
+          "errors_avoided": 4802.333333333335,
+          "reviews": 8123.333333333329,
+          "review_share": 0.006037974075114674,
+          "review_yield": 0.5911776774723024,
+          "net_per_1000_events": 2.3619206753413318,
+          "low": 0.7565910624828284,
+          "high": 4.490332484062458
+        }
+      },
+      "nearest_threshold": {
+        "injected": {
+          "events": 41997783.0,
+          "errors": 1745296.0,
+          "errors_avoided": 107028.0,
+          "reviews": 270094.0,
+          "review_share": 0.006431148996602987,
+          "review_yield": 0.3962620421038601,
+          "net_per_1000_events": 1.2621904351474933,
+          "low": 1.0981849198983888,
+          "high": 1.432207613147514
+        },
+        "real_years": {
+          "events": 1345374.0,
+          "errors": 43019.66666666668,
+          "errors_avoided": 2544.000000000001,
+          "reviews": 5722.000000000009,
+          "review_share": 0.004253092448642541,
+          "review_yield": 0.44459979028311725,
+          "net_per_1000_events": 1.040305520992675,
+          "low": 0.9918977379114546,
+          "high": 1.0862169585299388
+        }
+      }
+    },
+    "still_helps": {
+      "right, next day": {
+        "2": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 185550.0,
+            "reviews": 270105.0,
+            "review_share": 0.0064314109151904515,
+            "review_yield": 0.6869550730271561,
+            "net_per_1000_events": 1.2023848973170799,
+            "low": 0.9768649456252771,
+            "high": 1.4406356342984383
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 3097.6666666666665,
+            "reviews": 5721.999999999995,
+            "review_share": 0.00425309244864253,
+            "review_yield": 0.5413608295467789,
+            "net_per_1000_events": 0.17591143181499627,
+            "low": -0.32080476252660417,
+            "high": 0.8117277917865582
+          },
+          "helps": false
+        },
+        "5": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 185550.0,
+            "reviews": 270105.0,
+            "review_share": 0.0064314109151904515,
+            "review_yield": 0.6869550730271561,
+            "net_per_1000_events": 3.1318081718742152,
+            "low": 2.7058469908293326,
+            "high": 3.5695834397003194
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 3097.6666666666665,
+            "reviews": 5721.999999999995,
+            "review_share": 0.00425309244864253,
+            "review_yield": 0.5413608295467789,
+            "net_per_1000_events": 1.4518391664077555,
+            "low": 0.5847990380253735,
+            "high": 2.527202643917751
+          },
+          "helps": true
+        },
+        "10": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 185550.0,
+            "reviews": 270105.0,
+            "review_share": 0.0064314109151904515,
+            "review_yield": 0.6869550730271561,
+            "net_per_1000_events": 3.7749492633932604,
+            "low": 3.2685275775706395,
+            "high": 4.2906455542698545
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 3097.6666666666665,
+            "reviews": 5721.999999999995,
+            "review_share": 0.00425309244864253,
+            "review_yield": 0.5413608295467789,
+            "net_per_1000_events": 1.8771484112720083,
+            "low": 0.8788594576402394,
+            "high": 3.117540288912752
+          },
+          "helps": true
+        },
+        "20": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 185550.0,
+            "reviews": 270105.0,
+            "review_share": 0.0064314109151904515,
+            "review_yield": 0.6869550730271561,
+            "net_per_1000_events": 4.096519809152783,
+            "low": 3.554588456449861,
+            "high": 4.651823145907285
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 3097.6666666666665,
+            "reviews": 5721.999999999995,
+            "review_share": 0.00425309244864253,
+            "review_yield": 0.5413608295467789,
+            "net_per_1000_events": 2.089803033704135,
+            "low": 1.0187031850247439,
+            "high": 3.4081133693982397
+          },
+          "helps": true
+        }
+      },
+      "10% wrong, next day": {
+        "2": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 161742.0,
+            "reviews": 287019.0,
+            "review_share": 0.006834146459588117,
+            "review_yield": 0.5635236691647592,
+            "net_per_1000_events": 0.4341300587223854,
+            "low": 0.23624996326838682,
+            "high": 0.6428554738722457
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 2656.666666666667,
+            "reviews": 6998.333333333329,
+            "review_share": 0.005201775367543396,
+            "review_yield": 0.3796141938556802,
+            "net_per_1000_events": -0.6262199210033772,
+            "low": -1.2222656134099519,
+            "high": -0.02048751417678241
+          },
+          "helps": false
+        },
+        "5": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 161742.0,
+            "reviews": 287019.0,
+            "review_share": 0.006834146459588117,
+            "review_yield": 0.5635236691647592,
+            "net_per_1000_events": 2.4843739965988205,
+            "low": 2.129269362567072,
+            "high": 2.852775514288836
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 2656.666666666667,
+            "reviews": 6998.333333333329,
+            "review_share": 0.005201775367543396,
+            "review_yield": 0.3796141938556802,
+            "net_per_1000_events": 0.9343126892596417,
+            "low": 0.23067449128279668,
+            "high": 1.8870702247170001
+          },
+          "helps": true
+        },
+        "10": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 161742.0,
+            "reviews": 287019.0,
+            "review_share": 0.006834146459588117,
+            "review_yield": 0.5635236691647592,
+            "net_per_1000_events": 3.1677886425576323,
+            "low": 2.7394954066295103,
+            "high": 3.609938427478611
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 2656.666666666667,
+            "reviews": 6998.333333333329,
+            "review_share": 0.005201775367543396,
+            "review_yield": 0.3796141938556802,
+            "net_per_1000_events": 1.4544902260139811,
+            "low": 0.60657449250846,
+            "high": 2.5462444894706278
+          },
+          "helps": true
+        },
+        "20": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 161742.0,
+            "reviews": 287019.0,
+            "review_share": 0.006834146459588117,
+            "review_yield": 0.5635236691647592,
+            "net_per_1000_events": 3.509495965537038,
+            "low": 3.037924259549084,
+            "high": 3.9935462164904343
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 2656.666666666667,
+            "reviews": 6998.333333333329,
+            "review_share": 0.005201775367543396,
+            "review_yield": 0.3796141938556802,
+            "net_per_1000_events": 1.7145789943911511,
+            "low": 0.7790772733485242,
+            "high": 2.8828611288959487
+          },
+          "helps": true
+        }
+      },
+      "right, after 3 days": {
+        "2": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 178134.0,
+            "reviews": 277658.0,
+            "review_share": 0.006611253741655839,
+            "review_yield": 0.6415590402581594,
+            "net_per_1000_events": 0.9358827345719654,
+            "low": 0.7165715322469776,
+            "high": 1.166752757611148
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 3212.333333333333,
+            "reviews": 7373.33333333333,
+            "review_share": 0.005480508270067156,
+            "review_yield": 0.4356690777576855,
+            "net_per_1000_events": -0.3525661513700518,
+            "low": -0.9294999127000321,
+            "high": 0.23919789366673247
+          },
+          "helps": false
+        },
+        "5": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 178134.0,
+            "reviews": 277658.0,
+            "review_share": 0.006611253741655839,
+            "review_yield": 0.6415590402581594,
+            "net_per_1000_events": 2.919258857068717,
+            "low": 2.4985217130246173,
+            "high": 3.339459427836254
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 3212.333333333333,
+            "reviews": 7373.33333333333,
+            "review_share": 0.005480508270067156,
+            "review_yield": 0.4356690777576855,
+            "net_per_1000_events": 1.2915863296500951,
+            "low": 0.5583763589949748,
+            "high": 2.20903806261089
+          },
+          "helps": true
+        },
+        "10": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 178134.0,
+            "reviews": 277658.0,
+            "review_share": 0.006611253741655839,
+            "review_yield": 0.6415590402581594,
+            "net_per_1000_events": 3.580384231234301,
+            "low": 3.085055358869241,
+            "high": 4.077561091111845
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 3212.333333333333,
+            "reviews": 7373.33333333333,
+            "review_share": 0.005480508270067156,
+            "review_yield": 0.4356690777576855,
+            "net_per_1000_events": 1.8396371566568106,
+            "low": 0.9735253692987967,
+            "high": 2.889830864220776
+          },
+          "helps": true
+        },
+        "20": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 178134.0,
+            "reviews": 277658.0,
+            "review_share": 0.006611253741655839,
+            "review_yield": 0.6415590402581594,
+            "net_per_1000_events": 3.910946918317093,
+            "low": 3.378763428409564,
+            "high": 4.4449208297823795
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 3212.333333333333,
+            "reviews": 7373.33333333333,
+            "review_share": 0.005480508270067156,
+            "review_yield": 0.4356690777576855,
+            "net_per_1000_events": 2.1136625701601686,
+            "low": 1.1756847896064904,
+            "high": 3.239261780905363
+          },
+          "helps": true
+        }
+      },
+      "10% wrong, after 3 days": {
+        "2": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 153389.0,
+            "reviews": 290461.0,
+            "review_share": 0.006916103166683822,
+            "review_yield": 0.5280881082141836,
+            "net_per_1000_events": 0.1942602541662735,
+            "low": 0.002270472437696525,
+            "high": 0.39513418494804403
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 2468.333333333331,
+            "reviews": 7885.999999999997,
+            "review_share": 0.005861567118139638,
+            "review_yield": 0.313001944373996,
+            "net_per_1000_events": -1.0961016540134323,
+            "low": -1.7800705443233997,
+            "high": -0.45580488996663626
+          },
+          "helps": false
+        },
+        "5": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 153389.0,
+            "reviews": 290461.0,
+            "review_share": 0.006916103166683822,
+            "review_yield": 0.5280881082141836,
+            "net_per_1000_events": 2.26909120417142,
+            "low": 1.9261784476376207,
+            "high": 2.623628903000337
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 2468.333333333331,
+            "reviews": 7885.999999999997,
+            "review_share": 0.005861567118139638,
+            "review_yield": 0.313001944373996,
+            "net_per_1000_events": 0.6623684814284592,
+            "low": 0.03813685953410208,
+            "high": 1.4436262811546643
+          },
+          "helps": true
+        },
+        "10": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 153389.0,
+            "reviews": 290461.0,
+            "review_share": 0.006916103166683822,
+            "review_yield": 0.5280881082141836,
+            "net_per_1000_events": 2.960701520839802,
+            "low": 2.5389940867417513,
+            "high": 3.386979487764317
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 2468.333333333331,
+            "reviews": 7885.999999999997,
+            "review_share": 0.005861567118139638,
+            "review_yield": 0.313001944373996,
+            "net_per_1000_events": 1.248525193242423,
+            "low": 0.5136833813923277,
+            "high": 2.167640137507173
+          },
+          "helps": true
+        },
+        "20": {
+          "injected": {
+            "events": 41997783.0,
+            "errors": 1745296.0,
+            "errors_avoided": 153389.0,
+            "reviews": 290461.0,
+            "review_share": 0.006916103166683822,
+            "review_yield": 0.5280881082141836,
+            "net_per_1000_events": 3.3065066791739937,
+            "low": 2.8458519617537505,
+            "high": 3.768021039025363
+          },
+          "real_years": {
+            "events": 1345374.0,
+            "errors": 43019.66666666668,
+            "errors_avoided": 2468.333333333331,
+            "reviews": 7885.999999999997,
+            "review_share": 0.005861567118139638,
+            "review_yield": 0.313001944373996,
+            "net_per_1000_events": 1.541603549149405,
+            "low": 0.743670983843604,
+            "high": 2.5154200394720143
+          },
+          "helps": true
+        }
+      }
+    },
+    "hold_helps": true,
+    "configs": {
+      "e6": "921a832588ae706585f10245ff066038090b26041bcea076e24231f84fadeb12",
+      "e7": "1bfa1ddf603d51e3443de2425145a244a4dd39a3def7caff2a48053709d0a12f"
+    },
+    "tuning_run_id": "2026-12-25T04-54-18Z_e6_tuning"
+  },
+  "notes": "Scenarios are real days from 2008 to 2010 in random order with one injected break. The policy and the hold were tuned on other scenarios and on the real years, so the numbers for the real years are not a test. Reviewers are assumed to be right and to answer by the next day unless a row says otherwise."
+}

@@ -104,7 +104,7 @@ def test_check_fails_on_a_stale_table(tmp_path):
     assert subprocess.run(command, capture_output=True, text=True, check=False).returncode == 1
 
 
-def test_committed_readme_has_no_tables_or_placeholders():
+def test_committed_readme_matches_the_committed_results():
     text = (REPO_ROOT / "README.md").read_text()
     assert "not yet run" not in text.lower()
-    assert render_readme(text, REPO_ROOT / "does-not-exist") == text
+    assert render_readme(text, REPO_ROOT / "results") == text

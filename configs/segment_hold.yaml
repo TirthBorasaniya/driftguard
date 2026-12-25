@@ -8,10 +8,10 @@ band_edges: [0.4, 1.0]
 # days before a model starts to serve that show which mix of parts is normal for it
 reference_days: 28
 # a part surges when its share and its number of events are this many times the highest day seen
-surge: {factor: 5, min_share: 0.02}
+surge: {factor: 10, min_share: 0.05}
 evidence:
   # the cause is clear when one segment accounts for this much of the surge or of the wrong decisions
-  blame: 0.7
+  blame: 0.5
   # a part is unreliable when more than this share of the model's decisions there is wrong
   error_rate: 0.2
 # a surge is only a suspicion: this many events are reviewed first, and the verdicts decide

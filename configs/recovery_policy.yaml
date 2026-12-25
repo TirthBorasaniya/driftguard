@@ -10,7 +10,7 @@ window: {min_rows_per_class: 200, max_rows_per_class_per_day: 500}
 limits:
   false_alarm_rate: 0.03
   # largest accepted drop below the model's recall on its held-out days
-  recall_drop: 0.10
+  recall_drop: 0.05
 wait:
   # days outside the limits before the policy acts; one that ends sooner is recorded as a burst
   confirm_days: 3
@@ -23,7 +23,7 @@ refusals_before_escalation: 2
 # days the replaced model stays available for a rollback
 probation_days: 14
 training:
-  window_days: 90
-  max_rows_per_class: 60000
+  window_days: 365
+  max_rows_per_class: 120000
   # one day in this many is held out to set the threshold and the reference recall
   holdout_every_days: 5

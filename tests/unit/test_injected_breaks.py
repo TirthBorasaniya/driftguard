@@ -476,4 +476,8 @@ def test_the_readme_block_and_headline_come_from_the_results_file(results, tmp_p
     assert "| Earlier choice: window_days 180" in text and "| Policy with segment hold |" in text
     assert "Same reviews nearest the threshold, 2008 to 2010" in text
     assert "| Reviewers 10% wrong, after 3 days |" in text
-    assert "of 8 injected breaks named rightly" in render_headline(tmp_path)
+    headline = render_headline(tmp_path)
+    assert "of 8 breaks named rightly" in headline
+    # the mean counts breaks without a useful action, which a median of the actions leaves out
+    waits = results["reactions"]["policy_hold"]["mean_days_to_useful_action"]
+    assert f"(20 if none): {waits:.1f} with the segment hold" in headline

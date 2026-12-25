@@ -905,13 +905,14 @@ def render_e7_injected_breaks(doc: dict[str, Any]) -> str:
 def _headline_e7(doc: dict[str, Any]) -> str:
     m = doc["metrics"]
     right = m["causes"]["all"]["first"]["right"]
-    actions = [
-        m["after_break"]["all"][name]["first_useful_action"]["median"]
+    without, with_hold = (
+        fmt(m["reactions"][name]["mean_days_to_useful_action"], 1)
         for name in ("policy", "policy_hold")
-    ]
+    )
     return (
-        f"{right['value']:.0%} of {right['n']} injected breaks named rightly; first useful action "
-        f"after {fmt(actions[1], 1)} days with the hold and {fmt(actions[0], 1)} without"
+        f"Cause of {right['value']:.0%} of {right['n']} breaks named rightly; mean days to a "
+        f"useful action on the {m['harmful']['all']} harmful ones ({m['break_days']} if none): "
+        f"{with_hold} with the segment hold, {without} without"
     )
 
 

@@ -9,6 +9,11 @@ improved release), where new attack families appear on later days (abrupt drift)
 (AnoShift subsets), which shifts naturally over ten years (gradual drift).
 
 <!-- results:headline:start -->
+## Headline results
+
+| Guarantee | Measured result | Evidence |
+|---|---|---|
+| Named cause of a break and time to a useful action, injected breaks | Cause of 86% of 360 breaks named rightly; mean days to a useful action on the 264 harmful ones (30 if none): 10.7 with the segment hold, 19.1 without | `results/e7_injected_breaks.json` |
 <!-- results:headline:end -->
 
 ## Architecture
@@ -215,6 +220,67 @@ often it names a cause when nothing happened, and what the segment hold saves. R
 to be right and to answer by the next day. Reproduce with `make eval-e7`.
 
 <!-- results:e7_injected_breaks:start -->
+440 test scenarios. Policy: window_days 365, max_rows_per_class 120000, false_alarm_rate 0.03, recall_drop 0.05, confirm_days 3. Hold: factor 10, min_share 0.05, blame 0.5.
+
+How fast the policy acts on the 264 harmful breaks, how often it does not act within 30 days when attacks start to look like normal traffic (96 breaks), and how often it resets the threshold or retrains on quiet days:
+
+|  | Mean days to a useful action (30 if none) | No useful action | Hidden attacks: no action | Hidden attacks: no useful action | Resets and retrainings per 100 quiet days |
+|---|---|---|---|---|---|
+| Earlier choice: window_days 180, max_rows_per_class 60000, false_alarm_rate 0.02, recall_drop 0.2, confirm_days 7 | 22.4 | 40% [34%, 46%] | 44% [34%, 54%] | 59% [49%, 69%] | 0.23 |
+| Policy | 19.1 | 26% [21%, 31%] | 3% [1%, 9%] | 21% [14%, 30%] | 0.61 |
+| Policy with segment hold | 10.7 | 15% [11%, 20%] | 2% [1%, 7%] | 9% [5%, 17%] | 0.61 |
+
+Share of breaks whose cause was named rightly within 30 days (95% interval), and the median delay:
+
+| Break | Scenarios | Without labels | Hold started by labels | Policy, when it acts | Whichever came first | First cause wrong / none named (of these harmful) |
+|---|---|---|---|---|---|---|
+| All breaks | 360 | 51% [46%, 56%], 1.0 days | 34% [29%, 39%], 8.4 days | 65% [60%, 70%], 9.1 days | 86% [82%, 89%], 1.4 days | 21 / 29 (10) |
+| Segment removed | 60 | 67% [54%, 77%], 1.3 days | 0% [0%, 6%] | 0% [0%, 6%] | 67% [54%, 77%], 1.3 days | 7 / 13 (9) |
+| Segment added | 100 | 98% [93%, 99%], 0.8 days | 15% [9%, 23%], 9.7 days | 70% [60%, 78%], 7.4 days | 100% [96%, 100%], 0.8 days | 0 / 0 (0) |
+| Segment shifted | 200 | 22% [17%, 29%], 1.3 days | 54% [47%, 60%], 8.3 days | 82% [76%, 87%], 9.4 days | 85% [79%, 89%], 5.8 days | 14 / 16 (1) |
+
+Per 100 days without a break (18,010 days in total), 0.56 causes are named without labels and 0.61 by the policy. 1.50 holds start, of which 1.11 find too few wrong decisions to be useful.
+
+Per day, over 30 days:
+
+| Break |  | False alarms | Missed attacks | Reviews | Median days to a useful action (share of breaks) |
+|---|---|---|---|---|---|
+| All breaks | before the break | 11.9 | 10.7 | 0.0 |  |
+| All breaks | after, policy | 63.1 | 36.4 | 0.0 | 15.4 (in 58%) |
+| All breaks | after, with hold | 54.8 | 32.4 | 16.5 | 5.1 (in 68%) |
+| Segment removed | before the break | 15.6 | 6.9 | 0.0 |  |
+| Segment removed | after, policy | 8.9 | 5.0 | 0.0 | 26.2 (in 2%) |
+| Segment removed | after, with hold | 8.8 | 4.9 | 0.7 | 21.3 (in 7%) |
+| Segment added | before the break | 10.0 | 9.6 | 0.0 |  |
+| Segment added | after, policy | 105.2 | 8.3 | 0.0 | 13.0 (in 82%) |
+| Segment added | after, with hold | 85.4 | 7.5 | 22.0 | 1.0 (in 82%) |
+| Segment shifted | before the break | 11.8 | 12.4 | 0.0 |  |
+| Segment shifted | after, policy | 58.3 | 59.8 | 0.0 | 16.4 (in 62%) |
+| Segment shifted | after, with hold | 53.3 | 53.1 | 18.5 | 7.7 (in 78%) |
+
+What the reviews are worth when 5 of them cost as much as one wrong decision:
+
+|  | Events reviewed | Reviews that avoided a wrong decision | Wrong decisions avoided | Net wrong decisions avoided per 1,000 events |
+|---|---|---|---|---|
+| Hold, at most 2% reviewed, test scenarios | 0.31% | 64% | 4.8% | +1.38 [+1.20, +1.56] |
+| Hold, at most 5% reviewed, test scenarios | 0.64% | 69% | 10.6% | +3.13 [+2.71, +3.57] |
+| Hold, at most 10% reviewed, test scenarios | 1.06% | 70% | 18.0% | +5.34 [+4.61, +6.07] |
+| Same reviews nearest the threshold, test scenarios | 0.64% | 40% | 6.1% | +1.26 [+1.10, +1.43] |
+| Hold, at most 2% reviewed, 2008 to 2010 | 0.26% | 47% | 3.8% | +0.69 [+0.34, +1.11] |
+| Hold, at most 5% reviewed, 2008 to 2010 | 0.43% | 54% | 7.2% | +1.45 [+0.58, +2.53] |
+| Hold, at most 10% reviewed, 2008 to 2010 | 0.60% | 59% | 11.2% | +2.36 [+0.76, +4.49] |
+| Same reviews nearest the threshold, 2008 to 2010 | 0.43% | 44% | 5.9% | +1.04 [+0.99, +1.09] |
+
+Does the hold still help when a wrong decision is worth more or fewer reviews, or when reviewers are worse? Net wrong decisions avoided per 1,000 events, test scenarios / 2008 to 2010; yes only if both intervals lie above zero:
+
+|  | Worth 2 reviews | Worth 5 reviews | Worth 10 reviews | Worth 20 reviews |
+|---|---|---|---|---|
+| Reviewers right, next day | no (+1.2 / +0.2) | yes (+3.1 / +1.5) | yes (+3.8 / +1.9) | yes (+4.1 / +2.1) |
+| Reviewers 10% wrong, next day | no (+0.4 / -0.6) | yes (+2.5 / +0.9) | yes (+3.2 / +1.5) | yes (+3.5 / +1.7) |
+| Reviewers right, after 3 days | no (+0.9 / -0.4) | yes (+2.9 / +1.3) | yes (+3.6 / +1.8) | yes (+3.9 / +2.1) |
+| Reviewers 10% wrong, after 3 days | no (+0.2 / -1.1) | yes (+2.3 / +0.7) | yes (+3.0 / +1.2) | yes (+3.3 / +1.5) |
+
+_Source: `results/e7_injected_breaks.json`, run `2026-12-25T05-02-52Z_e7_injected_breaks`, git `550bfec`, hardware: Apple M4, 10 logical CPUs, 16 GB._
 <!-- results:e7_injected_breaks:end -->
 
 ## Design decisions
