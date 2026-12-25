@@ -1,0 +1,22 @@
+# Segment hold: send one suspicious part of the traffic to review and keep scoring the rest
+# (DECISIONS D-033). A part is a segment within one score band. E6 and E7 replay it offline.
+version: 1
+# largest share of a day's events that may go to review; the rest of a held part is scored as usual
+cap: 0.05
+# score bands of a segment, as multiples of the alarm threshold: passed clearly, passed narrowly, alarm
+band_edges: [0.4, 1.0]
+# days before a model starts to serve that show which mix of parts is normal for it
+reference_days: 28
+# a part surges when its share and its number of events are this many times the highest day seen
+surge: {factor: 5, min_share: 0.02}
+evidence:
+  # the cause is clear when one segment accounts for this much of the surge or of the wrong decisions
+  blame: 0.7
+  # a part is unreliable when more than this share of the model's decisions there is wrong
+  error_rate: 0.2
+# a surge is only a suspicion: this many events are reviewed first, and the verdicts decide
+probe: 50
+# verdicts needed to confirm or release, and how many of the newest ones count
+verdicts: {min: 30, newest: 100}
+# labelled decisions of the last days that can start a hold without a surge
+labels: {days: 3, min_rows: 50}

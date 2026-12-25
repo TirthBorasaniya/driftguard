@@ -301,6 +301,7 @@ class RecoveryController(ModelKeeper):
         evidence = {
             **self._rates(normal, attack),
             "recall_after_reset": caught.as_dict(),
+            "past_limits": past,
             "explanation": explained,
         }
         if caught.low >= self.model.recall - float(self.config["limits"]["recall_drop"]):
