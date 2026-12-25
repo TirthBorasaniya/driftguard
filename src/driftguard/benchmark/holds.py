@@ -6,9 +6,9 @@ from typing import Any
 import numpy as np
 
 from driftguard.benchmark.replay import ReplayHost
-from driftguard.recovery.hold import HOLD, RELEASE, HoldEvent, SegmentHold, Shift, part_of
-from driftguard.recovery.model import DAY_MS
-from driftguard.recovery.quality import ATTACK, NORMAL
+from driftguard.common.clock import DAY_MS
+from driftguard.recovery.hold import HOLD, RELEASE, SURGE, HoldEvent, SegmentHold, Shift
+from driftguard.recovery.parts import part_of
 
 # ============= Constants =============
 
@@ -53,16 +53,6 @@ class Day:
     reference: np.ndarray | None
 
 
-def _weights(host: ReplayHost, label: np.ndarray, after_ms: int, until_ms: int) -> np.ndarray:
-    """How many arrived labels of its class each sampled row stands for."""
-    arrived = host.log.labelled(after_ms, until_ms).label
-    weight = np.ones(len(label))
-    for value in (NORMAL, ATTACK):
-        own = label == value
-        weight[own] = (arrived == value).sum() / max(own.sum(), 1)
-    return weight
-
-
 def _reference(host: ReplayHost, number: int, config: dict[str, Any], n_parts: int) -> np.ndarray:
     """Events per day and part in the days before a deployment, scored by the deployed model."""
     stream, deployment = host.stream, host.deployments[number]
@@ -100,7 +90,6 @@ def hold_days(host: ReplayHost, config: dict[str, Any]) -> list[Day]:
             stream.segment[first:last], log.score[first:last], threshold, config["band_edges"]
         )
         rows = host.read(before_ms, now_ms)
-        weight = _weights(host, rows.label, before_ms, now_ms)
         days.append(
             Day(
                 now_ms=now_ms,
@@ -109,7 +98,12 @@ def hold_days(host: ReplayHost, config: dict[str, Any]) -> list[Day]:
                 part=part[first:last],
                 wrong=wrong[first:last],
                 counts=np.bincount(part[first:last], minlength=n_parts),
-                labelled=(rows.event_time, part[rows.keys], wrong[rows.keys].astype(int), weight),
+                labelled=(
+                    rows.event_time,
+                    part[rows.keys],
+                    wrong[rows.keys].astype(int),
+                    rows.weight,
+                ),
                 reference=(
                     _reference(host, number, config, n_parts) if starts[number] == now_ms else None
                 ),
@@ -133,6 +127,8 @@ class HoldRun:
         True for every stream position that went to review.
     mistaken : np.ndarray
         True where the reviewer of an event gave the wrong label.
+    without_labels : np.ndarray
+        True for the reviewed events of holds that a surge started, not labelled decisions.
     events : list of HoldEvent
         Starts, confirmations, and releases.
     shifts : list of tuple
@@ -143,6 +139,7 @@ class HoldRun:
 
     review: np.ndarray
     mistaken: np.ndarray
+    without_labels: np.ndarray
     events: list[HoldEvent]
     shifts: list[tuple[int, Shift]]
     held: list["Held"]
@@ -195,7 +192,7 @@ def replay_hold(
         is the reviewer's, so a wrong answer is a wrong decision.
     """
     hold = SegmentHold(config, n_segments)
-    review = np.zeros(n_events, dtype=bool)
+    review, without_labels = np.zeros(n_events, dtype=bool), np.zeros(n_events, dtype=bool)
     # drawn once per event, so that every setting meets the same reviewers
     mistaken = np.random.default_rng(REVIEWER_SEED).random(n_events) < reviewers.error_rate
     answers: list[tuple[int, np.ndarray, np.ndarray]] = []
@@ -219,8 +216,11 @@ def replay_hold(
             if shift is not None:
                 shifts.append((day.now_ms, shift))
         if hold.holds:
-            review[day.first : day.last] = hold.route(day.part)
-    return HoldRun(review, review & mistaken, hold.events, shifts, _results(hold))
+            sent = hold.route(day.part)
+            review[day.first : day.last] = sent
+            surged = [part for part, held in hold.holds.items() if held.reason == SURGE]
+            without_labels[day.first : day.last] = sent & np.isin(day.part, surged)
+    return HoldRun(review, review & mistaken, without_labels, hold.events, shifts, _results(hold))
 
 
 def _results(hold: SegmentHold) -> list[Held]:
@@ -254,6 +254,38 @@ def review_days(days: list[Day], run: HoldRun) -> np.ndarray:
         avoided = (reviewed & day.wrong & ~mistaken).sum() - (mistaken & ~day.wrong).sum()
         rows.append((day.last - day.first, avoided, reviewed.sum(), day.wrong.sum()))
     return np.array(rows, dtype=np.float64)
+
+
+def by_route(days: list[Day], run: HoldRun, first_ms: int = 0) -> dict[str, dict[str, int]]:
+    """
+    Reviews and the wrong decisions they avoided, by what started the hold.
+
+    Parameters
+    ----------
+    days : list of Day
+        See `hold_days`.
+    run : HoldRun
+        Result of `replay_hold` with reviewers who are always right.
+    first_ms : int
+        Days before this moment are left out.
+
+    Returns
+    -------
+    routes : dict
+        `without_labels` and `labels`, each with `reviews` and `avoided`.
+    """
+    out = {name: {"reviews": 0, "avoided": 0} for name in ("without_labels", "labels")}
+    for day in days:
+        if day.now_ms < first_ms:
+            continue
+        surged = run.without_labels[day.first : day.last]
+        for name, sent in (
+            ("without_labels", surged),
+            ("labels", run.review[day.first : day.last] & ~surged),
+        ):
+            out[name]["reviews"] += int(sent.sum())
+            out[name]["avoided"] += int((sent & day.wrong).sum())
+    return out
 
 
 def nearest_threshold_days(host: ReplayHost, days: list[Day], share: float) -> np.ndarray:

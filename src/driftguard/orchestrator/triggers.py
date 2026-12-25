@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS triggers (
 )
 """
 ACTIVE_STATUSES = ("submitted", "running")
+SIGNAL_ONLY = "signal_only"
 TERMINAL_MAP = {
     "COMPLETED": "completed",
     "FAILED": "failed",
@@ -112,6 +113,13 @@ class TriggerOutcome:
     trigger_id: str
     status: str
     flow_run_id: str | None
+
+
+def note_drift_event(event: dict[str, Any], store: TriggerStore) -> TriggerOutcome:
+    """Record a drift event that starts nothing, because labelled errors decide about retraining."""
+    trigger_id = store.record(event["dataset"], event["window_id"], SIGNAL_ONLY)
+    RETRAINING_TRIGGERS.labels(dataset=event["dataset"], result=SIGNAL_ONLY).inc()
+    return TriggerOutcome(trigger_id, SIGNAL_ONLY, None)
 
 
 def handle_drift_event(

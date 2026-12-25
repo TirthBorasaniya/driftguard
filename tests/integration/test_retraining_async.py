@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from driftguard.common.clock import DAY_MS
 from driftguard.common.settings import get_settings
 from driftguard.orchestrator.main import flow_run_state, submit_deployment
 
@@ -13,6 +14,7 @@ from .helpers import DATASET, metric_value, produce_synthetic
 pytestmark = pytest.mark.integration
 METRICS = "http://localhost:9101/metrics"
 RATE_EPS = 500
+SYNTHETIC_START_MS = 1_499_083_200_000
 MEASURE_S = 60
 
 
@@ -37,7 +39,8 @@ def test_consumer_rate_within_10pct_during_retraining():
             "dataset": DATASET,
             "trigger_id": f"it-{int(time.time())}",
             "window_id": "it",
-            "window_end_ms": int(time.time() * 1000),
+            # the training window reaches back from here, so it has to be the time of the events
+            "window_end_ms": SYNTHETIC_START_MS + DAY_MS,
         },
     )
     time.sleep(5)

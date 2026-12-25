@@ -12,6 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
+
 from driftguard.common.config import load_config
 from driftguard.common.logging import configure_logging, get_logger
 from driftguard.common.metrics import (
@@ -31,7 +33,9 @@ from driftguard.consumer.idempotency import HeldClaimsError, IdempotencyStore
 from driftguard.consumer.scoring import SHADOW_MODE, ScoringClient, ScoringUnavailableError
 from driftguard.consumer.sinks import FeatureSink, feature_frame
 from driftguard.consumer.validation import FlowValidator, ValidationError
-from driftguard.data.registry import feature_names
+from driftguard.data.registry import dataset_config, feature_names
+from driftguard.recovery.held import ReviewRouter
+from driftguard.recovery.segments import Segmenter
 
 # ============= Constants =============
 
@@ -104,6 +108,8 @@ class BatchProcessor:
         Computes behavioral features for the new events.
     batch_size : int
         Events per scoring request.
+    reviews : ReviewRouter or None
+        Marks the events that a person decides; None sends nothing to review.
     """
 
     def __init__(
@@ -121,6 +127,7 @@ class BatchProcessor:
         batch_size: int = 256,
         wait_poll_s: float = 0.5,
         behavior_sink=None,
+        reviews: ReviewRouter | None = None,
     ):
         self.dataset = dataset
         self.deserialize = deserialize
@@ -136,6 +143,8 @@ class BatchProcessor:
         self.batch_size = batch_size
         self.wait_poll_s = wait_poll_s
         self.features = feature_names(dataset)
+        self.segmenter = Segmenter.from_config(dataset_config(dataset).data, self.features)
+        self.reviews = reviews
         self._shadow_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="shadow")
 
     def _decode_and_validate(
@@ -275,7 +284,8 @@ class BatchProcessor:
             except Exception:  # noqa: BLE001
                 # shadow scoring never fails a batch; the champion answer is already final
                 SHADOW_FAILURES.labels(dataset=self.dataset).inc()
-        for result in response.results:
+        segment, review = self._segments_and_reviews(response.results, by_id)
+        for result, code, o_review in zip(response.results, segment, review, strict=True):
             _, record = by_id[result["event_id"]]
             prediction = {
                 "event_id": result["event_id"],
@@ -289,11 +299,26 @@ class BatchProcessor:
                 "latency_ms": float(response.latency_ms),
                 "shadow_score": shadow["scores"].get(result["event_id"]) if shadow else None,
                 "shadow_version": shadow["model_version"] if shadow else None,
+                "segment": self.segmenter.names[code],
+                "review": bool(o_review),
             }
             self.emit_prediction(prediction)
             outcome.predictions.append(prediction)
             done.append(result["event_id"])
         outcome.scored += len(response.results)
+
+    def _segments_and_reviews(self, results, by_id) -> tuple[np.ndarray, np.ndarray]:
+        """Segment of every scored event, and whether a person decides it instead of the model."""
+        records = [by_id[result["event_id"]][1] for result in results]
+        matrix = np.array([[float(r[name]) for name in self.features] for r in records])
+        segment = self.segmenter.codes(matrix.astype(np.float32))
+        if self.reviews is None:
+            return segment, np.zeros(len(results), dtype=bool)
+        event_time = np.array([int(record["event_time"]) for record in records])
+        score, threshold = (
+            np.array([float(r[k]) for r in results]) for k in ("score", "threshold")
+        )
+        return segment, self.reviews.select(event_time, segment, score, threshold)
 
 
 # ============= Service =============
@@ -360,6 +385,7 @@ class ConsumerService:
             batch_size=scoring["batch_size"],
             wait_poll_s=idem["wait_poll_s"],
             behavior_sink=self._behavior_sink(offline),
+            reviews=ReviewRouter(self.redis, dataset),
         )
         self.label_sink = None
         if cfg["label_sink"]["enabled"] and offline is not None:
@@ -377,9 +403,44 @@ class ConsumerService:
                 cfg["label_sink"]["flush_rows"],
                 cfg["label_sink"]["flush_s"],
             )
+        self.writer = self._decision_writer(client)
         self._running = True
-        self._label_thread: threading.Thread | None = None
+        self._threads: list[threading.Thread] = []
         self._assigned: list = []
+
+    def _decision_writer(self, client):
+        """The thread that fills the decision log, or None when no database is configured."""
+        url, cfg = self.settings.decision_log_url.get_secret_value(), self.config["decision_log"]
+        if not url:
+            logger.warning("decision_log_disabled", reason="DECISION_LOG_URL is empty")
+            return None
+        from confluent_kafka import Consumer
+
+        from driftguard.common.kafka import consumer_config
+        from driftguard.data.schemas import topic_name
+        from driftguard.data.serde import TopicSerde
+        from driftguard.decisions.log import SqlDecisionLog
+        from driftguard.decisions.tables import connect
+        from driftguard.decisions.writer import DECISIONS, LABELS, DecisionWriter
+
+        predictions, labels = topic_name("predictions"), topic_name("labels", self.dataset)
+        consumer = Consumer(
+            consumer_config(
+                self.settings.kafka_bootstrap_servers,
+                f"{cfg['group_id']}-{self.dataset}",
+                f"decisions-{self.owner}",
+            )
+        )
+        consumer.subscribe([predictions, labels])
+        return DecisionWriter(
+            consumer,
+            {
+                predictions: (DECISIONS, TopicSerde(client, "predictions").deserialize),
+                labels: (LABELS, TopicSerde(client, "labels", self.dataset).deserialize),
+            },
+            SqlDecisionLog(connect(url), self.dataset, self.processor.segmenter.names),
+            int(cfg["batch_size"]),
+        )
 
     def _feast_store(self):
         from driftguard.features.store import build_store, redis_online_store
@@ -461,9 +522,8 @@ class ConsumerService:
             CONSUMER_LAG.labels(dataset=self.dataset, partition=str(tp.partition)).set(lag)
 
     def healthy(self) -> bool:
-        """Liveness for `/healthz`: the poll loop runs and the label sink thread is alive."""
-        label_ok = self._label_thread is None or self._label_thread.is_alive()
-        return self._running and label_ok
+        """Liveness for `/healthz`: the poll loop and the threads beside it run."""
+        return self._running and all(thread.is_alive() for thread in self._threads)
 
     def stop(self, *_args: object) -> None:
         """Stop after the current batch."""
@@ -473,13 +533,16 @@ class ConsumerService:
         """Poll, process, commit until stopped."""
         cfg = self.config
         self.consumer.subscribe([self.topic], on_assign=self._on_assign, on_revoke=self._on_revoke)
-        if self.label_sink is not None:
-            self._label_thread = threading.Thread(
-                target=self.label_sink.run, name="label-sink", daemon=True
-            )
-            self._label_thread.start()
+        for name, sink in (("label-sink", self.label_sink), ("decision-log", self.writer)):
+            if sink is not None:
+                thread = threading.Thread(target=sink.run, name=name, daemon=True)
+                thread.start()
+                self._threads.append(thread)
         last_lag = 0.0
         while self._running:
+            if not all(thread.is_alive() for thread in self._threads):
+                # labels or decisions would stay behind unnoticed; a restart brings the thread back
+                raise RuntimeError("a thread beside the poll loop has ended")
             raw = self.consumer.consume(
                 num_messages=cfg["max_poll_records"], timeout=cfg["poll_timeout_s"]
             )
@@ -504,8 +567,11 @@ class ConsumerService:
             if time.monotonic() - last_lag >= cfg["lag_refresh_s"]:
                 self._update_lag()
                 last_lag = time.monotonic()
-        if self.label_sink is not None:
-            self.label_sink.stop()
+        for sink in (self.label_sink, self.writer):
+            if sink is not None:
+                sink.stop()
+        for thread in self._threads:
+            thread.join(timeout=30)
         self.consumer.close()
 
 

@@ -5,7 +5,9 @@
 | Task | Command |
 |---|---|
 | Start the Compose stack | `make up` (downloads the data and fits GX bounds if missing) |
-| Create the initial champion | `make bootstrap` |
+| Add secrets that a newer version needs | `make env` (changes no existing line of `.env`, and names addresses that are not the local stack's) |
+| Rebuild the image after a code change | `HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up -d --build --wait` (`serving` builds it for every service) |
+| Create the initial champion | `make bootstrap`, or `make bootstrap-synthetic` for the demo |
 | Replay a stream | `make replay ARGS="--mode fixed_rate --rate 500"` |
 | Follow logs | `make logs` |
 | Stop | `make down` |
@@ -23,7 +25,47 @@ make rollback DATASET=cicids2017
 This calls `POST /admin/rollback`, which moves `previous_champion` to `champion` and returns to
 `champion_only`. The serving watcher swaps sessions within 10 s. The change is appended to
 `results/promotions.jsonl`. It fails with a conflict when no previous champion exists. A rollback
-that fails part-way can be run again, and it cancels a promotion that a crash interrupted.
+that fails part-way can be run again, and it cancels a promotion that a crash interrupted. A
+label-driven strategy accepts the restored model within a few seconds and judges it from then on.
+
+## Choose the retraining strategy
+
+`strategy` in `configs/retrain.yaml` holds the default (D-038). To try another one:
+
+```bash
+RETRAIN_STRATEGY=recovery docker compose up -d --wait orchestrator prefect-worker
+```
+
+The strategy starts from the present champion. A champion that was trained for `drift_signals` has no
+error tables; `error_triggered` and `recovery` refuse it, and the orchestrator logs
+`strategy_step_failed` with a hint. Register a first model for them with
+`docker compose run --rm bootstrap python scripts/bootstrap.py --o-force-champion`.
+
+## Reviews
+
+| Task | Command |
+|---|---|
+| List waiting events | `make reviews` |
+| Decide one | `make review EVENT=<id> VERDICT=normal` or `VERDICT=attack` |
+| Final decision of an event | `GET http://localhost:8002/decisions/<id>` |
+| What serves, runs in shadow, and is held | `GET http://localhost:8002/strategy` |
+| What the strategy did and why | `GET http://localhost:8002/actions?since_ms=0` |
+
+The endpoints need `Authorization: Bearer $ADMIN_TOKEN`. A held event has no final decision until its
+review is answered; the model's opinion is in `model_decision`. At most 5% of a day's events are held,
+so an unanswered queue grows by that share at most.
+
+## Decision log
+
+```bash
+docker compose exec postgres psql -U driftguard -c "SELECT kind, reason FROM actions ORDER BY at_ms DESC, number DESC LIMIT 20"
+docker compose exec postgres psql -U driftguard -c "SELECT stream, partition, to_timestamp(position_ms / 1000) FROM progress"
+```
+
+Scoring does not need Postgres. After an outage the writer continues with what waits in Kafka, up to
+the size limit of the topics (3 GB of flows, 1.5 GB of predictions). The strategy stands still
+meanwhile and then judges the missed days one after the other. The tables are created and migrated by
+the services when they start.
 
 ## Pause or resume retraining
 
@@ -42,7 +84,10 @@ is never lifted automatically.
 | `ConsumerLagHigh` | Lag above 50,000 for 2 min | Check serving latency; on Kubernetes check the ScaledObject |
 | `DLQRateHigh` | More than 1% of events dead-lettered | Inspect `error_type` headers on `flows.dlq` |
 | `ScoringUnavailable` | Batches dead-lettered after retries | Check `serving` health and the champion alias |
-| `DriftDetected` | HIGH severity drift event | Watch the retraining run and the gate decision |
+| `DecisionLogBehind` | Records cannot be stored or read, and no decision arrives | Check `postgres`, and look for `decision_log_unavailable`, `decision_refused`, or `decision_undecodable` in the log of `consumer`; the writer goes on by itself |
+| `ReviewsWaiting` | Held events wait and nobody has answered for a day | Answer them with `make reviews`, or accept that the hold learns nothing |
+| `NoCandidatePasses` | Three retrained models lost their trial within a week and none won | Read the trials in `/actions`; the traffic may have changed in a way that the features do not show. Decide whether the serving model may go on |
+| `DriftDetected` | HIGH severity drift event | With labels, compare with the error rates in `/actions`; with `drift_signals`, watch the retraining run and the gate decision |
 | `RetrainingFailed` | A run failed or could not be submitted | Read the Prefect run logs |
 | `DataQualityFailed` | A window failed the GX suite, retraining paused | Inspect the failed expectations in the monitor log |
 | `CanaryRolledBack` | A canary or champion was rolled back | Read the breaches in `promotions.jsonl` |
@@ -64,7 +109,17 @@ window holds null, infinite, or physically impossible values; do not loosen thos
 
 ## Troubleshooting
 
+- Compose asks for `POSTGRES_PASSWORD`: run `make env`.
+- `password authentication failed` for `driftguard`: Postgres takes the password when its volume is
+  created. Set the old value again, or change it with `ALTER USER` inside the container.
+- The strategy judges no day: `GET /strategy` shows `newest_event_ms` and `day_ms`. A day is finished
+  once predictions and labels have passed it in every partition, at the latest when the newest event is
+  a day ahead.
 - `serving` not ready: no champion is registered. Run `make bootstrap`.
+- `MLFLOW_TRACKING_URI must be the http address`: an `.env` of the first version has a database file
+  there. Remove the line, or set it to `http://localhost:5000`; `make env` names every such line.
+- `No such image: driftguard-app:dev`: run `docker compose build serving`. No other service builds the
+  image (DECISIONS D-041).
 - Monitor logs `percentile_bounds_missing` and reports no percentile signal:
   `configs/data/<dataset>_gx_bounds.json` is missing. Run `make fit-gx-bounds`.
 - `PermissionError` writing `/app/results` or `/app/data`: the image was built for another uid.

@@ -1,8 +1,9 @@
-"""Prepare a stack: topics, Avro subjects, Feast definitions, and the initial champions."""
+"""Prepare a stack: topics, Avro subjects, the decision log, Feast, and the initial champions."""
 
 import argparse
 import sys
 
+from driftguard.common.clock import DAY_MS
 from driftguard.common.config import load_config
 from driftguard.common.kafka import ensure_topics
 from driftguard.common.logging import configure_logging
@@ -12,21 +13,42 @@ from driftguard.common.settings import get_settings
 from driftguard.data.registry import stream_features_enabled
 from driftguard.data.schemas import subject_name
 from driftguard.data.serde import register_subject, registry_client
+from driftguard.decisions.tables import connect, migrate
 from driftguard.features.offline import OfflineStore
 from driftguard.features.store import build_store, definitions, redis_online_store
-from driftguard.training.deps import model_features
+from driftguard.recovery.strategies import DRIFT_SIGNALS, strategy_name
+from driftguard.training.deps import model_features, offline_tables
 from driftguard.training.flow import compare_on_holdout, train_and_package
+from driftguard.training.recipe import first_model, store_history
 from driftguard.training.window import data_hash, split_window
+
+# ============= Constants =============
+
+SYNTHETIC_ROWS = 20_000
+# the label-driven strategies hold out blocks of hours, so their synthetic history spans days; it
+# ends where the synthetic stream starts
+SYNTHETIC_START_MS, SYNTHETIC_DAYS = 1_499_083_200_000, 30
+
 
 # ============= Initial data =============
 
 
-def initial_frame(dataset: str, source: str, bootstrap_cfg: dict):
-    """Rows the initial champion trains on (real data, or synthetic rows for CI)."""
+def initial_frame(dataset: str, source: str, bootstrap_cfg: dict, o_days: bool):
+    """
+    Rows the initial champion trains on (real data, or synthetic rows for CI).
+
+    `o_days` spreads synthetic rows over several days instead of a few minutes.
+    """
     if source == "synthetic":
         from driftguard.data.synthetic import synthetic_flows
 
-        return synthetic_flows(dataset, 20_000, attack_rate=0.1, seed=7)
+        span = {
+            "start_time_ms": SYNTHETIC_START_MS - SYNTHETIC_DAYS * DAY_MS,
+            "step_ms": SYNTHETIC_DAYS * DAY_MS // SYNTHETIC_ROWS,
+        }
+        return synthetic_flows(
+            dataset, SYNTHETIC_ROWS, attack_rate=0.1, seed=7, **(span if o_days else {})
+        )
     if dataset == "cicids2017":
         from driftguard.data.cicids2017 import load_dataset
 
@@ -65,7 +87,9 @@ def bootstrap_champion(dataset: str, source: str, settings, o_force: bool) -> st
         return None
     bootstrap_cfg = load_config(settings.config_path("bootstrap.yaml")).data
     model_cfg = load_config(settings.config_path("model.yaml")).data
-    frame = initial_frame(dataset, source, bootstrap_cfg)
+    retrain_cfg = load_config(settings.config_path("retrain.yaml")).data
+    o_drift = strategy_name(retrain_cfg, settings.retrain_strategy) == DRIFT_SIGNALS
+    frame = initial_frame(dataset, source, bootstrap_cfg, o_days=not o_drift)
     features = model_features(dataset)
     if stream_features_enabled(dataset):
         # same code path as the consumer, so the champion trains on values it will be served
@@ -73,18 +97,35 @@ def bootstrap_champion(dataset: str, source: str, settings, o_force: bool) -> st
 
         frame = redis_replay_features(frame)
     frame = frame.sort_values(["event_time", "event_id"], kind="mergesort").reset_index(drop=True)
-    splits = split_window(
-        frame, float(bootstrap_cfg["holdout_fraction"]), float(bootstrap_cfg["validation_fraction"])
-    )
-    trained = train_and_package(
-        splits, features, model_cfg, int(bootstrap_cfg["reference_max_rows"])
-    )
-    holdout = compare_on_holdout(splits.holdout, trained, None, None)["challenger"]
+    reference_rows = int(bootstrap_cfg["reference_max_rows"])
+    if o_drift:
+        splits = split_window(
+            frame,
+            float(bootstrap_cfg["holdout_fraction"]),
+            float(bootstrap_cfg["validation_fraction"]),
+        )
+        trained = train_and_package(splits, features, model_cfg, reference_rows)
+        holdout = compare_on_holdout(splits.holdout, trained, None, None)["challenger"]
+        train_rows, holdout_rows = len(splits.fit) + len(splits.validation), len(splits.holdout)
+    else:
+        policy, hold = (
+            load_config(settings.config_path(f"{name}.yaml")).data
+            for name in ("recovery_policy", "segment_hold")
+        )
+        # a source with a short history can cut it into shorter blocks
+        blocks = bootstrap_cfg.get(dataset, {}).get("holdout", policy["training"]["holdout"])
+        policy["training"] = {**policy["training"], "holdout": blocks}
+        trained, train_rows, holdout_rows = first_model(
+            frame, dataset, features, policy, hold, model_cfg, reference_rows
+        )
+        offline = OfflineStore(settings.offline_store_dir)
+        store_history(frame, offline, dataset, offline_tables(dataset), policy["training"])
+        holdout = trained.validation_metrics
     tags = {
         "trigger_id": "bootstrap",
         "window_end": int(frame["event_time"].max()),
-        "train_rows": len(splits.fit) + len(splits.validation),
-        "holdout_rows": len(splits.holdout),
+        "train_rows": train_rows,
+        "holdout_rows": holdout_rows,
         "data_hash": data_hash(frame),
         "threshold": trained.threshold,
         "parity_max_abs_diff": trained.parity_max_abs_diff,
@@ -129,6 +170,9 @@ def main() -> int:
     client = registry_client(settings.schema_registry_url)
     for subject in [subject_name("labels"), subject_name("predictions"), subject_name("drift")]:
         register_subject(client, subject)
+    url = settings.decision_log_url.get_secret_value()
+    if url:
+        migrate(connect(url))
     offline = OfflineStore(settings.offline_store_dir)
     store = build_store(
         settings.feast_repo_path,

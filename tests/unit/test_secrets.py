@@ -59,7 +59,7 @@ def test_admin_api_disabled_for_placeholder_token(tmp_path, repo_root):
     assert response.status_code == 503 and "placeholder" in response.json()["detail"]
 
 
-def test_init_env_generates_strong_secrets_and_keeps_other_lines():
+def _init_env():
     from importlib.util import module_from_spec, spec_from_file_location
     from pathlib import Path
 
@@ -67,6 +67,11 @@ def test_init_env_generates_strong_secrets_and_keeps_other_lines():
     spec = spec_from_file_location("init_env_script", path)
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def test_init_env_generates_strong_secrets_and_keeps_other_lines():
+    module = _init_env()
     example = (
         "DATASET=cicids2017\nADMIN_TOKEN=\nIP_HASH_SALT=change-me\nGF_ADMIN_PASSWORD="
         "already-a-strong-password-1\n"
@@ -82,11 +87,53 @@ def test_init_env_generates_strong_secrets_and_keeps_other_lines():
     assert lines["ADMIN_TOKEN"] != lines["IP_HASH_SALT"]
 
 
+def test_init_env_adds_only_what_an_existing_file_lacks(tmp_path, repo_root):
+    module, target, example = _init_env(), tmp_path / "environment", repo_root / ".env.example"
+    before = "ADMIN_TOKEN=mine\nIP_HASH_SALT=\n# GF_ADMIN_PASSWORD=commented\nexport X=1"
+    target.write_text(before)
+    said = module.complete(target, example)
+    after = target.read_text()
+    assert after.startswith(before + "\n")
+    added = dict(line.split("=", 1) for line in after[len(before) + 1 :].splitlines())
+    assert set(added) == {"GF_ADMIN_PASSWORD", "POSTGRES_PASSWORD"}
+    assert all(secret_problem(value) is None for value in added.values())
+    assert not any(value in said for value in added.values())
+    assert "unchanged" in module.complete(target, example)
+    assert target.read_text() == after
+
+
+def test_init_env_names_addresses_that_an_older_version_left_behind(tmp_path, repo_root):
+    """Regression: `make env` left a database file as MLflow address in place without a word."""
+    module, target = _init_env(), tmp_path / "environment"
+    example = repo_root / ".env.example"
+    old = "MLFLOW_TRACKING_URI=sqlite:///mlruns/mlflow.db\nKAFKA_BOOTSTRAP_SERVERS=localhost:9092\n"
+    target.write_text(old)
+    said = module.complete(target, example)
+    assert target.read_text().startswith(old)
+    assert "MLFLOW_TRACKING_URI" in said and "http://localhost:5000" in said
+    # the other addresses are right or missing, and a missing one has a working default
+    assert "KAFKA_BOOTSTRAP_SERVERS" not in said and "PREFECT_API_URL" not in said
+    # the note stays until somebody changes the line, and it does not repeat a value that may hold
+    # a password
+    word = "not-to-be-shown"
+    target.write_text(f"MLFLOW_TRACKING_URI=postgresql://user:{word}@db/mlflow\n")
+    said = module.complete(target, example)
+    assert "MLFLOW_TRACKING_URI" in said and word not in said
+    assert "MLFLOW_TRACKING_URI" in module.complete(target, example)
+    target.write_text(module.render_env(example.read_text()))
+    said = module.complete(target, example)
+    assert "leaving it unchanged" in said and "MLFLOW_TRACKING_URI" not in said
+    target.write_text(
+        target.read_text().replace("=http://localhost:5000", '="http://localhost:5000"')
+    )
+    assert "MLFLOW_TRACKING_URI" not in module.complete(target, example)
+
+
 def test_env_example_ships_no_usable_secret():
     from pathlib import Path
 
     text = (Path(__file__).resolve().parents[2] / ".env.example").read_text()
-    for key in ("ADMIN_TOKEN", "IP_HASH_SALT", "GF_ADMIN_PASSWORD"):
+    for key in ("ADMIN_TOKEN", "IP_HASH_SALT", "GF_ADMIN_PASSWORD", "POSTGRES_PASSWORD"):
         line = next(item for item in text.splitlines() if item.startswith(f"{key}="))
         assert secret_problem(line.split("=", 1)[1]) is not None
 

@@ -10,7 +10,6 @@ import numpy as np
 
 from driftguard.benchmark.arms import (
     DriftTriggeredArm,
-    ErrorTriggeredArm,
     MonthlyArm,
     ScheduledArm,
     StaticArm,
@@ -32,13 +31,14 @@ from driftguard.benchmark.recovery_metrics import (
     recovery_days,
 )
 from driftguard.benchmark.replay import ReplayHost, Stream, Trainer, replay
+from driftguard.common.clock import DAY_MS
 from driftguard.common.config import load_config
 from driftguard.common.logging import get_logger
 from driftguard.common.settings import REPO_ROOT
 from driftguard.data.kyoto import EventArrays, load_arrays
 from driftguard.data.registry import dataset_config
-from driftguard.recovery.controller import Action, RecoveryController
-from driftguard.recovery.model import DAY_MS, Model
+from driftguard.recovery.controller import Action, ErrorTriggered, RecoveryController
+from driftguard.recovery.model import Model
 from driftguard.recovery.segments import Segmenter
 
 # ============= Constants =============
@@ -58,10 +58,11 @@ RUN_COUNTS = (
 KEEPERS = {
     "monthly_gated": partial(ScheduledArm, months=1),
     "quarterly": partial(ScheduledArm, months=3),
-    "error_triggered": ErrorTriggeredArm,
+    "error_triggered": ErrorTriggered,
     "policy": RecoveryController,
-    # the segment hold is replayed on the finished run, because it never changes the policy
+    # the segment hold is replayed on the finished run, because it never changes the strategy
     "policy_hold": RecoveryController,
+    "error_triggered_hold": ErrorTriggered,
 }
 
 
@@ -168,7 +169,7 @@ class Evaluation:
         else:
             act = {"static": StaticArm, "monthly": MonthlyArm}[arm](host, first).act
         replay(host, act)
-        if arm == "policy_hold":
+        if arm.endswith("_hold"):
             days = hold_days(host, self.hold)
             n_segments, n_events = len(host.stream.segments), len(host.stream.label)
             host.holds = replay_hold(days, self.hold, n_segments, n_events)

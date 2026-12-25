@@ -1,13 +1,14 @@
 """The decision log interface and its two stores: SQL for services, arrays for replays."""
 
-from dataclasses import dataclass, fields
-from typing import Protocol
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, fields, replace
+from typing import Any, Protocol
 
 import numpy as np
-from sqlalchemy import Engine, select
+from sqlalchemy import Connection, Engine, Table, case, select
 from sqlalchemy.dialects import postgresql, sqlite
 
-from driftguard.decisions.tables import decisions, labels
+from driftguard.decisions.tables import decisions, labels, progress, reviews
 
 # ============= Records =============
 
@@ -27,7 +28,11 @@ class Decisions:
 
 @dataclass(frozen=True)
 class Labelled:
-    """Decisions whose label has arrived, as parallel arrays in label-arrival order."""
+    """
+    Decisions whose label has arrived, as parallel arrays in label-arrival order.
+
+    `weight` is the number of labelled decisions that a row stands for: one, or more after `sample`.
+    """
 
     keys: np.ndarray
     event_time: np.ndarray
@@ -36,19 +41,65 @@ class Labelled:
     score: np.ndarray
     decision: np.ndarray
     segment: np.ndarray
+    weight: np.ndarray | None = field(default=None, kw_only=True)
+
+    def __post_init__(self) -> None:
+        if self.weight is None:
+            object.__setattr__(self, "weight", np.ones(len(self.keys)))
 
     def __len__(self) -> int:
         return len(self.keys)
 
     def take(self, index: np.ndarray) -> "Labelled":
         """Rows at `index` (positions or a boolean mask)."""
-        return Labelled(*(getattr(self, f.name)[index] for f in fields(self)))
+        return type(self)(**{f.name: getattr(self, f.name)[index] for f in fields(self)})
 
     @classmethod
     def concat(cls, parts: list["Labelled"]) -> "Labelled":
         """Join several reads."""
-        columns = (np.concatenate([getattr(p, f.name) for p in parts]) for f in fields(cls))
-        return cls(*columns)
+        names = [f.name for f in fields(cls)]
+        return cls(**{name: np.concatenate([getattr(p, name) for p in parts]) for name in names})
+
+    def sample(self, per_class: int, seed: Sequence[int]) -> "Labelled":
+        """At most `per_class` rows of each class, drawn at random, in the same order."""
+        rng = np.random.default_rng(seed)
+        keep, weight = [], self.weight.copy()
+        for value in (0, 1):
+            own = np.flatnonzero(self.label == value)
+            if len(own) > per_class:
+                weight[own] *= len(own) / per_class
+                own = rng.choice(own, per_class, replace=False)
+            keep.append(own)
+        return replace(self, weight=weight).take(np.sort(np.concatenate(keep)))
+
+    def as_dict(self) -> dict[str, list]:
+        """Plain values for JSON, without the columns that a subclass adds."""
+        return {f.name: getattr(self, f.name).tolist() for f in fields(Labelled)}
+
+    @classmethod
+    def from_dict(cls, saved: dict[str, list]) -> "Labelled":
+        """The rows that `as_dict` described."""
+        kinds = {
+            "event_time": np.int64,
+            "label_time": np.int64,
+            "label": np.int8,
+            "score": np.float64,
+            "decision": np.int8,
+            "segment": np.int16,
+            "weight": np.float64,
+        }
+        return cls(**{name: np.array(v, dtype=kinds.get(name)) for name, v in saved.items()})
+
+
+@dataclass(frozen=True)
+class LabelledBy(Labelled):
+    """Labelled decisions with the model that made each one, and the answer of the shadow model."""
+
+    model: np.ndarray
+    threshold: np.ndarray
+    shadow_model: np.ndarray
+    # NaN where no model ran in shadow, or it did not answer
+    shadow_score: np.ndarray
 
 
 class DecisionLog(Protocol):
@@ -75,6 +126,12 @@ class DecisionLog(Protocol):
 # ============= SQL store =============
 
 
+def insert(connection: Connection, table: Table):
+    """The database's own INSERT, which can handle a row that exists already."""
+    dialects = {"sqlite": sqlite.insert, "postgresql": postgresql.insert}
+    return dialects[connection.dialect.name](table)
+
+
 class SqlDecisionLog:
     """
     Decision log in SQLite or Postgres.
@@ -98,17 +155,73 @@ class SqlDecisionLog:
         self.segments = segments
         self.repeats = 0
 
-    def _insert(self, table, rows: list[dict]) -> int:
-        """Insert rows whose `event_id` is new; returns how many there were."""
+    def _insert(self, connection: Connection, table: Table, rows: list[dict]) -> set[str]:
+        """Insert rows whose `event_id` is new; returns these ids."""
         if not rows:
-            return 0
-        dialects = {"sqlite": sqlite.insert, "postgresql": postgresql.insert}
-        statement = dialects[self.engine.dialect.name](table).on_conflict_do_nothing(
-            index_elements=["event_id"]
-        )
-        with self.engine.begin() as connection:
-            added = connection.execute(statement.returning(table.c.event_id), rows).all()
+            return set()
+        statement = insert(connection, table).on_conflict_do_nothing(index_elements=["event_id"])
+        added = connection.execute(statement.returning(table.c.event_id), rows).scalars().all()
         self.repeats += len(rows) - len(added)
+        return set(added)
+
+    def store(
+        self,
+        predictions: list[dict[str, Any]],
+        label_records: list[dict[str, Any]],
+        positions: Mapping[tuple[str, int], int],
+    ) -> int:
+        """
+        Store what one poll of the topics returned, all of it or nothing.
+
+        Parameters
+        ----------
+        predictions : list of dict
+            Records of `predictions.v1`. An event with `review` set joins the review queue together
+            with its decision, so a repeated event never enters it a second time.
+        label_records : list of dict
+            Records of the label topic.
+        positions : mapping
+            Newest event time or label time per (stream, partition), stream `decisions` or
+            `labels`; it only ever moves forward.
+
+        Returns
+        -------
+        added : int
+            Events that were new.
+        """
+        columns = ("event_id", "event_time", "model_version", "score", "threshold", "decision")
+        columns += ("segment", "shadow_version", "shadow_score")
+        # both copies of an event can come in one poll, and only the first one counts
+        first: dict[str, dict[str, Any]] = {}
+        for prediction in predictions:
+            first.setdefault(prediction["event_id"], prediction)
+        rows = [{"source": self.source} | {c: p[c] for c in columns} for p in first.values()]
+        with self.engine.begin() as connection:
+            added = self._insert(connection, decisions, rows)
+            self.repeats += len(predictions) - len(first)
+            held = [
+                {"event_id": p["event_id"], "source": self.source, "event_time": p["event_time"]}
+                for p in first.values()
+                if p["review"] and p["event_id"] in added
+            ]
+            self._insert(connection, reviews, held)
+            self._insert(
+                connection,
+                labels,
+                [{c: r[c] for c in ("event_id", "label", "label_time")} for r in label_records],
+            )
+            moved = [
+                {"source": self.source, "stream": s, "partition": p, "position_ms": at_ms}
+                for (s, p), at_ms in positions.items()
+            ]
+            if moved:
+                statement = insert(connection, progress)
+                old, new = progress.c.position_ms, statement.excluded.position_ms
+                forward = {"position_ms": case((new > old, new), else_=old)}
+                keys = ["source", "stream", "partition"]
+                connection.execute(
+                    statement.on_conflict_do_update(index_elements=keys, set_=forward), moved
+                )
         return len(added)
 
     def record(self, batch: Decisions) -> int:
@@ -116,34 +229,32 @@ class SqlDecisionLog:
         columns = zip(
             batch.keys, batch.event_time, batch.score, batch.decision, batch.segment, strict=True
         )
-        return self._insert(
-            decisions,
-            [
-                {
-                    "event_id": str(key),
-                    "source": self.source,
-                    "event_time": int(event_time),
-                    "model_version": batch.model,
-                    "score": float(score),
-                    "threshold": batch.threshold,
-                    "decision": int(decision),
-                    "segment": self.segments[segment],
-                }
-                for key, event_time, score, decision, segment in columns
-            ],
-        )
+        rows = [
+            {
+                "event_id": str(key),
+                "source": self.source,
+                "event_time": int(event_time),
+                "model_version": batch.model,
+                "score": float(score),
+                "threshold": batch.threshold,
+                "decision": int(decision),
+                "segment": self.segments[segment],
+            }
+            for key, event_time, score, decision, segment in columns
+        ]
+        with self.engine.begin() as connection:
+            return len(self._insert(connection, decisions, rows))
 
     def add_labels(self, keys: np.ndarray, label: np.ndarray, label_time: np.ndarray) -> int:
         """Store labels with the time each one arrived; returns how many were new."""
-        return self._insert(
-            labels,
-            [
-                {"event_id": str(key), "label": int(value), "label_time": int(at)}
-                for key, value, at in zip(keys, label, label_time, strict=True)
-            ],
-        )
+        rows = [
+            {"event_id": str(key), "label": int(value), "label_time": int(at)}
+            for key, value, at in zip(keys, label, label_time, strict=True)
+        ]
+        with self.engine.begin() as connection:
+            return len(self._insert(connection, labels, rows))
 
-    def labelled(self, after_ms: int, until_ms: int) -> Labelled:
+    def labelled(self, after_ms: int, until_ms: int) -> LabelledBy:
         """Decisions whose label arrived in (after_ms, until_ms]."""
         query = (
             select(
@@ -154,6 +265,10 @@ class SqlDecisionLog:
                 decisions.c.score,
                 decisions.c.decision,
                 decisions.c.segment,
+                decisions.c.model_version,
+                decisions.c.threshold,
+                decisions.c.shadow_version,
+                decisions.c.shadow_score,
             )
             .join(labels, labels.c.event_id == decisions.c.event_id)
             .where(
@@ -163,11 +278,12 @@ class SqlDecisionLog:
             )
             .order_by(labels.c.label_time, labels.c.event_id)
         )
-        with self.engine.connect() as connection:
-            rows = connection.execute(query).all()
-        columns = list(zip(*rows, strict=True)) if rows else [()] * 7
         code = {name: i for i, name in enumerate(self.segments)}
-        return Labelled(
+        with self.engine.connect() as connection:
+            # a segment that the source no longer defines says nothing about the current ones
+            rows = [row for row in connection.execute(query) if row.segment in code]
+        columns = list(zip(*rows, strict=True)) if rows else [()] * 11
+        return LabelledBy(
             np.array(columns[0], dtype=object),
             np.array(columns[1], dtype=np.int64),
             np.array(columns[2], dtype=np.int64),
@@ -175,6 +291,10 @@ class SqlDecisionLog:
             np.array(columns[4], dtype=np.float64),
             np.array(columns[5], dtype=np.int8),
             np.array([code[name] for name in columns[6]], dtype=np.int16),
+            np.array(columns[7], dtype=object),
+            np.array(columns[8], dtype=np.float64),
+            np.array(columns[9], dtype=object),
+            np.array(columns[10], dtype=np.float64),  # None becomes NaN
         )
 
 

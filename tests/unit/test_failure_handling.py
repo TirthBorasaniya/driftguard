@@ -1,6 +1,9 @@
 """Tests for failure handling: delivery errors, operator pauses, claim leases, and sink failures."""
 
 import json
+import threading
+import time
+from types import SimpleNamespace
 
 import fakeredis
 import pandas as pd
@@ -8,7 +11,7 @@ import pytest
 
 from driftguard.common.kafka import DeliveryError, DeliveryTracker
 from driftguard.consumer.idempotency import DONE, HeldClaimsError, IdempotencyStore
-from driftguard.consumer.main import Message, behavior_sink_enabled
+from driftguard.consumer.main import ConsumerService, Message, behavior_sink_enabled
 from driftguard.consumer.sinks import LabelSink
 from driftguard.monitor.main import PAUSE_KEY, PAUSED_BY_DATA_QUALITY
 
@@ -230,6 +233,44 @@ def test_rollout_service_skips_undecodable_records():
     service.controller, service.consumer = Controller(), Consumer(service)
     service.run()
     assert service.decode_failures == 1
+
+
+# ----- a thread that ended does not go unnoticed -----
+
+
+@pytest.mark.parametrize("o_ends", [True, False])
+def test_the_consumer_exits_when_a_thread_beside_it_has_ended(o_ends):
+    """Compose restarts a container that exits, not one that is only unhealthy."""
+
+    class Kafka:
+        polls = 0
+
+        def subscribe(self, topics, on_assign, on_revoke):
+            pass
+
+        def consume(self, num_messages, timeout):
+            self.polls += 1
+            service._running = self.polls < 20
+            time.sleep(0.01)
+            return []
+
+        def close(self):
+            pass
+
+    stop = threading.Event()
+    sink = SimpleNamespace(run=(lambda: None) if o_ends else stop.wait, stop=stop.set)
+    service = object.__new__(ConsumerService)
+    service.config = {"max_poll_records": 1, "poll_timeout_s": 0.0, "lag_refresh_s": float("inf")}
+    service.consumer, service.topic = Kafka(), "flows.cicids2017.v1"
+    service.label_sink, service.writer = sink, None
+    service._running, service._threads = True, []
+    if o_ends:
+        with pytest.raises(RuntimeError, match="thread"):
+            service.run()
+        assert service.consumer.polls < 20
+    else:
+        service.run()
+        assert service.consumer.polls == 20 and stop.is_set()
 
 
 # ----- load-test off mode never writes behavioral rows -----

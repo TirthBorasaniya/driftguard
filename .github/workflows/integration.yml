@@ -11,6 +11,7 @@ jobs:
       ADMIN_TOKEN: ci-admin-token-for-tests-only
       IP_HASH_SALT: ci-salt-for-tests-only-0123
       GF_ADMIN_PASSWORD: ci-grafana-password-0123
+      POSTGRES_PASSWORD: ci-postgres-password-0123
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -28,6 +29,7 @@ jobs:
           sed -e "s/^ADMIN_TOKEN=.*/ADMIN_TOKEN=${ADMIN_TOKEN}/" \
               -e "s/^IP_HASH_SALT=.*/IP_HASH_SALT=${IP_HASH_SALT}/" \
               -e "s/^GF_ADMIN_PASSWORD=.*/GF_ADMIN_PASSWORD=${GF_ADMIN_PASSWORD}/" \
+              -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=${POSTGRES_PASSWORD}/" \
               .env.example > .env
       - name: Fit CI-only GX bounds on synthetic data when no committed bounds exist
         run: uv run python scripts/fit_gx_bounds_synthetic.py --if-missing

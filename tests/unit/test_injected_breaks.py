@@ -12,13 +12,14 @@ from driftguard.benchmark import holds
 from driftguard.benchmark.injected_breaks import Break, ScenarioMaker, segment_values
 from driftguard.benchmark.recovery_eval import with_setting
 from driftguard.benchmark.replay import Deployment, ReplayHost, Stream
+from driftguard.common.clock import DAY_MS
 from driftguard.common.config import load_config
 from driftguard.common.render import render_headline, render_readme
 from driftguard.common.results import write_results
 from driftguard.common.settings import REPO_ROOT
 from driftguard.data.registry import dataset_config
 from driftguard.recovery.hold import CONFIRM, HOLD, RELEASE, Hold, HoldEvent, Shift
-from driftguard.recovery.model import DAY_MS, Scorer
+from driftguard.recovery.model import Scorer
 from driftguard.recovery.segments import Segmenter
 from tests.unit.streams import FEATURES, day_ms, kyoto_like, shrink
 

@@ -39,6 +39,34 @@ groups:
           severity: critical
         annotations:
           summary: "Scoring failed after retries; batches were dead-lettered ({{ $labels.dataset }})"
+  - name: decisions
+    rules:
+      - alert: DecisionLogBehind
+        expr: >
+          sum by (dataset) (increase(driftguard_decision_log_failures_total[5m])) > 0
+          and on (dataset) sum by (dataset) (increase(driftguard_decisions_recorded_total[5m])) == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No decision of {{ $labels.dataset }} reaches the log; retraining and reviews stand still"
+      - alert: ReviewsWaiting
+        expr: >
+          driftguard_reviews_open > 0
+          unless on (dataset) sum by (dataset) (increase(driftguard_reviews_answered_total[1h])) > 0
+        for: 1d
+        labels:
+          severity: warning
+        annotations:
+          summary: "Held events of {{ $labels.dataset }} wait for a person and nobody answered for a day"
+      - alert: NoCandidatePasses
+        expr: >
+          increase(driftguard_strategy_actions_total{kind="refuse"}[7d]) >= 3
+          unless on (dataset) increase(driftguard_strategy_actions_total{kind="promote"}[7d]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Several retrained models of {{ $labels.dataset }} lost their trial; the serving model stays past its limits"
   - name: model_lifecycle
     rules:
       - alert: DriftDetected

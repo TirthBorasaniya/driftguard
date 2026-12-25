@@ -15,6 +15,7 @@ from driftguard.data.schemas import topic_name
 from driftguard.data.serde import TopicSerde, registry_client
 from driftguard.data.synthetic import synthetic_flows
 from driftguard.producer.replay import run_replay
+from driftguard.recovery.strategies import DRIFT_SIGNALS
 from tests.integration.helpers import DATASET, wait_for
 
 pytestmark = [pytest.mark.e2e, pytest.mark.slow]
@@ -44,6 +45,8 @@ def test_injected_shift_flows_through_detection_retraining_shadow_and_gate():
     from redis import Redis
 
     settings = get_settings()
+    if settings.retrain_strategy != DRIFT_SIGNALS:
+        pytest.skip("needs a stack and a test run with RETRAIN_STRATEGY=drift_signals")
     policy = load_config(REPO_ROOT / "configs" / "drift_policy.yaml").data
     window = int(policy["window_size"])
     tag = uuid.uuid4().hex[:8]

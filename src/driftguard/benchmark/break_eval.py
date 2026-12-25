@@ -21,11 +21,12 @@ from driftguard.benchmark.injected_breaks import Break, ScenarioMaker
 from driftguard.benchmark.recovery_eval import Evaluation, in_threads, with_setting
 from driftguard.benchmark.recovery_metrics import day_draws
 from driftguard.benchmark.replay import ReplayHost, Stream, Trainer
+from driftguard.common.clock import DAY_MS
 from driftguard.common.config import load_config
 from driftguard.common.settings import REPO_ROOT
 from driftguard.data.kyoto import EventArrays
 from driftguard.recovery.controller import RECALIBRATE, RETRAIN
-from driftguard.recovery.model import DAY_MS, Model
+from driftguard.recovery.model import Model
 from driftguard.recovery.quality import ATTACK, Rate
 
 # ============= Constants =============
@@ -149,12 +150,12 @@ class BreakEvaluation:
         before = wrong[time < injected.at_ms].mean()
         return bool(rate > 0 and rate >= float(self.breaks["harmful_ratio"]) * before)
 
-    def run(self, scene: Scene, policy: dict[str, Any]) -> Finished:
-        """One policy on one scenario."""
+    def run(self, scene: Scene, policy: dict[str, Any], arm: str = "policy") -> Finished:
+        """One strategy (an arm of E6) with one policy config on one scenario."""
         recipe = str(policy["training"])
         if recipe not in scene.trainers:
             scene.trainers[recipe] = self.recovery.trainer(scene.stream, policy, scene.seed)
-        host, actions = self.recovery.run("policy", policy, scene.trainers[recipe], scene.first)
+        host, actions = self.recovery.run(arm, policy, scene.trainers[recipe], scene.first)
         return Finished(host, actions, self.hold_config)
 
     def real_years(self, policy: dict[str, Any], seed: int) -> Finished:

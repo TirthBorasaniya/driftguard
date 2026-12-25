@@ -99,6 +99,8 @@ def prediction_schema() -> dict:
             {"name": "latency_ms", "type": "double"},
             {"name": "shadow_score", "type": ["null", "double"], "default": None},
             {"name": "shadow_version", "type": ["null", "string"], "default": None},
+            {"name": "segment", "type": ["null", "string"], "default": None},
+            {"name": "review", "type": "boolean", "default": False},
         ],
     }
 

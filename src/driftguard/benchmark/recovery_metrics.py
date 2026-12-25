@@ -7,7 +7,7 @@ import numpy as np
 from sklearn.metrics import average_precision_score, roc_auc_score
 
 from driftguard.benchmark.replay import ReplayHost, Stream
-from driftguard.recovery.model import DAY_MS
+from driftguard.common.clock import DAY_MS
 from driftguard.recovery.quality import NORMAL, recall_at_budget
 
 # ============= Constants =============

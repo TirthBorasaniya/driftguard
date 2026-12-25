@@ -1,0 +1,336 @@
+"""The live services against the offline replay, and against processes that die at any moment."""
+
+import copy
+from collections import Counter
+
+import httpx
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from driftguard.benchmark import recovery_eval as e6
+from driftguard.benchmark.live_break import FIRST_DAY_MS, LiveBreak
+from driftguard.common.clock import DAY_MS
+from driftguard.common.config import load_config
+from driftguard.common.mlflow_client import CHAMPION, model_name
+from driftguard.common.promotions import read_promotions
+from driftguard.common.settings import REPO_ROOT, Settings
+from driftguard.consumer.validation import FlowValidator
+from driftguard.data.registry import feature_names
+from driftguard.data.synthetic import synthetic_break, synthetic_flows
+from driftguard.decisions.api import create_app
+from driftguard.decisions.tables import decisions, reviews
+from driftguard.producer.labels import FLOW, PlanConfig
+from driftguard.producer.replay import flow_record, iter_messages
+from driftguard.recovery.controller import PROMOTE, RETRAIN
+from driftguard.streamfeatures.offline import replay_features
+from tests.unit.live import DATASET, Killed, LiveStack, history, stream_records
+from tests.unit.streams import FEATURES, TREES, day_ms, kyoto_like, shrink
+
+pytestmark = pytest.mark.unit
+SEED = 1
+NAME = model_name(DATASET)
+HOLD_KINDS = {"hold", "confirm", "release"}
+
+
+@pytest.fixture(scope="module")
+def evaluation():
+    config = copy.deepcopy(load_config(REPO_ROOT / "configs" / "eval" / "e6.yaml").data)
+    config["label_delay"] = {"min": 50, "max": 300}
+    arrays = kyoto_like("2007-11-15", "2008-04-10", break_date="2008-03-10")
+    for name in ("count", "dst_host_count"):  # the consumer rejects negative counts
+        arrays.x[:, FEATURES.index(name)] += 20
+    evaluation = shrink(e6.Evaluation(config, [2008], arrays))
+    evaluation.start_ms = day_ms("2008-02-20")
+    return evaluation
+
+
+def live(evaluation, stream, folder, strategy):
+    model = load_config(REPO_ROOT / "configs" / "model.yaml").data | {"lightgbm": TREES}
+    stack = LiveStack(folder, strategy, evaluation.policy, evaluation.hold, model, SEED)
+    frame = history(stream)
+    stack.bootstrap(frame, (frame["label_time"] <= stream.start_ms).to_numpy())
+    return stack
+
+
+def play(stack, stream):
+    """The whole stream through the live services, one day after the other."""
+    label_of = {f"e{i:08d}": int(value) for i, value in enumerate(stream.label)}
+    for number, (day, (flows, labels)) in enumerate(stream_records(stream).items()):
+        if number:  # the strategy starts with the first event, and nothing is known before it
+            stack.step(day * DAY_MS)
+        stack.score(flows)
+        stack.send_labels(labels)
+        stack.write()
+        stack.answer_reviews(label_of)
+
+
+def replayed(evaluation, strategy):
+    """The offline replay of the same stream with the segment hold beside the strategy."""
+    stream, first, seed = evaluation.start(SEED)
+    arm = {"error_triggered": "error_triggered_hold", "recovery": "policy_hold"}[strategy]
+    trainer = evaluation.trainer(stream, evaluation.policy, seed)
+    host, actions = evaluation.run(arm, evaluation.policy, trainer, first)
+    assert {RETRAIN, PROMOTE} <= {a["kind"] for a in actions} and host.review.any()
+    return stream, host, actions
+
+
+def assert_same(stack, stream, host, actions):
+    """Decisions, actions, holds, and reviews of the live services equal those of the replay."""
+    with stack.engine.connect() as connection:
+        rows = connection.execute(select(decisions).order_by(decisions.c.event_id)).all()
+        reviewed = set(connection.execute(select(reviews.c.event_id)).scalars())
+    served = slice(stream.start, None)
+    assert [row.event_id for row in rows] == [
+        f"e{i:08d}" for i in range(stream.start, len(stream.label))
+    ]
+    np.testing.assert_allclose([row.score for row in rows], host.log.score[served], atol=1e-6)
+    np.testing.assert_array_equal([row.decision for row in rows], host.log.decision[served])
+    log = [(a["at_ms"], a["kind"]) for a in stack.service.log.taken()]
+    held = [(event.at_ms, event.kind) for event in host.holds.events]
+    assert [a for a in log if a[1] in HOLD_KINDS] == held
+    assert [a for a in log if a[1] not in HOLD_KINDS] == [(a["at_ms"], a["kind"]) for a in actions]
+    assert reviewed == {f"e{i:08d}" for i in np.flatnonzero(host.review)}
+
+
+# ----- the same decisions as offline -----
+
+
+@pytest.mark.parametrize("strategy", ["error_triggered", "recovery"])
+def test_the_live_services_decide_as_the_replay_does(evaluation, tmp_path, strategy):
+    stream, host, actions = replayed(evaluation, strategy)
+    stack = live(evaluation, stream, tmp_path, strategy)
+    play(stack, stream)
+    assert_same(stack, stream, host, actions)
+
+
+# ----- processes that die -----
+
+
+def test_a_strategy_and_a_writer_that_die_around_every_effect_change_nothing(evaluation, tmp_path):
+    """
+    Both services die before and after every write to the log, the registry, and Prefect, and before
+    and after every commit of offsets. The outcome is the one of a replay that nothing disturbed.
+    """
+    stream, host, actions = replayed(evaluation, "error_triggered")
+    stack = live(evaluation, stream, tmp_path, "error_triggered")
+    chaos = stack.threaten()
+    play(stack, stream)
+    assert chaos.deaths > 200
+    assert_same(stack, stream, host, actions)
+    asked_for = [a for a in actions if a["kind"] == RETRAIN]
+    assert len(stack.trained) == len(set(stack.trained)) == len(asked_for)
+    # an entry of the promotion log can appear twice, but only for a change that happened
+    entries = read_promotions(tmp_path / "promotions.jsonl")
+    changes = {(e["action"], e["champion"], e["previous_champion"]) for e in entries}
+    assert len(changes) == len(host.deployments) - 1 <= len(entries)
+
+
+def test_a_consumer_that_dies_after_publishing_leaves_one_decision_per_event(evaluation, tmp_path):
+    """
+    The batch is scored again after the restart, and by then another threshold serves. The topic
+    holds both decisions, the log the first one, and no event enters the review queue twice.
+    """
+    stream, _, _ = replayed(evaluation, "error_triggered")
+    stack = live(evaluation, stream, tmp_path, "error_triggered")
+    days = list(stream_records(stream).items())[:3]
+    champion, killed = stack.registry.get_alias(NAME, CHAMPION), 0
+    for number, (day, (flows, _)) in enumerate(days):
+        if number:
+            stack.step(day * DAY_MS)
+        for first in range(0, len(flows), 100):
+            batch = stack.messages(flows[first : first + 100])
+
+            def die(ids):
+                raise Killed
+
+            stack.processor.idempotency.mark_done = die
+            with pytest.raises(Killed):
+                stack.processor.process(batch)
+            killed += len(batch)
+            for key in stack.redis.keys("dg:seen:*"):  # the leases of the dead consumer run out
+                if stack.redis.get(key).startswith("pending:"):
+                    stack.redis.delete(key)
+            stack.registry.set_threshold(NAME, champion.version, 0.0)  # now everything alarms
+            stack.models.refresh()
+            stack.start_consumer(owner=f"restarted-{day}-{first}")
+            stack.processor.process(batch)
+            stack.registry.set_threshold(NAME, champion.version, champion.threshold)
+            stack.models.refresh()
+        stack.write()
+    published = stack.topics["predictions"].records
+    assert len(published) == 2 * killed and {p["decision"] for p in published[-20:]} == {1}
+    with stack.engine.connect() as connection:
+        rows = connection.execute(select(decisions)).all()
+    assert len(rows) == killed == len({row.event_id for row in rows})
+    assert {row.threshold for row in rows} == {champion.threshold}
+    assert stack.writer.log.repeats == killed
+
+
+# ----- the scenario of the demo and of the Docker test -----
+
+
+def test_the_consumer_accepts_every_event_of_the_scenario():
+    """
+    A refused event is missing in the log, and one value outside its physical limits makes the
+    monitor pause retraining.
+    """
+    dataset, start_ms = "cicids2017", FIRST_DAY_MS
+    validator, names = FlowValidator(dataset), feature_names(dataset)
+    for frame in (
+        synthetic_break(dataset, 12, 4, 1500, start_ms),
+        synthetic_flows(dataset, 5000, attack_rate=0.9, seed=1),
+    ):
+        for row in frame.to_dict("records"):
+            validator.validate(flow_record(row, dataset, names))
+
+
+def test_the_synthetic_break_is_held_reviewed_and_repaired(tmp_path):
+    """
+    The same days that the demo sends through the real stack, with the configs of the repository.
+
+    New traffic over another protocol appears on the fifth day. It is suspected without labels,
+    reviewed, and held; labels then start a retraining, and the new model serves after its trial.
+    """
+    dataset, start_ms = "cicids2017", day_ms("2017-08-01")
+    policy, hold, model = (
+        load_config(REPO_ROOT / "configs" / f"{name}.yaml").data
+        for name in ("recovery_policy", "segment_hold", "model")
+    )
+    model["lightgbm"] = TREES
+    policy["gate"]["resamples"] = 300
+    stack = LiveStack(tmp_path, "error_triggered", policy, hold, model, 1, dataset)
+    span = {"start_time_ms": start_ms - 30 * DAY_MS, "step_ms": 30 * DAY_MS // 12_000}
+    past = synthetic_flows(dataset, 12_000, attack_rate=0.1, seed=7, **span)
+    past = replay_features(past, stack.behaviour(), 500)
+    stack.bootstrap(past, np.ones(len(past), bool))
+
+    frame = synthetic_break(dataset, 11, 4, 1500, start_ms, id_tag="-test")
+    label_of = dict(zip(frame["event_id"], frame["label"].astype(int), strict=True))
+    plan = PlanConfig(label_delay_min=100, label_delay_max=400, seed=3)
+    days = {}
+    for kind, _, record, clock_ms in iter_messages(frame, dataset, plan):
+        flows, labels = days.setdefault((clock_ms - 1) // DAY_MS, ([], []))
+        (flows if kind == FLOW else labels).append(record)
+    for number, (day, (flows, labels)) in enumerate(sorted(days.items())):
+        if number:
+            stack.step(day * DAY_MS)
+        stack.score(flows)
+        stack.send_labels(labels)
+        stack.write()
+        stack.answer_reviews(label_of)
+
+    broke = start_ms + 4 * DAY_MS
+    taken = stack.service.log.taken()
+    first = {}
+    for action in taken:
+        first.setdefault(action["kind"], (action["at_ms"] - broke) // DAY_MS)
+    assert first["hold"] == 1 and first["confirm"] == 2  # suspected after a day, then confirmed
+    assert 1 <= first[RETRAIN] <= 2 < first[PROMOTE] <= 5
+    surge = next(a for a in taken if a["kind"] == "hold")
+    assert surge["reason"] == "surge" and surge["evidence"]["part"].startswith("udp/")
+    assert "udp/<1024" in next(a for a in taken if a["kind"] == RETRAIN)["reason"]
+    with stack.engine.connect() as connection:
+        rows = connection.execute(select(decisions)).all()
+        held = connection.execute(select(reviews)).all()
+    per_day = Counter(row.event_time // DAY_MS for row in held)
+    assert held and max(per_day.values()) <= 0.05 * 1500
+    alarms = {}
+    for row in rows:
+        if label_of[row.event_id] == 0:
+            alarms.setdefault((row.event_time - broke) // DAY_MS, []).append(row.decision)
+    share = {day: float(np.mean(values)) for day, values in alarms.items()}
+    assert share[-1] < 0.05 < 0.4 < share[0] and share[6] < 0.05
+
+
+def test_the_scenario_driver_sees_a_break_and_the_recovery(tmp_path):
+    """
+    The driver of the demo against the in-process services, which find out by themselves when a day
+    is over. The strategy is killed on every morning after the break.
+    """
+    dataset = "cicids2017"
+    policy, hold, model = (
+        load_config(REPO_ROOT / "configs" / f"{name}.yaml").data
+        for name in ("recovery_policy", "segment_hold", "model")
+    )
+    model["lightgbm"] = TREES
+    policy["gate"] |= {"resamples": 300, "min_rows_per_class": 100}
+    policy["window"]["min_rows_per_class"] = 100
+    stack = LiveStack(tmp_path, "error_triggered", policy, hold, model, 1, dataset, o_threads=True)
+    span = {"start_time_ms": FIRST_DAY_MS - 31 * DAY_MS, "step_ms": 30 * DAY_MS // 6000}
+    past = synthetic_flows(dataset, 6000, attack_rate=0.1, seed=7, **span)
+    stack.bootstrap(replay_features(past, stack.behaviour(), 500), np.ones(len(past), bool))
+
+    def send(messages):
+        stack.score([record for kind, _, record in messages if kind == FLOW])
+        stack.send_labels([record for kind, _, record in messages if kind != FLOW])
+        stack.write()
+        if stack.service.keeper is None and not stack.service.load():
+            return
+        stack.service.reconcile()
+        stack.service.catch_up()
+
+    def loaded(alias, version):
+        # serving looks for new models only now and then: here, while the driver waits for it
+        stack.models.refresh()
+        model = stack.models.get(alias)
+        return model is not None and model.version == version
+
+    settings = Settings(_env_file=None, ADMIN_TOKEN="a-long-review-token", DATASET=dataset)
+    told = []
+    with TestClient(create_app(settings, stack.engine)) as api:
+        driver = LiveBreak(
+            dataset,
+            days=9,
+            break_day=3,
+            per_day=600,
+            say=told.append,
+            timeout_s=20.0,
+            settings=settings,
+            api=api,
+            send=send,
+            loaded=loaded,
+            tag="test",
+        )
+        report = driver.run(lambda number: stack.start_strategy() if number > 0 else None)
+    kinds = [action["kind"] for action in report["actions"]]
+    assert {"hold", RETRAIN} <= set(kinds[: kinds.index(PROMOTE)])
+    serving = stack.registry.get_alias(stack.name, CHAMPION).version
+    assert report["strategy"]["serving"]["version"] == serving != "1"
+    alarms, reviewed = report["false_alarms"], report["reviews"]
+    # a stream this small needs a second round, which ends after the scenario
+    assert alarms[-1] < 0.1 and alarms[0] > 0.3 and alarms[5] < alarms[0] / 2
+    assert sum(reviewed.values()) > 0 and max(reviewed.values()) <= 0.05 * 600
+    assert any("udp/<1024" in line for line in told)
+
+
+def test_the_scenario_ends_at_the_first_day_that_nobody_judges():
+    """Regression: with a dead strategy it went on for ten minutes a day, and the test for hours."""
+    sent = []
+
+    def answer(request):
+        body = {
+            "/strategy": {"newest_event_ms": None, "day_ms": 0},
+            "/reviews": {"reviews": []},
+            "/actions": {"actions": []},
+        }
+        return httpx.Response(200, json=body.get(request.url.path, {"model_decision": "normal"}))
+
+    with httpx.Client(transport=httpx.MockTransport(answer), base_url="http://reviews") as api:
+        driver = LiveBreak(
+            "cicids2017",
+            days=5,
+            break_day=3,
+            per_day=50,
+            say=lambda line: None,
+            timeout_s=0.0,
+            settings=Settings(_env_file=None),
+            api=api,
+            send=sent.append,
+            tag="test",
+        )
+        with pytest.raises(TimeoutError, match="orchestrator"):
+            driver.run()
+    # all of the first day and the morning of the second one, which should have ended it
+    assert len(sent) == 3

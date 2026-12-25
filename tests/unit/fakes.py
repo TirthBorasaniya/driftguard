@@ -38,6 +38,16 @@ class FakeRegistry:
             return None
         return ModelRef(name, version, self.tags[version], f"mem://{version}")
 
+    def get_version(self, name, version):
+        return ModelRef(name, str(version), self.tags[str(version)], f"mem://{version}")
+
+    def find_trigger(self, name, trigger_id):
+        found = [v for v, tags in self.tags.items() if tags.get("trigger_id") == trigger_id]
+        return found[-1] if found else None
+
+    def set_threshold(self, name, version, threshold):
+        self.tags[version] = {**self.tags[version], "threshold": str(threshold)}
+
     def set_alias(self, name, alias, version):
         self.aliases[(name, alias)] = str(version)
 

@@ -3,7 +3,8 @@ FROM python:3.11.9-slim-bookworm AS base
 
 # the service user takes the host uid and gid (docker-compose.yml passes HOST_UID and HOST_GID), so
 # a bind-mounted results/ owned by the host user is writable without widening any permission;
-# 10001 is the default and the uid the Kubernetes chart runs as
+# 10001 is the default and the uid the Kubernetes chart runs as. The image may have a group with that
+# gid already (20 on macOS is dialout here), so nothing below may rely on the name of the group
 ARG APP_UID=10001
 ARG APP_GID=10001
 
@@ -34,7 +35,7 @@ RUN uv sync --frozen --no-dev \
     && { getent group "${APP_GID}" > /dev/null || groupadd --gid "${APP_GID}" driftguard; } \
     && useradd --create-home --uid "${APP_UID}" --gid "${APP_GID}" driftguard \
     && mkdir -p /app/data /app/results \
-    && chown -R driftguard:driftguard /app
+    && chown -R "${APP_UID}:${APP_GID}" /app
 USER driftguard
 
 CMD ["python", "-m", "driftguard.consumer.main"]

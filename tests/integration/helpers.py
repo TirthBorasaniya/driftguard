@@ -1,13 +1,17 @@
 """Helpers for tests that run against the Docker Compose stack (never run in unit CI)."""
 
+import contextlib
 import subprocess
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+
+import httpx
+import pytest
 
 from driftguard.common.kafka import consumer_config, producer_config
 from driftguard.common.metrics import scrape_metric
-from driftguard.common.settings import get_settings
+from driftguard.common.settings import Settings, get_settings
 from driftguard.data.registry import feature_names
 from driftguard.data.schemas import topic_name
 from driftguard.data.serde import TopicSerde, registry_client
@@ -20,6 +24,53 @@ DATASET = "cicids2017"
 
 
 # ============= Stack =============
+
+
+class StackNotReadyError(RuntimeError):
+    """A service that the tests need does not answer."""
+
+
+def stack_addresses() -> dict[str, str]:
+    """Published addresses of the Compose stack, the defaults of the settings, per variable."""
+    fields = Settings.model_fields.values()
+    return {field.alias: field.default for field in fields if "localhost" in str(field.default)}
+
+
+@contextlib.contextmanager
+def local_stack() -> Iterator[None]:
+    """
+    Point the settings at the Compose stack on this machine once all of its services answer.
+
+    The tests kill and restart its containers, so they must talk to them as well. An address in an
+    older `.env`, or in the shell of another project, would send them somewhere else.
+
+    Raises
+    ------
+    StackNotReadyError
+        If a service does not answer.
+    """
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            for variable, address in stack_addresses().items():
+                patch.setenv(variable, address)
+            get_settings.cache_clear()
+            settings = get_settings()
+            for url in (
+                f"{settings.serving_url}/readyz",
+                f"{settings.reviews_url}/readyz",
+                f"{settings.mlflow_tracking_uri}/health",
+                f"{settings.prefect_api_url}/health",
+                f"{settings.schema_registry_url}/subjects",
+                "http://localhost:9101/healthz",
+                "http://localhost:9103/healthz",
+            ):
+                try:
+                    httpx.get(url, timeout=5).raise_for_status()
+                except httpx.HTTPError as exc:
+                    raise StackNotReadyError(f"{url}: {exc}") from exc
+            yield
+    finally:
+        get_settings.cache_clear()
 
 
 def compose(*args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -40,6 +91,29 @@ def wait_for(predicate: Callable[[], bool], timeout_s: float, interval_s: float 
 def metric_value(url: str, name: str, **labels: str) -> float:
     """Sum a Prometheus metric from a `/metrics` endpoint, filtered by labels."""
     return scrape_metric(url, name, **labels)
+
+
+def log_rows(query: str, event_ids: list[str] | None = None) -> list[list[str]]:
+    """
+    Rows of a query on the decision log, run with psql inside the database container.
+
+    The database is not published to the host. `event_ids` are loaded into a temporary table
+    `wanted` first, because thousands of ids do not fit into a command line.
+    """
+    script = ""
+    if event_ids is not None:
+        ids = "\n".join(event_ids)
+        script = "CREATE TEMP TABLE wanted (event_id text PRIMARY KEY);\nCOPY wanted FROM STDIN;\n"
+        script += f"{ids}\n\\.\n"
+    psql = ["psql", "-U", "driftguard", "-d", "driftguard", "-v", "ON_ERROR_STOP=1", "-qAt"]
+    done = subprocess.run(
+        ["docker", "compose", "exec", "-T", "postgres", *psql, "-F", "\t"],
+        input=f"{script}{query};\n",
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return [line.split("\t") for line in done.stdout.splitlines() if line]
 
 
 # ============= Producing and collecting =============

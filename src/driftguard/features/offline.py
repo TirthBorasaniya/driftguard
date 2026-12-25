@@ -82,10 +82,18 @@ class OfflineStore:
         table: str,
         columns: list[str] | None = None,
         filter_expression: ds.Expression | None = None,
+        dates: tuple[str, str] | None = None,
     ) -> pd.DataFrame:
-        """Read a table (optionally a column subset and a pyarrow filter); empty if absent."""
+        """
+        Read a table (optionally a column subset and a pyarrow filter); empty if absent.
+
+        `dates` limits the read to the partitions from the first to the last date, both included.
+        """
         path = self.table_path(dataset, table)
         files = sorted(path.rglob("*.parquet")) if path.exists() else []
+        if dates is not None:
+            first, last = (f"date={date}" for date in dates)
+            files = [file for file in files if first <= file.parent.name <= last]
         if not files:
             return pd.DataFrame(columns=columns or [])
         dataset_obj = ds.dataset([str(f) for f in files], format="parquet")

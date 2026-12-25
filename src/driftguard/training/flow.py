@@ -16,6 +16,7 @@ from driftguard.common.mlflow_client import (
     CHAMPION,
     FEATURES_FILE,
     MODEL_FILE,
+    QUALITY_FILE,
     REFERENCE_FILE,
     features_json,
     model_name,
@@ -56,16 +57,21 @@ class TrainedModel:
     validation_metrics: dict[str, Any]
     reference: pd.DataFrame
     params: dict[str, Any] = field(default_factory=dict)
+    # what the label-driven strategies know about the model; None for the drift-signal strategy
+    quality: dict[str, Any] | None = None
 
     def artifacts(self) -> dict[str, bytes]:
         """Files stored under the registered version's `model/` directory."""
         buffer = io.BytesIO()
         self.reference.to_parquet(buffer, index=False)
-        return {
+        files = {
             MODEL_FILE: self.onnx_bytes,
             FEATURES_FILE: features_json(self.features),
             REFERENCE_FILE: buffer.getvalue(),
         }
+        if self.quality is not None:
+            files[QUALITY_FILE] = json.dumps(self.quality).encode()
+        return files
 
 
 def train_and_package(

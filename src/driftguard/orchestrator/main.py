@@ -1,9 +1,11 @@
-"""Orchestrator: consumes drift events and submits retraining runs without waiting."""
+"""Orchestrator: runs the retraining strategy, and records or acts on drift events."""
 
 import asyncio
+import contextlib
 import signal
 import threading
 import time
+from collections.abc import Iterator
 
 from driftguard.common.config import load_config
 from driftguard.common.logging import configure_logging, get_logger
@@ -13,8 +15,10 @@ from driftguard.orchestrator.triggers import (
     RESULT_KEY,
     TriggerStore,
     handle_drift_event,
+    note_drift_event,
     reconcile_runs,
 )
+from driftguard.recovery.strategies import DRIFT_SIGNALS, strategy_name
 
 # ============= Constants =============
 
@@ -24,11 +28,44 @@ logger = get_logger("orchestrator")
 # ============= Prefect adapters =============
 
 
-def submit_deployment(deployment: str, parameters: dict) -> str:
-    """Create a flow run of the deployment and return immediately (`timeout=0`)."""
+@contextlib.contextmanager
+def prefect_server() -> Iterator[None]:
+    """
+    Make the Prefect client use the server in the settings.
+
+    The client has settings of its own. If they hold no address it starts a temporary server in the
+    calling process, which knows no deployment and no flow run, so that is switched off here.
+    """
+    from prefect.settings import (
+        PREFECT_API_URL,
+        PREFECT_SERVER_ALLOW_EPHEMERAL_MODE,
+        temporary_settings,
+    )
+
+    server = {
+        PREFECT_API_URL: get_settings().prefect_api_url,
+        PREFECT_SERVER_ALLOW_EPHEMERAL_MODE: False,
+    }
+    with temporary_settings(server):
+        yield
+
+
+def submit_deployment(deployment: str, parameters: dict, idempotency_key: str | None = None) -> str:
+    """
+    Create a flow run of the deployment and return immediately (`timeout=0`).
+
+    With an idempotency key, a second call returns the run of the first one.
+    """
     from prefect.deployments import run_deployment
 
-    flow_run = run_deployment(name=deployment, parameters=parameters, timeout=0, as_subflow=False)
+    with prefect_server():
+        flow_run = run_deployment(
+            name=deployment,
+            parameters=parameters,
+            timeout=0,
+            as_subflow=False,
+            idempotency_key=idempotency_key,
+        )
     return str(flow_run.id)
 
 
@@ -42,7 +79,8 @@ def flow_run_state(flow_run_id: str) -> str | None:
             return run.state.type.value if run.state else None
 
     try:
-        return asyncio.run(_read())
+        with prefect_server():
+            return asyncio.run(_read())
     except Exception as exc:  # noqa: BLE001
         # the Prefect API may be briefly unavailable; the next reconcile pass retries
         logger.warning("flow_run_state_unavailable", flow_run_id=flow_run_id, error=str(exc))
@@ -52,10 +90,88 @@ def flow_run_state(flow_run_id: str) -> str | None:
 # ============= Service =============
 
 
-class OrchestratorService:
-    """Consumes `drift.events`, records triggers, submits runs, and reconciles run states."""
+def build_strategy(name: str, settings, stop: threading.Event):
+    """
+    The service that runs a label-driven strategy.
 
-    def __init__(self):
+    Raises
+    ------
+    ValueError
+        If no decision log is configured.
+    """
+    from redis import Redis
+
+    from driftguard.common.mlflow_client import MlflowRegistry
+    from driftguard.data.registry import dataset_config, feature_names
+    from driftguard.decisions.live import LiveLog
+    from driftguard.decisions.tables import connect
+    from driftguard.features.offline import OfflineStore
+    from driftguard.orchestrator.runs import TrainingRuns
+    from driftguard.orchestrator.strategy import (
+        LiveHost,
+        ServedTraffic,
+        StrategyService,
+        labels_stored,
+    )
+    from driftguard.recovery.segments import Segmenter
+    from driftguard.training.deps import offline_tables
+
+    url = settings.decision_log_url.get_secret_value()
+    if not url:
+        raise ValueError(
+            f"the {name} strategy reads labelled decisions and needs DECISION_LOG_URL; "
+            f"set RETRAIN_STRATEGY={DRIFT_SIGNALS} to run without a decision log"
+        )
+    dataset = settings.dataset
+    policy, hold, retrain, model = (
+        load_config(settings.config_path(f"{file}.yaml")).data
+        for file in ("recovery_policy", "segment_hold", "retrain", "model")
+    )
+    segmenter = Segmenter.from_config(dataset_config(dataset).data, feature_names(dataset))
+    redis = Redis.from_url(settings.redis_url, decode_responses=True)
+    registry = MlflowRegistry(settings.mlflow_tracking_uri)
+    log = LiveLog(connect(url), dataset, segmenter.names)
+    offline = OfflineStore(settings.offline_store_dir)
+    runs = TrainingRuns(
+        dataset,
+        registry,
+        redis,
+        submit=lambda parameters, key: submit_deployment(retrain["deployment"], parameters, key),
+        state_of=flow_run_state,
+        result_of=lambda trigger_id: redis.get(RESULT_KEY.format(trigger_id=trigger_id)),
+        complete=lambda now_ms: labels_stored(offline, log, now_ms),
+        stop=stop,
+    )
+    traffic = ServedTraffic(
+        offline,
+        dataset,
+        offline_tables(dataset),
+        segmenter,
+        hold["band_edges"],
+        int(hold["reference_days"]),
+    )
+    return StrategyService(
+        dataset,
+        name,
+        policy,
+        hold,
+        LiveHost(dataset, log, registry, runs, policy, int(model["seed"])),
+        traffic,
+        redis,
+        settings.promotions_log_path,
+        stop,
+    )
+
+
+class OrchestratorService:
+    """
+    Consumes `drift.events` and records them.
+
+    With the drift-signal strategy an event also submits a retraining run. A label-driven strategy
+    runs beside this service, and drift events are then only a record of what the monitor saw.
+    """
+
+    def __init__(self, strategy: str = DRIFT_SIGNALS):
         from confluent_kafka import Consumer
         from redis import Redis
 
@@ -63,6 +179,7 @@ class OrchestratorService:
         from driftguard.data.schemas import topic_name
         from driftguard.data.serde import TopicSerde, registry_client
 
+        self.strategy = strategy
         self.settings = get_settings()
         self.config = load_config(self.settings.config_path("retrain.yaml"))
         self.store = TriggerStore(self.settings.orchestrator_db_path)
@@ -100,7 +217,10 @@ class OrchestratorService:
                     logger.error("drift_event_undecodable", error=type(exc).__name__)
                     self.consumer.commit(message=message, asynchronous=False)
                     continue
-                outcome = handle_drift_event(event, self.store, self.redis, self._submit)
+                if self.strategy == DRIFT_SIGNALS:
+                    outcome = handle_drift_event(event, self.store, self.redis, self._submit)
+                else:
+                    outcome = note_drift_event(event, self.store)
                 logger.info(
                     "drift_event_handled",
                     window_id=event["window_id"],
@@ -120,23 +240,33 @@ class OrchestratorService:
 
 
 def main() -> None:
-    """Entry point `python -m driftguard.orchestrator.main`: trigger loop and rollout controller."""
+    """Entry point `python -m driftguard.orchestrator.main`: drift events and the strategy."""
     settings = get_settings()
     configure_logging("orchestrator", settings.log_level)
-    service = OrchestratorService()
-    from driftguard.orchestrator.rollout import RolloutService
+    config = load_config(settings.config_path("retrain.yaml")).data
+    name = strategy_name(config, settings.retrain_strategy)
+    logger.info("retraining_strategy", strategy=name)
+    service, stop = OrchestratorService(name), threading.Event()
+    if name == DRIFT_SIGNALS:
+        from driftguard.orchestrator.rollout import RolloutService
 
-    rollout = RolloutService(settings.dataset)
-    signal.signal(signal.SIGTERM, lambda *_: (service.stop(), rollout.stop()))
-    signal.signal(signal.SIGINT, lambda *_: (service.stop(), rollout.stop()))
-    rollout_thread = threading.Thread(target=rollout.run, name="rollout", daemon=True)
-    rollout_thread.start()
-    # the rollout controller runs in a thread; its death must turn the health check red
+        controller = RolloutService(settings.dataset)
+        stop_controller = controller.stop
+    else:
+        controller = build_strategy(name, settings, stop)
+        stop_controller = stop.set
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, lambda *_: (service.stop(), stop_controller()))
+    thread = threading.Thread(target=controller.run, name="strategy", daemon=True)
+    thread.start()
+    # the strategy runs in a thread; its death must turn the health check red
     start_metrics_server(
         settings.metrics_port,
-        lambda: service.healthy() and rollout.healthy() and rollout_thread.is_alive(),
+        lambda: service.healthy() and controller.healthy() and thread.is_alive(),
     )
     service.run()
+    # a step that waits for a training run gives up at once and is repeated after the restart
+    thread.join(timeout=30)
 
 
 if __name__ == "__main__":

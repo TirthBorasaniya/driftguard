@@ -1,17 +1,15 @@
 """Integration fixtures: the Compose stack must already be running and bootstrapped."""
 
-import httpx
 import pytest
 
-from driftguard.common.settings import get_settings
+from .helpers import StackNotReadyError, local_stack
 
 
 @pytest.fixture(scope="session", autouse=True)
 def stack_ready():
-    """Fail fast with a clear message when the stack is not running."""
-    settings = get_settings()
-    for url in (f"{settings.serving_url}/readyz", "http://localhost:9101/healthz"):
-        try:
-            httpx.get(url, timeout=5).raise_for_status()
-        except httpx.HTTPError as exc:
-            pytest.exit(f"stack not ready ({url}): {exc}; run `make up && make bootstrap`")
+    """Run the tests against the local stack; stop with a clear message when it is not ready."""
+    try:
+        with local_stack():
+            yield
+    except StackNotReadyError as exc:
+        pytest.exit(f"stack not ready ({exc}); run `make up && make bootstrap`")

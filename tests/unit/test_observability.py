@@ -43,6 +43,9 @@ EXPECTED_ALERTS = {
     "DataQualityFailed",
     "CanaryRolledBack",
     "ScoringUnavailable",
+    "DecisionLogBehind",
+    "ReviewsWaiting",
+    "NoCandidatePasses",
 }
 
 
@@ -99,7 +102,7 @@ def test_dashboards_in_sync_and_reference_existing_metrics():
 def test_prometheus_scrapes_every_service():
     config = load_yaml("prometheus/prometheus.yml")
     jobs = {job["job_name"] for job in config["scrape_configs"]}
-    assert jobs == {"serving", "consumer", "monitor", "orchestrator"}
+    assert jobs == {"serving", "consumer", "monitor", "orchestrator", "reviews"}
 
 
 def test_saturation_rule_and_summary():
@@ -110,13 +113,41 @@ def test_saturation_rule_and_summary():
     assert percentile_summary([1.0, 2.0, 3.0])["max"] == 3.0
 
 
-def test_compose_has_twelve_long_running_services_and_loopback_ports():
+def test_every_alert_has_an_entry_in_the_runbook():
+    rows = re.findall(r"^\| (`\w+`(?:, `\w+`)*) \|", Path("docs/runbook.md").read_text(), re.M)
+    assert {name for row in rows for name in re.findall(r"\w+", row)} >= EXPECTED_ALERTS
+
+
+def test_only_the_services_that_need_the_decision_log_get_its_password():
+    compose = load_yaml("docker-compose.yml")
+    having = {
+        name
+        for name, svc in compose["services"].items()
+        if "DECISION_LOG_URL" in (svc.get("environment") or {})
+    }
+    assert having == {"consumer", "orchestrator", "reviews", "bootstrap"}
+    # the database is not published to the host, and scoring starts without it
+    assert "ports" not in compose["services"]["postgres"]
+    assert "postgres" not in compose["services"]["consumer"]["depends_on"]
+
+
+def test_topics_keep_a_limited_size_that_closed_segments_can_reach():
+    from driftguard.common.kafka import topic_config
+
+    for name in ("flows.kyoto.v1", "labels.kyoto.v1", "predictions.v1"):
+        config = topic_config(name)
+        assert int(config["segment.bytes"]) * 4 <= int(config["retention.bytes"])
+    assert topic_config("drift.events") == topic_config("orders") == {}
+
+
+def test_compose_has_fourteen_long_running_services_and_loopback_ports():
     compose = load_yaml("docker-compose.yml")
     services = {name for name, svc in compose["services"].items() if "profiles" not in svc}
     assert services == {
         "kafka",
         "schema-registry",
         "redis",
+        "postgres",
         "mlflow",
         "prefect-server",
         "prefect-worker",
@@ -124,6 +155,7 @@ def test_compose_has_twelve_long_running_services_and_loopback_ports():
         "consumer",
         "monitor",
         "orchestrator",
+        "reviews",
         "prometheus",
         "grafana",
     }
@@ -246,8 +278,9 @@ def test_headline_lists_every_guarantee_with_a_results_file(tmp_path):
         "e5_gate",
         "e6_recovery",
         "e7_injected_breaks",
+        "e8_default_strategy",
     }
-    assert len(HEADLINE_ROWS) == 10
+    assert len(HEADLINE_ROWS) == 11
     assert render_headline(tmp_path) == ""
     metrics = {"challengers": {"better": {"decision": "promote"}}, "all_match_expected": True}
     write_results("e5_gate", metrics, None, results_dir=tmp_path)

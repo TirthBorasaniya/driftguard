@@ -3,6 +3,8 @@
 SHELL := /bin/bash
 export UV_CACHE_DIR := $(CURDIR)/.cache/uv
 export UV_PYTHON_INSTALL_DIR := $(CURDIR)/.cache/uv-python
+# a shell that was set up for another project must not make uv install into the environment there
+export UV_PROJECT_ENVIRONMENT := $(CURDIR)/.venv
 export MPLCONFIGDIR := $(CURDIR)/.cache/matplotlib
 export PYTHONPATH := $(CURDIR)/src
 # the application image runs as the host user, so bind-mounted results/ and data/ stay writable
@@ -82,7 +84,7 @@ fit-gx-bounds:
 	$(PY) scripts/fit_gx_bounds.py --dataset $(or $(DATASET),cicids2017)
 
 test-integration:
-	$(UV) run pytest -m integration tests/integration
+	$(UV) run pytest -m integration $(or $(TESTS),tests/integration)
 
 replay:
 	docker compose run --rm producer python -m driftguard.producer.replay $(ARGS)
@@ -143,7 +145,7 @@ eval-e4:
 	$(PY) scripts/eval_e4.py
 	$(PY) scripts/render_results.py
 
-.PHONY: eval-e6-tune eval-e6 eval-e7
+.PHONY: eval-e6-tune eval-e6 eval-e7 eval-e8 eval-e8-diagnostic
 
 eval-e6-tune:
 	$(PY) scripts/eval_e6.py --stage tune
@@ -154,6 +156,14 @@ eval-e7:
 
 eval-e6:
 	$(PY) scripts/eval_e6.py --stage final
+	$(PY) scripts/render_results.py
+
+eval-e8:
+	$(PY) scripts/eval_e8.py --stage test
+	$(PY) scripts/render_results.py
+
+eval-e8-diagnostic:
+	$(PY) scripts/eval_e8.py --stage diagnostic
 	$(PY) scripts/render_results.py
 
 .PHONY: k8s-up k8s-down loadtest-k8s k8s-validate chart-files
@@ -193,10 +203,23 @@ k8s-validate:
 		-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
 		.tmp/rendered.yaml deploy/k8s/strimzi/*.yaml deploy/k8s/keda/*.yaml
 
-.PHONY: demo
+.PHONY: demo demo-drift reviews review
 
-demo: bootstrap
+demo: bootstrap-synthetic
+	$(PY) scripts/demo_break.py $(ARGS)
+
+# the drift-signal strategy: the orchestrator and the training worker restart with it
+demo-drift: bootstrap
+	RETRAIN_STRATEGY=drift_signals docker compose up -d --wait orchestrator prefect-worker
 	$(PY) scripts/demo.py $(ARGS)
+
+reviews:
+	$(PY) scripts/review.py
+
+review:
+	@test -n "$(EVENT)" -a -n "$(VERDICT)" || \
+		(echo "usage: make review EVENT=<id> VERDICT=normal|attack" && exit 1)
+	$(PY) scripts/review.py $(EVENT) $(VERDICT)
 
 .PHONY: env
 

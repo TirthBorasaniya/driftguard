@@ -1,10 +1,12 @@
 # DriftGuard: Real-Time Drift Detection Pipeline
 
 DriftGuard is a streaming network intrusion detection service. It scores network flows from Kafka
-in real time, monitors input drift, prediction drift, and performance drift, retrains
-asynchronously when drift is confirmed, and promotes a new model only after it beats the current
-model on live traffic in shadow mode and survives a canary stage. Every model change is reversible
-with one command. It runs on two datasets that exercise two kinds of drift: CICIDS2017 (DistriNet
+in real time, stores one decision per event, and compares it with the label that arrives later. As
+soon as the labelled errors pass a limit it says which traffic type is behind them and trains a new
+model, which serves only after it beats the current one on the same live events in shadow mode, at
+the threshold it would use. Meanwhile the suspicious part of the traffic goes to a review queue and
+the rest is scored as usual. Every model change is reversible with one command. It runs on two
+datasets that exercise two kinds of drift: CICIDS2017 (DistriNet
 improved release), where new attack families appear on later days (abrupt drift), and Kyoto 2006+
 (AnoShift subsets), which shifts naturally over ten years (gradual drift).
 
@@ -28,16 +30,21 @@ flowchart LR
   end
   K --> C[Scoring consumer]
   C -->|online features| FS[(Redis / Feast online)]
-  C -->|predictions.v1| K
+  C -->|predictions.v1, held events marked| K
   C -->|malformed| DLQ[(flows.dlq)]
   C -->|POST /score| S[Serving router: champion, challenger shadow, canary]
-  K --> M[Monitor]
-  M -->|drift.events| K
-  K --> O[Retrain orchestrator]
+  K -->|predictions, labels| W[Decision writer]
+  W --> D[(Postgres: decisions, labels, reviews)]
+  D --> O[Orchestrator: retraining strategy, segment hold]
+  O -->|held parts| C
+  D <-->|queue, verdicts| V[Review API]
   O -->|run_deployment timeout=0| P[Prefect server + worker]
   P --> T[Training flow: window build, GX validation, train, evaluate]
   T --> ML[(MLflow registry: aliases)]
+  O -->|champion, challenger| ML
   ML --> S
+  K --> M[Monitor]
+  M -->|drift.events| K
   S --> PR[Prometheus] --> G[Grafana]
   C --> PR
   M --> PR
@@ -48,12 +55,14 @@ flowchart LR
 |---|---|---|
 | `kafka` | Event log (KRaft) | 9092 |
 | `schema-registry` | Avro subjects, compatibility BACKWARD | 8081 |
-| `redis` | Feast online store, idempotency keys, window state, rollout flags | 6379 |
+| `redis` | Feast online store, idempotency keys, window state, rollout flags, held parts | 6379 |
+| `postgres` | Decision log, review queue, state of the retraining strategy | not published |
 | `producer` | Replay with event-time order, delayed labels, duplicate injection | n/a |
-| `consumer` | Validation, dedup, stream features, scoring call, prediction log | 9101 |
+| `consumer` | Validation, dedup, stream features, scoring call, routing to review; fills the decision log | 9101 |
 | `serving` | ONNX Runtime router: champion, challenger shadow, canary split | 8001 |
-| `monitor` | Windowed drift signals and the decision policy | 9102 |
-| `orchestrator` | Debounced retraining triggers and the rollout controller | 9103 |
+| `monitor` | Windowed drift signals and their policy | 9102 |
+| `orchestrator` | Retraining strategy and segment hold | 9103 |
+| `reviews` | Review API: held events, verdicts, final decisions | 8002 |
 | `prefect-server`, `prefect-worker` | Retraining runs | 4200 |
 | `mlflow` | Tracking and the model registry with aliases | 5000 |
 | `prometheus`, `grafana` | Metrics, alerts, dashboards as code | 9090, 3000 |
@@ -63,13 +72,15 @@ monitoring, and lets a crashed consumer resume without loss. The Schema Registry
 contracts explicit and enforces backward compatibility. Redis holds everything that needs
 low-latency shared state: the Feast online store, idempotency keys that turn at-least-once delivery
 into effectively-once scoring, the sliding-window state of the stream features, and the rollout and
-pause flags. The consumer scores but never trains, so ingestion stays fast. The serving router owns
-model loading by MLflow alias, so promotion and rollback are alias moves, not deployments. The
-monitor turns windows of traffic into drift signals and a versioned decision policy. The
-orchestrator debounces and submits retraining without waiting and runs the shadow gate and canary
-guardrails. Prefect runs the long training job outside the scoring path. MLflow records every model
-version with its tags and holds the aliases. Prometheus and Grafana make the system observable and
-drive the canary guardrails. See `docs/architecture.md`.
+pause flags. Postgres holds what must be exact and must survive a crash: one decision per event, its
+label, the reviews, and the state of the strategy. The consumer scores but never trains and never
+waits for Postgres, so ingestion stays fast. The serving router owns model loading by MLflow alias,
+so promotion and rollback are alias moves, not deployments. The orchestrator judges the model on
+labelled decisions once per day of event time, asks for training runs, and decides which model
+serves. The monitor turns windows of traffic into drift signals, which work without labels. Prefect
+runs the long training job outside the scoring path. MLflow records every model version with its tags
+and holds the aliases. Prometheus and Grafana make the system observable. See
+`docs/architecture.md`.
 
 ## Quickstart
 
@@ -77,12 +88,12 @@ drive the canary guardrails. See `docs/architecture.md`.
 make setup && make up && make demo
 ```
 
-`make up` downloads the improved CICIDS2017 release when it is missing, fits the Great Expectations
-bounds once, and starts the Compose stack. `make demo` bootstraps the initial champion, injects a
-covariate shift into a real stream, and narrates detection, retraining, shadow evaluation, the gate
-decision, and rollback. Copy `.env.example` to `.env` and set the three secrets first. The Compose
-stack is sized for about 10 GB of free RAM and the Kubernetes stack for about 12 GB (estimates;
-neither has been measured).
+`make setup` writes `.env` with generated secrets. `make up` downloads the improved CICIDS2017 release
+when it is missing, fits the Great Expectations bounds once, and starts the Compose stack. `make demo`
+trains a first model on synthetic traffic, plays twelve days in which new normal traffic appears, and
+narrates the hold, the reviews, the retraining, the trial, and the recovery (`docs/demo.md`). The
+Compose stack is sized for about 10 GB of free RAM and the Kubernetes stack for about 12 GB
+(estimates; neither has been measured).
 
 ## How it works
 
@@ -99,30 +110,74 @@ claim is a short lease that becomes a 48 h done key only after the prediction is
 consumer killed mid-batch loses nothing. If it dies between the flush and the done key, that batch is
 scored a second time.
 
+**Decision log.** A thread of the consumer service copies predictions and labels from Kafka into
+Postgres. A unique key on the event id keeps the first decision of an event that was scored twice.
+Scoring goes on while the database is down; the predictions wait in Kafka. The strategy, the trials,
+and the review queue read the log, never the topic (D-031, D-039).
+
 **Stream features.** For CICIDS2017 the consumer computes per-source and per-destination
 connection counts over 10 s and 60 s event-time windows, unique destination ports and hosts
 (HyperLogLog), mean forward bytes, and SYN-flow share, using salted hashes of IPs as keys. Rows are
 pushed online through a Feast `PushSource` and appended offline, so training reads exactly the
 served values.
 
-**Drift detection.** PSI with reference-quantile bins, an Evidently drift share, score PSI, KSWIN
+**Retraining strategy.** Once per finished day of event time the orchestrator reads the labelled
+decisions of the serving model. When the false-alarm rate or the miss rate of a window with at least
+200 labelled events per class is clearly past its limit, it retrains and stores which traffic type
+(protocol and service, for example) accounts for the change. The Prefect flow takes the newest
+labelled events of the last 365 days, validates them against physical data-quality bounds, trains
+LightGBM on four of five hours, sets the threshold on the others at a false-alarm budget of 1%, and
+registers the ONNX model. An operator pause or a failing Great Expectations window stops retraining.
+
+**Trial and promotion.** The candidate answers the same events in shadow, and both scores are in the
+log. It serves if it gains on ROC-AUC, on recall at the budget, or on the wrong decisions at the
+thresholds in use, and loses on none of them, by paired bootstrap intervals. The replaced model stays
+in shadow for 14 days and returns if it wins. The strategy saves its state with every step, so a
+restart continues a trial and never repeats a promotion. `make rollback DATASET=cicids2017` rolls
+back on demand, and the strategy goes on from there.
+
+**Segment hold and reviews.** Beside the strategy, the hold watches parts of the traffic: a traffic
+type within a score band. A part that suddenly surges is reviewed on trial, also without labels; a part
+in which labels show most of the wrong decisions is held at once. Held events are marked in their
+prediction and wait in the review queue, at most 5% of a day, while the rest is scored as usual.
+`make reviews` lists them and `make review EVENT=<id> VERDICT=normal` answers one. Good verdicts or a
+new model end the hold.
+
+**Drift signals.** PSI with reference-quantile bins, an Evidently drift share, score PSI, KSWIN
 on scores, and ADWIN on the delayed-label error. A versioned policy (`configs/drift_policy.yaml`)
 flags a window when any signal crosses its threshold and emits a drift event after two consecutive
-flagged windows, 2,000 labels since the last promotion, and a three-window cooldown. A failing
-Great Expectations window never triggers retraining; it pauses it.
+flagged windows, 2,000 labels since the last promotion, and a three-window cooldown. The events are
+recorded and shown.
 
-**Retraining.** The orchestrator submits the Prefect deployment with `timeout=0` and a concurrency
-limit of one. The flow builds the newest labeled window with point-in-time features, validates it
-against physical data-quality bounds, trains LightGBM with `scale_pos_weight` from the window, exports ONNX with a
-parity check, compares champion and challenger on the same newest holdout, and registers the
-challenger with tags.
+### Choosing a strategy
 
-**Promotion.** In shadow mode the consumer sends the same batches to the challenger, and both scores
-land in one prediction record. After 3,000 labeled shadow events a paired bootstrap of the PR-AUC
-difference decides: promote to canary only if the difference reaches 0.01 and the 95% interval lies
-above zero. The canary serves 10% of traffic by a deterministic hash of the event id and is checked
-against p99 latency, error rate, and positive-rate guardrails every 30 s. A breach rolls back
-automatically; `make rollback DATASET=cicids2017` rolls back on demand.
+`strategy` in `configs/retrain.yaml`, or `RETRAIN_STRATEGY`, selects one of three:
+
+- `error_triggered` (default) retrains as soon as labelled errors pass a limit.
+- `recovery` waits until an excursion is confirmed, first tries a new threshold, and asks a person when
+  evidence is missing. It is meant for sources where a training run or a label is expensive.
+- `drift_signals` retrains on drift events and needs no decision log. A challenger must gain 0.01
+  PR-AUC on 3,000 labelled shadow events and pass a canary stage: 10% of the traffic by a hash of the
+  event id, checked against p99 latency, error rate, and positive-rate guardrails. Kubernetes runs this
+  one, because its chart has no Postgres.
+
+What the recovery policy saved and cost in the final run of E6, before the changes of D-036 and D-037:
+
+<!-- results:e6_tradeoff:start -->
+| 2011 to 2015 | Error-triggered (default) | Recovery policy |
+|---|---|---|
+| Model changes | 63 | 28 |
+| Trainings | 101 | 38 |
+| Labels used | 6,918,217 | 4,683,140 |
+| Attacks caught at the served threshold | 93.4% | 92.3% |
+| Normal events that raised an alarm | 4.3% | 3.4% |
+| ROC-AUC, difference |  | -0.0024 [-0.0058, -0.0002], worse, within margin |
+| Recall at 1% false alarms, difference |  | -0.0068 [-0.0160, -0.0017], worse, within margin |
+| Wrong decisions in the 30 days from 2013-06-01 | 3,057 | 7,656 |
+| Wrong decisions in the 30 days from 2014-08-05 | 12,609 | 24,550 |
+
+_Source: `results/e6_recovery.json`, run `2026-12-25T06-26-12Z_e6_recovery`, git `2a2bfae`, hardware: Apple M4, 10 logical CPUs, 16 GB._
+<!-- results:e6_tradeoff:end -->
 
 ## Evaluation
 
@@ -201,23 +256,24 @@ Reproduce with `make eval-e5`.
 
 An offline replay of 2008 to 2015 compares eight ways to maintain the model: never retrain, retrain
 every month and always deploy, retrain every month or every quarter behind a ranking gate, retrain
-as soon as labelled errors pass a limit, the live drift policy, and a recovery policy with and
+as soon as labelled errors pass a limit, retrain on drift signals, and a recovery policy with and
 without a segment hold. The policy explains a loss of quality by traffic type and then waits, resets
 the threshold, retrains, rolls back, or asks a person. The hold sends only the suspicious part of
-the traffic to review, at most 5% of a day. It can start without labels, but labels started most of
-the holds in this replay.
+the traffic to review, at most 5% of a day. It can start without labels, which added almost nothing on
+this traffic: labels started most of the holds and nearly all reviews.
 `docs/evaluation-protocol.md` fixes the settings, metrics, and success criteria. Settings are chosen
 on 2008 to 2010. The report years 2011 to 2015 had been looked at during the design, so they are not
-an untouched test. Reproduce with `make download-kyoto && make eval-e6-tune && make eval-e7`, then
-commit the results and run `make eval-e6`.
+an untouched test. The results come from the commits named below the tables; the recipe and the trial
+have changed since (D-036, D-037), and E8 tests the present versions.
 
 The policy meets both success criteria against monthly retraining. It loses to error-triggered
 retraining: it ranks slightly worse, within the margins, and catches fewer attacks, but needs fewer
 model changes, trainings, and labels. In the 30 days after both breaks it makes more wrong decisions
 than any other arm that retrains on a schedule or on labelled errors. After the break of August 2014
-it promotes a model whose threshold misses most attacks until the next retraining, because a trial
-compares rankings and not the threshold that will be served. The hold avoids more wrong decisions
-than the same number of reviews nearest the threshold.
+it promotes a model whose threshold misses most attacks until the next retraining, because the model
+had not learned from the busiest day of the new traffic and the trial compared rankings only. The hold
+avoids more wrong decisions than the same number of reviews nearest the threshold. Error-triggered
+retraining with the segment hold became the default after this run (D-038).
 
 The break date found for August 2014 lies before the change of traffic that makes the models fail, so
 the recovery time of 0 days in its table does not describe the recovery.
@@ -232,7 +288,7 @@ the recovery time of 0 days in its table does not describe the recovery.
 | Monthly, ranking gate | 0.982 | 0.881 | 5.0% (45,897) | 0.934 | 4.0 / 18.0 | 37.4 / 60.0 | 0.0 | 6,355,230 / 0 |
 | Quarterly, ranking gate | 0.971 | 0.851 | 6.4% (87,020) | 0.922 | 8.4 / 20.4 | 14.2 / 20.0 | 0.0 | 3,368,302 / 0 |
 | Error-triggered, ranking gate | 0.984 | 0.889 | 4.3% (39,367) | 0.934 | 3.0 / 16.0 | 63.0 / 100.8 | 0.0 | 6,918,217 / 0 |
-| Live policy (drift signals, PR-AUC gate) | 0.942 | 0.716 | 11.0% (161,601) | 0.862 | 18.0 / 35.0 | 3.2 / 15.0 | 0.0 | 7,807,451 / 0 |
+| Drift signals, PR-AUC gate | 0.942 | 0.716 | 11.0% (161,601) | 0.862 | 18.0 / 35.0 | 3.2 / 15.0 | 0.0 | 7,807,451 / 0 |
 | Recovery policy | 0.981 | 0.883 | 3.4% (39,455) | 0.923 | 3.4 / 19.0 | 27.8 / 38.0 | 6.2 | 4,683,140 / 0 |
 | Recovery policy with segment hold | 0.981 | 0.883 | 3.4% (38,982) | 0.936 | 3.4 / 19.0 | 27.8 / 38.0 | 6.2 | 4,683,140 / 139,792 |
 
@@ -244,7 +300,7 @@ Difference from *Monthly, always deploy*, 95% interval over blocks of days and s
 | Monthly, ranking gate | -0.0008 [-0.0018, -0.0002], worse, within margin | -0.0062 [-0.0118, +0.0025], tie | +0.0057 [+0.0022, +0.0092], higher | +0.0025 [-0.0001, +0.0048], no clear difference |
 | Quarterly, ranking gate | -0.0121 [-0.0139, -0.0106], worse | -0.0359 [-0.0422, -0.0286], worse | +0.0196 [+0.0169, +0.0224], higher | -0.0094 [-0.0123, -0.0069], lower |
 | Error-triggered, ranking gate | +0.0007 [-0.0006, +0.0051], tie | +0.0024 [-0.0032, +0.0116], tie | -0.0014 [-0.0087, +0.0048], no clear difference | +0.0024 [-0.0010, +0.0057], no clear difference |
-| Live policy (drift signals, PR-AUC gate) | -0.0414 [-0.0454, -0.0381], worse | -0.1714 [-0.1838, -0.1603], worse | +0.0659 [+0.0606, +0.0716], higher | -0.0697 [-0.0766, -0.0646], lower |
+| Drift signals, PR-AUC gate | -0.0414 [-0.0454, -0.0381], worse | -0.1714 [-0.1838, -0.1603], worse | +0.0659 [+0.0606, +0.0716], higher | -0.0697 [-0.0766, -0.0646], lower |
 | Recovery policy | -0.0017 [-0.0030, +0.0025], tie | -0.0044 [-0.0123, +0.0025], tie | -0.0102 [-0.0168, -0.0063], lower | -0.0082 [-0.0138, -0.0026], lower |
 
 Difference from *Error-triggered, ranking gate*, 95% interval over blocks of days and seeds:
@@ -268,7 +324,7 @@ Break of 2013-06-01, errors and reviews in the first 30 days (share of normal ev
 | Monthly, ranking gate | 4 | 0 | 445 (16.5%) | 1,658 (0.7%) | 0 (0.0%) |
 | Quarterly, ranking gate | 35 | 0 | 397 (14.7%) | 6,131 (2.5%) | 0 (0.0%) |
 | Error-triggered, ranking gate | 5 | 0 | 428 (15.9%) | 2,629 (1.1%) | 0 (0.0%) |
-| Live policy (drift signals, PR-AUC gate) | never | 0 | 146 (5.4%) | 48,870 (20.2%) | 0 (0.0%) |
+| Drift signals, PR-AUC gate | never | 0 | 146 (5.4%) | 48,870 (20.2%) | 0 (0.0%) |
 | Recovery policy | 8 | 0 | 207 (7.7%) | 7,449 (3.1%) | 0 (0.0%) |
 | Recovery policy with segment hold | 0 | 0 | 207 (7.7%) | 6,028 (2.5%) | 1,437 (0.6%) |
 
@@ -281,7 +337,7 @@ Break of 2014-08-05, errors and reviews in the first 30 days (share of normal ev
 | Monthly, ranking gate | 29 | 0 | 16,346 (85.5%) | 3,399 (5.2%) | 0 (0.0%) |
 | Quarterly, ranking gate | 59 | 0 | 17,483 (91.5%) | 2,622 (4.0%) | 0 (0.0%) |
 | Error-triggered, ranking gate | 23 | 0 | 8,988 (47.0%) | 3,620 (5.5%) | 0 (0.0%) |
-| Live policy (drift signals, PR-AUC gate) | 90 | 89 | 11,976 (62.7%) | 19,090 (29.2%) | 0 (0.0%) |
+| Drift signals, PR-AUC gate | 90 | 89 | 11,976 (62.7%) | 19,090 (29.2%) | 0 (0.0%) |
 | Recovery policy | 33 | 0 | 10,582 (55.4%) | 13,967 (21.3%) | 0 (0.0%) |
 | Recovery policy with segment hold | 20 | 0 | 10,129 (53.0%) | 12,940 (19.8%) | 2,103 (2.5%) |
 
@@ -293,6 +349,8 @@ What the reviews of the segment hold are worth when 5 of them cost as much as on
 | Hold, at most 5% reviewed, 2011 to 2015 | 1.79% | 80% | 18.5% | +10.65 [+9.13, +12.18] |
 | Hold, at most 10% reviewed, 2011 to 2015 | 2.75% | 80% | 28.6% | +16.47 [+13.89, +19.12] |
 | Same reviews nearest the threshold, 2011 to 2015 | 1.79% | 40% | 9.4% | +3.63 [+3.36, +3.89] |
+
+With the first seed 43 holds ended. 7 of them started without labels. They sent 1.2% of the reviews and found 1.1% of the wrong decisions.
 
 Does the hold still help when a wrong decision is worth more or fewer reviews, or when reviewers are worse? Net wrong decisions avoided per 1,000 events:
 
@@ -371,7 +429,8 @@ Real days from 2008 to 2010 in random order, with one break at a random moment: 
 silent, a new kind of normal traffic appears, or part of a segment starts to look like the other
 class. The test asks whether the recovery policy names the right segment, how long that takes, how
 often it names a cause when nothing happened, and what the segment hold saves. Reviewers are assumed
-to be right and to answer by the next day. Reproduce with `make eval-e7`.
+to be right and to answer by the next day. This run, too, describes the recovery policy before the
+changes of D-036 and D-037.
 
 <!-- results:e7_injected_breaks:start -->
 440 test scenarios. Policy: window_days 365, max_rows_per_class 120000, false_alarm_rate 0.03, recall_drop 0.05, confirm_days 3. Hold: factor 10, min_share 0.05, blame 0.5.
@@ -437,14 +496,34 @@ Does the hold still help when a wrong decision is worth more or fewer reviews, o
 _Source: `results/e7_injected_breaks.json`, run `2026-12-25T05-02-52Z_e7_injected_breaks`, git `550bfec`, hardware: Apple M4, 10 logical CPUs, 16 GB._
 <!-- results:e7_injected_breaks:end -->
 
+### E8 Default strategy on unused breaks (Kyoto 2006+)
+
+The scenarios of E7 with seeds that neither tuning nor E7 used. The default strategy, retraining on
+labelled errors with the segment hold beside it, is compared with the recovery policy and with itself
+before the training split and the trial were changed. Rules and arms are in
+`docs/evaluation-protocol.md`. Reproduce with `make eval-e8`.
+
+<!-- results:e8_default_strategy:start -->
+<!-- results:e8_default_strategy:end -->
+
+#### Diagnostic replay of 2011 to 2015
+
+What the changes do on the years that suggested them. This is not a test: the years had been seen, and
+the default was chosen on them. The untouched test will be Wikipedia edits. Reproduce with
+`make eval-e8-diagnostic`.
+
+<!-- results:e8_diagnostic:start -->
+<!-- results:e8_diagnostic:end -->
+
 ## Design decisions
 
 `DECISIONS.md` records each significant choice with its alternatives. The main ones:
 asynchronous retraining through a Prefect deployment (D-007), leased idempotency claims (D-003),
-alias-based serving and rollback (D-005), a paired-bootstrap promotion gate, Redis for window state
-instead of a JVM stream processor (D-014), a partitioned-parquet offline store behind the
-Feast `PushSource` (D-006), and a recovery policy that acts on labelled error rates per traffic
-type (D-028 to D-035).
+alias-based serving and rollback (D-005), Redis for window state instead of a JVM stream processor
+(D-014), a partitioned-parquet offline store behind the Feast `PushSource` (D-006), one stored
+decision per event (D-031, D-039), retraining on labelled errors with an explanation per traffic type
+(D-028, D-038), a trial that compares ranking and served decisions (D-030, D-037), and a segment hold
+that sends the suspicious part of the traffic to review (D-033, D-040).
 
 ## Limitations
 
@@ -454,8 +533,8 @@ type (D-028 to D-035).
   incumbent to compare it against.
 - The tree count (100) comes from a validation-only rule, but the analysis behind it used per-family
   recall on the test days, so E1's test numbers are not fully independent (DECISIONS D-019).
-- Shadow pairs are held in the rollout controller's memory; a restart during shadow evaluation
-  restarts the collection.
+- With `drift_signals`, shadow pairs are held in the rollout controller's memory; a restart during
+  shadow evaluation restarts the collection. The label-driven strategies read them from the log.
 - Idempotency keys expire after 48 h, so a replay older than that can be scored again.
 - Window state in Redis expires on wall-clock TTLs, so a replay much slower than real time can
   expire window members early.
@@ -463,13 +542,22 @@ type (D-028 to D-035).
   subset is dominated by attacks.
 - E2 runs offline on shuffled base segments and uses event-count windows for both datasets; live
   Kyoto monitoring uses calendar months.
-- The recovery policy, the segment hold, the decision log, and the ranking gate run in the E6 and E7
-  replays only. The live stack still uses the drift policy and the PR-AUC gate.
+- The label-driven strategies need labels. Without them only the drift signals and the holds that a
+  surge starts react.
+- They judge the model once per day of event time, so a break is acted on the next day at the
+  earliest, also on a source with far more events per day than Kyoto.
+- They promote right after a won trial, without a canary stage. A model that fails in serving is seen
+  in shadow, where it gives no answers and cannot win.
+- The live services take the same decisions as the offline replay in a test that runs them in one
+  process. How they behave over a full stream on the Compose stack has not been measured.
+- Kubernetes runs the drift-signal strategy, because the chart has no Postgres.
 - Without labels, the segment hold sees only traffic that is new or grows fast. It cannot see a
   change inside a large segment, for example attacks that start to look like the normal traffic of
   that segment. Such a change is found only when labels arrive.
 - The segment hold is tuned and judged with reviewers who are always right and answer by the next
-  day. E7 also reports it for reviewers who are wrong 10% of the time or need 3 days.
+  day. E7 and E8 also report it for reviewers who are wrong 10% of the time or need 3 days.
+- Reviewers share one token, and the name they give is not verified. The review queue has an API and a
+  command line, no web page yet.
 - Kafka runs a single broker with replication factor 1, and the kind cluster is a single node.
 - Evidently costs about 0.6 s per window at the default sample size, which bounds how fast the
   monitor can close windows on large streams.

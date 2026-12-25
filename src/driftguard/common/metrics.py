@@ -117,6 +117,40 @@ LABELED_SINCE_PROMOTION = Gauge(
     f"{PREFIX}labeled_since_promotion", "Labeled events since the last promotion", ["dataset"]
 )
 
+# ============= Decision log metrics =============
+
+DECISIONS_RECORDED = Counter(
+    f"{PREFIX}decisions_recorded_total", "Events whose decision entered the log", ["dataset"]
+)
+DECISION_REPEATS = Counter(
+    f"{PREFIX}decision_repeats_total",
+    "Repeated decisions, labels, or reviews that the log ignored",
+    ["dataset"],
+)
+DECISION_LOG_FAILURES = Counter(
+    f"{PREFIX}decision_log_failures_total",
+    "Records that could not be decoded, and transactions that failed and were repeated",
+    ["dataset", "reason"],
+)
+REVIEWS_REQUESTED = Counter(
+    f"{PREFIX}reviews_requested_total", "Events sent to review instead of the model", ["dataset"]
+)
+REVIEWS_OPEN = Gauge(f"{PREFIX}reviews_open", "Events that wait for a reviewer", ["dataset"])
+REVIEWS_ANSWERED = Counter(
+    f"{PREFIX}reviews_answered_total", "Reviews that a person answered", ["dataset", "verdict"]
+)
+HELD_PARTS = Gauge(f"{PREFIX}held_parts", "Parts of the traffic that go to review", ["dataset"])
+STRATEGY_ACTIONS = Counter(
+    f"{PREFIX}strategy_actions_total",
+    "Actions of the retraining strategy and of the segment hold",
+    ["dataset", "kind"],
+)
+STRATEGY_DAY = Gauge(
+    f"{PREFIX}strategy_day_seconds",
+    "Event time up to which the retraining strategy has judged the model",
+    ["dataset"],
+)
+
 # ============= Lifecycle metrics =============
 
 RETRAINING_TRIGGERS = Counter(

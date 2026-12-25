@@ -13,7 +13,7 @@ from driftguard.recovery.quality import (
     recall_at_budget,
 )
 from driftguard.recovery.segments import Segmenter
-from driftguard.training.gate import ranking_gate, shadow_gate
+from driftguard.training.gate import shadow_gate, trial_gate
 
 pytestmark = pytest.mark.unit
 
@@ -137,42 +137,42 @@ def _shadow(n_normal, n_attack, quality, seed=0):
     return label, rng.normal(size=len(label)) + quality * label
 
 
-def test_ranking_gate_tells_better_equal_and_worse_apart():
+def test_trial_gate_tells_better_equal_and_worse_apart():
     label, old = _shadow(400, 400, 1.0)
     _, better = _shadow(400, 400, 3.0, seed=1)
     _, same = _shadow(400, 400, 1.0, seed=2)
-    gate = ranking_gate(label, old, better, n_resamples=300)
+    gate = trial_gate(label, old, better, n_resamples=300)
     assert gate.verdict == "better" and gate.roc_auc_low > 0
     assert gate.new_roc_auc == pytest.approx(roc_auc_score(label, better))
     assert gate.new_recall == pytest.approx(recall_at_budget(label, better, 0.01))
-    assert ranking_gate(label, old, old, n_resamples=300).reason == "no measured difference"
-    assert ranking_gate(label, old, same, n_resamples=300).verdict == "unclear"
-    worse = ranking_gate(label, better, old, n_resamples=300)
+    assert trial_gate(label, old, old, n_resamples=300).reason == "no measured difference"
+    assert trial_gate(label, old, same, n_resamples=300).verdict == "unclear"
+    worse = trial_gate(label, better, old, n_resamples=300)
     assert worse.verdict == "worse" and worse.reason.startswith("worse on")
-    wider = ranking_gate(label, old, better, n_resamples=300, confidence=0.99)
+    wider = trial_gate(label, old, better, n_resamples=300, confidence=0.99)
     assert wider.roc_auc_low < gate.roc_auc_low and wider.roc_auc_high > gate.roc_auc_high
 
 
-def test_ranking_gate_sees_what_pr_auc_hides_when_almost_every_event_is_an_attack():
+def test_trial_gate_sees_what_pr_auc_hides_when_almost_every_event_is_an_attack():
     """With 99% attacks PR-AUC reads 0.99 for a model that ranks no better than chance."""
     label, old = _shadow(200, 19_800, 0.0)
     _, better = _shadow(200, 19_800, 4.0, seed=1)
     index = np.random.default_rng(2).permutation(len(label))
     keep = np.r_[index[label[index] == 0][:200], index[label[index] == 1][:1000]]
     assert shadow_gate(label, old, better, n_resamples=50).decision == "decline"
-    gate = ranking_gate(label[keep], old[keep], better[keep], n_resamples=300)
+    gate = trial_gate(label[keep], old[keep], better[keep], n_resamples=300)
     assert gate.verdict == "better" and gate.new_roc_auc - gate.old_roc_auc > 0.4
 
 
-def test_ranking_gate_rarely_prefers_an_equal_model():
+def test_trial_gate_rarely_prefers_an_equal_model():
     preferred = 0
     for seed in range(60):
         label, old = _shadow(200, 200, 1.5, seed=2 * seed)
         _, new = _shadow(200, 200, 1.5, seed=2 * seed + 1)
-        preferred += ranking_gate(label, old, new, n_resamples=200).verdict == "better"
+        preferred += trial_gate(label, old, new, n_resamples=200).verdict == "better"
     assert preferred <= 8  # about 5 percent by construction
 
 
-def test_ranking_gate_needs_both_classes():
+def test_trial_gate_needs_both_classes():
     with pytest.raises(ValueError):
-        ranking_gate(np.ones(5, int), np.arange(5.0), np.arange(5.0))
+        trial_gate(np.ones(5, int), np.arange(5.0), np.arange(5.0))

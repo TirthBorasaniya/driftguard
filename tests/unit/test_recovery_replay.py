@@ -10,13 +10,13 @@ from sklearn.metrics import roc_auc_score
 from driftguard.benchmark import recovery_eval as e6
 from driftguard.benchmark import recovery_metrics as metrics
 from driftguard.benchmark.replay import NEVER, ReplayHost, Stream, replay
+from driftguard.common.clock import DAY_MS
 from driftguard.common.config import load_config
 from driftguard.common.render import E6_ARMS, render_headline, render_readme
 from driftguard.common.results import write_results
 from driftguard.common.settings import REPO_ROOT
 from driftguard.data.kyoto import EventArrays
 from driftguard.recovery.controller import ESCALATE, PROMOTE, RETRAIN
-from driftguard.recovery.model import DAY_MS
 from driftguard.recovery.quality import recall_at_budget
 from tests.unit.streams import FEATURES, day_ms, kyoto_like, shrink
 
@@ -72,7 +72,7 @@ def test_no_arm_uses_anything_from_the_future(config, evaluation, arm):
             getattr(host.log, name)[before], getattr(other.log, name)[before]
         )
     np.testing.assert_array_equal(host.review[before], other.review[before])
-    assert host.review[before].any() == (arm == "policy_hold")
+    assert host.review[before].any() == arm.endswith("_hold")
     deployed = [[d for d in h.deployments if d.at_ms <= cut_ms] for h in (host, other)]
     assert deployed[0] == deployed[1]
     taken = [[a for a in log if a["at_ms"] <= cut_ms] for log in (actions, other_actions)]
@@ -336,10 +336,10 @@ def final(config):
         return e6.final(config, breaks, tuning, 2, EventArrays(FEATURES, *joined, time))
 
 
-def test_the_final_stage_reports_both_periods_and_every_setting(final):
+def test_the_final_stage_reports_both_periods_and_every_setting(final, config):
     assert set(final["periods"]) == {"tuning", "report"}
-    report = final["periods"]["report"]
-    assert set(report["arms"]) == set(ARMS) == set(report["per_month"])
+    report, arms = final["periods"]["report"], set(config["arms"])
+    assert set(report["arms"]) == arms == set(report["per_month"])
     assert report["arms"]["static"]["model_changes"] == 0
     assert report["arms"]["monthly"]["model_changes"] == 3
     assert [row["period"] for row in report["per_month"]["policy"]] == [
@@ -347,7 +347,7 @@ def test_the_final_stage_reports_both_periods_and_every_setting(final):
         "2009-02",
         "2009-03",
     ]
-    assert set(report["against"]["monthly"]) == set(ARMS) - {"monthly", "policy_hold"}
+    assert set(report["against"]["monthly"]) == arms - {"monthly", "policy_hold"}
     assert set(report["against"]["error_triggered"]) == {"policy"}
     assert set(report["against"]["policy"]) == {"policy_hold"}
     assert report["against"]["policy"]["policy_hold"]["roc_auc"]["difference"] == 0.0
@@ -381,8 +381,9 @@ def test_the_readme_table_shows_what_the_results_file_holds(final, tmp_path):
     readme = "<!-- results:e6_recovery:start -->\n<!-- results:e6_recovery:end -->\n"
     text = render_readme(readme, tmp_path)
     arms = final["periods"]["report"]["arms"]
-    for arm, name in E6_ARMS.items():
-        assert f"| {name} | {arms[arm]['roc_auc']:.3f} |" in text
+    for arm, row in arms.items():
+        assert f"| {E6_ARMS[arm]} | {row['roc_auc']:.3f} |" in text
+    assert "of them started without labels. They sent" in text
     for reference in ("monthly", "error_triggered"):
         assert f"Difference from *{E6_ARMS[reference]}*" in text
         compared = final["periods"]["report"]["against"][reference]["policy"]
@@ -391,6 +392,11 @@ def test_the_readme_table_shows_what_the_results_file_holds(final, tmp_path):
     assert "| 2009 |" in text and "window_days 30" in text
     assert text.count("confirm_days") == 3  # the chosen settings and both rows of the grid
     assert "| Reviewers 10% wrong, after 3 days |" in text and "| Worth 20 reviews |" in text
+    block = "<!-- results:e6_tradeoff:start -->\n<!-- results:e6_tradeoff:end -->\n"
+    tradeoff = render_readme(block, tmp_path)
+    pair = [arms[arm] for arm in ("error_triggered", "policy")]
+    changes = " | ".join(f"{row['model_changes']:.0f}" for row in pair)
+    assert f"| Model changes | {changes} |" in tradeoff and "results/e6_recovery.json" in tradeoff
     headline = render_headline(tmp_path).splitlines()
     for reference, title in (("monthly", "monthly"), ("error_triggered", "error-triggered")):
         row = next(line for line in headline if f"policy versus {title} retraining" in line)

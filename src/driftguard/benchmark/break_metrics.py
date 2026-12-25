@@ -6,9 +6,10 @@ import numpy as np
 
 from driftguard.benchmark.holds import HoldRun
 from driftguard.benchmark.replay import ReplayHost
+from driftguard.common.clock import DAY_MS
 from driftguard.recovery.controller import RECALIBRATE, RETRAIN
-from driftguard.recovery.hold import BANDS, HOLD, LABELS
-from driftguard.recovery.model import DAY_MS
+from driftguard.recovery.hold import HOLD, LABELS
+from driftguard.recovery.parts import BANDS
 from driftguard.recovery.quality import NORMAL
 
 # ============= Constants =============

@@ -1,16 +1,29 @@
 # Demo
 
-`make demo` walks one injected drift through the whole loop on the real CICIDS2017 stream and
-prints each stage as it happens:
+`make demo` plays twelve days on the running stack, in a few minutes. It needs a first model that was
+trained on synthetic traffic, which `make bootstrap-synthetic` registers on a new stack.
 
-1. a stationary slice of Tuesday flows is tiled into a 600,000-event stream (each repetition gets
-   fresh event ids and later event times) and replayed at 1,000 events/s;
-2. at a known event index a covariate shift (selected features scaled by 2 with noise) begins;
-3. the monitor flags consecutive windows and emits a drift event;
-4. the orchestrator submits the Prefect run, which registers a challenger and starts shadow mode;
-5. after 3,000 labeled shadow events the gate promotes to canary or declines, with its numbers;
-6. when a promotion happened, the script rolls back with `make rollback` and reports how long the
-   alias took to move.
+1. For four days the traffic looks like the history, and the model is right about most of it.
+2. On day 0 new normal traffic arrives over UDP. Apart from the protocol it looks like the attacks, so
+   the model raises an alarm on more than half of the normal traffic.
+3. On the next day the hold suspects the new traffic without any label and sends the first events to
+   review. The demo answers them as a reviewer who is always right.
+4. As soon as labels confirm the false alarms, the strategy names the traffic type behind them and asks
+   for a training run.
+5. The candidate answers in shadow. When it wins its trial it serves, the hold ends, and the false
+   alarms fall. A second round follows if the first model has seen too little of the new traffic.
 
-Run it with the stack up and bootstrapped, and watch the Grafana dashboards (Pipeline health,
-Drift monitor, Model lifecycle) at http://localhost:3000.
+```bash
+make up && make demo
+```
+
+Every line that the demo prints comes from the review API: the share of false alarms, the reviews, and
+the actions of the strategy with their reasons. The Grafana dashboard Model lifecycle
+(http://localhost:3000) shows the same from the metrics.
+
+## Drift signals
+
+`make demo-drift` shows the strategy that needs no labels to start: a covariate shift in a stationary
+slice of real CICIDS2017 traffic, drift events, a retraining, the PR-AUC gate on 3,000 labelled shadow
+events, and a rollback. It restarts the orchestrator with `RETRAIN_STRATEGY=drift_signals`; run
+`docker compose up -d orchestrator prefect-worker` afterwards to return to the default.

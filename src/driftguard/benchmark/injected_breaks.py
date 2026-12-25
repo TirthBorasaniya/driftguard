@@ -6,8 +6,8 @@ from typing import Any
 
 import numpy as np
 
+from driftguard.common.clock import DAY_MS
 from driftguard.data.kyoto import EventArrays
-from driftguard.recovery.model import DAY_MS
 from driftguard.recovery.quality import ATTACK, NORMAL
 from driftguard.recovery.segments import Segmenter
 

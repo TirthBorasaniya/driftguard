@@ -1,5 +1,11 @@
 # Retraining flow and orchestrator configuration.
-version: 1
+version: 2
+# who decides when to retrain and which model serves (DECISIONS D-038); RETRAIN_STRATEGY overrides it
+#   error_triggered: retrain as soon as labelled errors pass a limit
+#   recovery: confirm first, try a new threshold, then retrain; for expensive training or labels
+#   drift_signals: retrain on drift of the input and promote on PR-AUC; needs no decision log
+# recovery_policy.yaml and segment_hold.yaml hold the settings of the first two
+strategy: error_triggered
 deployment: retrain/retrain-on-drift
 train_window_labeled: 60000
 holdout_fraction: 0.2

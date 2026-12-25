@@ -18,7 +18,8 @@ class Settings(BaseSettings):
     """
     Environment-driven settings shared by every DriftGuard service.
 
-    Secrets (`admin_token`, `ip_hash_salt`) are `SecretStr` so they never appear in reprs or logs.
+    Secrets (`admin_token`, `ip_hash_salt`, and `decision_log_url`, which holds a password) are
+    `SecretStr` so they never appear in reprs or logs.
     Everything that is not a secret and not deployment-specific lives in YAML under `configs/`.
     """
 
@@ -34,10 +35,15 @@ class Settings(BaseSettings):
     mlflow_tracking_uri: str = Field(default="http://localhost:5000", alias="MLFLOW_TRACKING_URI")
     prefect_api_url: str = Field(default="http://localhost:4200/api", alias="PREFECT_API_URL")
     serving_url: str = Field(default="http://localhost:8001", alias="SERVING_URL")
+    reviews_url: str = Field(default="http://localhost:8002", alias="REVIEWS_URL")
     prometheus_url: str = Field(default="http://localhost:9090", alias="PROMETHEUS_URL")
 
     admin_token: SecretStr = Field(default=SecretStr(""), alias="ADMIN_TOKEN")
     ip_hash_salt: SecretStr = Field(default=SecretStr(""), alias="IP_HASH_SALT")
+    # SQLAlchemy URL of the decision log; empty runs without it
+    decision_log_url: SecretStr = Field(default=SecretStr(""), alias="DECISION_LOG_URL")
+    # overrides `strategy` in configs/retrain.yaml
+    retrain_strategy: str = Field(default="", alias="RETRAIN_STRATEGY")
 
     config_dir: Path = Field(default=REPO_ROOT / "configs", alias="CONFIG_DIR")
     data_dir: Path = Field(default=REPO_ROOT / "data", alias="DATA_DIR")

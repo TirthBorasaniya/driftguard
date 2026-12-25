@@ -1,49 +1,20 @@
 """Segment hold: name the part of the traffic that changed, and review it until it is cleared."""
 
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import numpy as np
 
-from driftguard.recovery.model import DAY_MS
+from driftguard.common.clock import DAY_MS
+from driftguard.recovery.parts import BANDS, select_for_review
 from driftguard.recovery.quality import Rate
 
 # ============= Constants =============
 
-BANDS = ("passed clearly", "passed narrowly", "alarm")
 SURGE, COLLAPSE = "surge", "collapse"
 HOLD, CONFIRM, RELEASE = "hold", "confirm", "release"
 # what a hold can be based on, besides a surge
 LABELS = "labels"
-
-
-# ============= Parts =============
-
-
-def part_of(
-    segment: np.ndarray, score: np.ndarray, threshold: np.ndarray | float, edges: Sequence[float]
-) -> np.ndarray:
-    """Part of every event: its segment times the number of bands, plus its score band."""
-    band = sum((score >= edge * threshold).astype(np.int64) for edge in edges)
-    return segment.astype(np.int64) * len(BANDS) + band
-
-
-def _within_cap(wanted: np.ndarray, cap: float) -> np.ndarray:
-    """The wanted events that can be taken one by one with at most `cap` of the events so far."""
-    position = np.flatnonzero(wanted)
-    rank = np.arange(1, len(position) + 1)
-    quota = np.floor(cap * (position + 1) + 1e-9)
-    # number taken up to each wanted event: it grows by one unless the quota is used up
-    taken = np.minimum(rank, rank + np.minimum.accumulate(quota - rank))
-    out = np.zeros(len(wanted), dtype=bool)
-    out[position[np.diff(taken, prepend=0) > 0]] = True
-    return out
-
-
-def part_name(part: int, segments: list[str]) -> str:
-    """Readable name of a part, for example `udp/dns, passed clearly`."""
-    return f"{segments[part // len(BANDS)]}, {BANDS[part % len(BANDS)]}"
 
 
 # ============= Explanation without labels =============
@@ -166,7 +137,8 @@ class Hold:
     One held part.
 
     `o_sure` is False during the probe. `sent` counts the events that went to review, and `wrong`
-    has one entry per answer so far: 1 where the reviewer disagreed with the model.
+    has one entry per answer so far: 1 where the reviewer disagreed with the model. `reason` says
+    what started the hold, a surge without labels or labelled decisions.
     """
 
     part: int
@@ -174,6 +146,7 @@ class Hold:
     o_sure: bool
     wrong: list[int] = field(default_factory=list)
     sent: int = 0
+    reason: str = LABELS
 
 
 @dataclass(frozen=True)
@@ -283,26 +256,42 @@ class SegmentHold:
         An event of a held part is reviewed if at most `cap` of the events so far have been. A probe
         stops once its number of reviews is complete; the next day's verdicts decide how it goes on.
         """
-        wanted = np.isin(part, list(self.holds))
-        while True:
-            review = _within_cap(wanted, float(self.config["cap"]))
-            complete = True
-            for number, hold in self.holds.items():
-                own = np.flatnonzero(review & (part == number))
-                left = max(0, int(self.config["probe"]) - hold.sent)
-                if not hold.o_sure and len(own) > left:
-                    # the events after the probe are not wanted, which leaves room for other parts
-                    wanted[own[left] :] &= part[own[left] :] != number
-                    complete = False
-            if complete:
-                for number, hold in self.holds.items():
-                    hold.sent += int((review & (part == number)).sum())
-                return review
+        review = select_for_review(part, self.left(), float(self.config["cap"]))
+        for number, hold in self.holds.items():
+            hold.sent += int((review & (part == number)).sum())
+        return review
+
+    def left(self) -> dict[int, int | None]:
+        """Every held part with the events that its probe may still send; None once confirmed."""
+        probe = int(self.config["probe"])
+        return {n: None if h.o_sure else max(probe - h.sent, 0) for n, h in self.holds.items()}
+
+    # ----- memory -----
+
+    def state(self) -> dict[str, Any]:
+        """Everything that the next step depends on, as plain values for JSON."""
+        return {
+            "holds": [asdict(hold) for hold in self.holds.values()],
+            "seen": {name: values.tolist() for name, values in vars(self.seen).items()},
+            "labels": [[at_ms, *(c.tolist() for c in rest)] for at_ms, *rest in self._labels],
+            "cleared_ms": self._cleared_ms.tolist(),
+        }
+
+    def restore(self, state: dict[str, Any]) -> None:
+        """Continue from `state()`; the events before it are not kept."""
+        self.holds = {hold["part"]: Hold(**hold) for hold in state["holds"]}
+        self.seen = Seen(**{name: np.array(values) for name, values in state["seen"].items()})
+        kinds = (np.int64, np.int64, np.int64, np.float64)
+        self._labels = [
+            (at_ms, *(np.array(c, dtype=kind) for c, kind in zip(rest, kinds, strict=True)))
+            for at_ms, *rest in state["labels"]
+        ]
+        self._cleared_ms = np.array(state["cleared_ms"], dtype=np.int64)
 
     # ----- decisions -----
 
     def _start(self, now_ms: int, part: int, o_sure: bool, reason: str, **evidence: float) -> None:
-        self.holds[part] = Hold(part, now_ms, o_sure)
+        self.holds[part] = Hold(part, now_ms, o_sure, reason=reason)
         self.events.append(HoldEvent(now_ms, HOLD, part, reason, evidence))
 
     def _end(self, now_ms: int, part: int, reason: str) -> None:

@@ -121,9 +121,8 @@ def test_the_number_of_threads_does_not_change_a_model():
     segment = np.zeros(len(arrays.label), np.int16)
     scores = []
     for threads in (1, 3):
-        params = {**TREES, "n_jobs": threads}
-        model = fit_model(
-            arrays.x, arrays.label, arrays.event_time, segment, 1, "m", 0.01, 5, params, seed=1
-        )
+        params, holdout = {**TREES, "n_jobs": threads}, {"every": 5, "block_minutes": 60}
+        rows = arrays.x, arrays.label, arrays.event_time, segment
+        model = fit_model(*rows, 1, "m", 0.01, holdout, params, seed=1)
         scores.append(model.predict(arrays.x))
     np.testing.assert_array_equal(*scores)

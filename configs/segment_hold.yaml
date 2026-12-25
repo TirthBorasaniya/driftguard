@@ -1,5 +1,6 @@
 # Segment hold: send one suspicious part of the traffic to review and keep scoring the rest
-# (DECISIONS D-033). A part is a segment within one score band. E6 and E7 replay it offline.
+# (DECISIONS D-033). A part is a segment within one score band. It runs beside every label-driven
+# strategy.
 version: 1
 # largest share of a day's events that may go to review; the rest of a held part is scored as usual
 cap: 0.05

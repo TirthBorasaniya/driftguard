@@ -164,3 +164,70 @@ def test_inflight_model_reference_survives_swap(env):
     assert app.state.store.get(CHAMPION).version == v2
     x = np.zeros((3, 3), dtype=np.float32)
     assert old.score(tuple(FEATURES), x).shape == (3,)
+
+
+# ----- registry outage and threshold changes -----
+
+
+class _Client:
+    """An MLflow client whose alias lookup fails with a given error code."""
+
+    def __init__(self, code):
+        self.code = code
+
+    def get_model_version_by_alias(self, name, alias):
+        from mlflow.exceptions import MlflowException
+        from mlflow.protos.databricks_pb2 import ErrorCode
+
+        raise MlflowException("alias lookup failed", error_code=ErrorCode.Value(self.code))
+
+    def delete_registered_model_alias(self, name, alias):
+        self.get_model_version_by_alias(name, alias)
+
+
+def _registry(code):
+    from driftguard.common.mlflow_client import MlflowRegistry
+
+    registry = object.__new__(MlflowRegistry)
+    registry.client = _Client(code)
+    return registry
+
+
+def test_an_outage_of_the_registry_is_not_a_missing_alias():
+    """Regression: an unreachable MLflow looked like a removed champion, and serving unloaded it."""
+    from mlflow.exceptions import MlflowException
+
+    for code in ("INVALID_PARAMETER_VALUE", "RESOURCE_DOES_NOT_EXIST"):
+        assert _registry(code).get_alias(NAME, CHAMPION) is None
+        _registry(code).delete_alias(NAME, CHALLENGER)
+    for call in (
+        lambda registry: registry.get_alias(NAME, CHAMPION),
+        lambda registry: registry.delete_alias(NAME, CHALLENGER),
+    ):
+        with pytest.raises(MlflowException):
+            call(_registry("INTERNAL_ERROR"))
+
+
+def test_the_loaded_champion_keeps_serving_while_the_registry_is_down(env):
+    client, registry, _, _, app = env
+    working = registry.get_alias
+
+    def unreachable(name, alias):
+        raise ConnectionError("registry is down")
+
+    registry.get_alias = unreachable
+    with pytest.raises(ConnectionError):
+        app.state.store.refresh()  # the watcher logs this and tries again
+    assert app.state.store.ready() and client.post("/score", json=body()).status_code == 200
+    registry.get_alias = working
+    assert app.state.store.refresh() == []
+
+
+def test_a_new_threshold_of_the_served_version_takes_effect_without_a_download(env):
+    client, registry, _, _, app = env
+    session = app.state.store.get(CHAMPION).session
+    registry.set_threshold(NAME, "1", 2.0)
+    assert app.state.store.refresh() == [CHAMPION]
+    assert app.state.store.get(CHAMPION).session is session
+    results = client.post("/score", json=body()).json()["results"]
+    assert {r["threshold"] for r in results} == {2.0} and not any(r["decision"] for r in results)

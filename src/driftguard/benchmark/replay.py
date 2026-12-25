@@ -7,10 +7,10 @@ from typing import Any
 import numpy as np
 
 from driftguard.benchmark.drift_benchmark import label_arrivals
+from driftguard.common.clock import DAY_MS
 from driftguard.data.kyoto import EventArrays
 from driftguard.decisions.log import Decisions, Labelled, ReplayLog
-from driftguard.recovery.model import DAY_MS, Model, Scorer, fit_model, newest_per_class
-from driftguard.recovery.quality import ATTACK, NORMAL
+from driftguard.recovery.model import Model, Scorer, fit_model, newest_per_class
 from driftguard.recovery.segments import Segmenter
 
 # ============= Constants =============
@@ -134,7 +134,7 @@ class Trainer:
         rows = self.stream.known(-1, self.stream.start_ms)
         model = self._fit(rows, "first")
         if model is None:
-            raise ValueError("the history needs normal and attack rows on its held-out days")
+            raise ValueError("the history needs normal and attack rows in its held-out hours")
         return model
 
     def train(self, now_ms: int) -> tuple[Model | None, np.ndarray]:
@@ -159,7 +159,7 @@ class Trainer:
             len(stream.segments),
             version,
             self.budget,
-            int(self.recipe["holdout_every_days"]),
+            self.recipe["holdout"],
             self.lightgbm,
             self.seed,
         )
@@ -217,11 +217,7 @@ class ReplayHost:
         """Decisions whose label arrived in (after_ms, until_ms], at most `rows_per_class` each."""
         rows = self.log.labelled(after_ms, until_ms)
         if self.rows_per_class is not None:
-            rng = np.random.default_rng([self.seed, until_ms // DAY_MS])
-            keep = [np.flatnonzero(rows.label == value) for value in (NORMAL, ATTACK)]
-            size = self.rows_per_class
-            keep = [k if len(k) <= size else rng.choice(k, size, replace=False) for k in keep]
-            rows = rows.take(np.sort(np.concatenate(keep)))
+            rows = rows.sample(self.rows_per_class, [self.seed, until_ms // DAY_MS])
         self.used[rows.keys] = True
         return rows
 
@@ -235,6 +231,10 @@ class ReplayHost:
         """Count a training run and the labels it read."""
         self.trained_at.append(now_ms)
         self.used[rows] = True
+
+    def newest(self, now_ms: int) -> int:
+        """`now_ms`: a replay trains in no time."""
+        return now_ms
 
     def score(self, model: Scorer, rows: Labelled) -> np.ndarray:
         """Scores of a model that is not serving, for these events."""

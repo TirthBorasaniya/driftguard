@@ -1,6 +1,6 @@
-# Evaluation protocol for the recovery policy (E6 and E7)
+# Evaluation protocol for the retraining strategies (E6 to E8)
 
-Three questions, each answered by comparing two arms that differ in one thing:
+E6 and E7 answer three questions, each by comparing two arms that differ in one thing:
 
 1. Does a policy that waits, resets the threshold, or retrains on evidence keep a model as good as
    monthly retraining does, with fewer model changes?
@@ -8,9 +8,12 @@ Three questions, each answered by comparing two arms that differ in one thing:
 3. Does sending one suspicious part of the traffic to review avoid enough wrong decisions during a
    break to be worth the reviews?
 
-This document fixes the settings, metrics, and success criteria. `configs/eval/e6.yaml` and
-`configs/eval/e7.yaml` hold the same values for the code. All are committed before the final run and
-do not change after it.
+E8 tests the strategy that became the default after E6, on breaks that no earlier run has used. Its
+questions and rules are in a section of their own.
+
+This document fixes the settings, metrics, and success criteria. `configs/eval/e6.yaml`,
+`configs/eval/e7.yaml`, and `configs/eval/e8.yaml` hold the same values for the code. The values of a
+run are committed before it and do not change after it.
 
 ## Order of work
 
@@ -26,6 +29,14 @@ do not change after it.
 
 Steps 1 and 2 do not load events after 2010. If a criterion fails, the result is reported as it is.
 The settings are not tuned again on later years.
+
+4. `make eval-e8` tests the default strategy and writes `results/e8_default_strategy.json`.
+5. `make eval-e8-diagnostic` replays 2011 to 2015 with the changes that followed E6 and writes
+   `results/e8_diagnostic.json`. It is a diagnostic and never a headline.
+
+Steps 4 and 5 refuse to start while tracked files have uncommitted changes. Steps 2 and 3 refuse to
+run again with the present configs, because the recipe and the trial have changed since; their results
+name the commits that made them.
 
 ## Data
 
@@ -186,6 +197,43 @@ policy, so every policy is judged on the same breaks. Measured on the test scena
 
 As a baseline, the same number of reviews is spent evenly on the events nearest to the threshold.
 
+## E8: the default strategy on unused breaks
+
+After the final run of E6, retraining on labelled errors with a segment hold became the default, and
+two causes of the failure of August 2014 were removed: the recipe holds out one hour in five instead
+of one day in five, and a trial also compares the decisions of both models at their own thresholds
+(DECISIONS D-036 to D-038). The default was chosen after looking at the results of E6, so E6 is no
+evidence for it.
+
+E8 builds 440 scenarios exactly as E7 does (80 without a break, 60 remove, 100 add, 200 shift), with
+seeds that neither the tuning nor E7 used. The rule of the trial and the length of the held-out
+blocks were chosen on the tuning scenarios and on 2008 to 2010, with August 2014 in view.
+
+| Arm | Strategy | Difference from the default |
+|---|---|---|
+| Default | error-triggered | |
+| Recovery policy | recovery policy | waits, resets the threshold, asks a person |
+| Default before the fix | error-triggered | whole days held out, trials compare the ranking only |
+
+Every arm runs alone and with the segment hold beside it. Arms are compared on the same scenarios and
+both either with or without the hold.
+
+- **Main measure:** wrong decisions, false alarms and missed attacks together, per 1,000 events in
+  the 30 days after a break, over all breaks and per kind.
+- **Verdict:** `fewer` or `more` when the 95% interval of the paired difference over scenarios
+  excludes zero, otherwise `no clear difference`.
+- **Fix:** it is kept unless the default makes clearly more wrong decisions than before the fix over
+  all breaks. The breaks here bring no traffic that fills a single day, so no gain is expected.
+- **Hold:** it helps if the lower bound of its net benefit is above zero, as in E7.
+- **Recovery policy:** the difference is reported next to what the policy saves: trainings, model
+  changes, and labels.
+- Also reported: days to the first useful action, retrainings on quiet days, named causes, the
+  sensitivity checks of E7, and what the holds that started without labels contributed.
+
+The diagnostic replays the stream of E6 with three seeds for monthly retraining and for both
+strategies with and without the hold. Its breaks are counted from the first day of the changed
+traffic, 1 June 2013 and 23 August 2014; the second date was found after the final run.
+
 ## Metrics
 
 Monthly values are averaged with equal weight per month.
@@ -312,8 +360,11 @@ hold still helps:
     rows were added.
   - The sensitivity checks for the hold were added.
 
+- 25 December 2026, after the final run: E8 and its diagnostic were added. The recipe and the trial
+  changed as described there, so E6 and E7 describe the versions before that.
+
 ## Later parts
 
-- **Wikipedia edits.** The untouched test. The wiki is chosen by size and activity only. All
-  settings are frozen before its data is scored, it runs once, and the result is reported either
-  way. The details are added here before the run.
+- **Wikipedia edits.** The untouched test of the default strategy. The wiki is chosen by size and
+  activity only. All settings are frozen before its data is scored, it runs once, and the result is
+  reported either way. The details are added here before the run.

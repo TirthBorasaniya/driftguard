@@ -115,3 +115,12 @@ class ErrorTable:
     def rate(self) -> Rate:
         """Error rate over every segment."""
         return Rate(int(self.errors.sum()), int(self.rows.sum()))
+
+    def as_dict(self) -> dict[str, list[int]]:
+        """Plain values for JSON."""
+        return {"rows": self.rows.tolist(), "errors": self.errors.tolist()}
+
+    @classmethod
+    def from_dict(cls, saved: dict[str, list[int]]) -> "ErrorTable":
+        """The table that `as_dict` described."""
+        return cls(np.array(saved["rows"]), np.array(saved["errors"]))

@@ -1,13 +1,11 @@
 # DriftGuard development stack. Every published port is bound to 127.0.0.1; Kafka,
-# Redis, and the Schema Registry have no authentication in this local stack.
+# Redis, and the Schema Registry have no authentication in this local stack. Postgres needs a
+# password and is reachable only from the other containers.
 x-app: &app
-  build:
-    context: .
-    dockerfile: docker/app.Dockerfile
-    args:
-      APP_UID: ${HOST_UID:-10001}
-      APP_GID: ${HOST_GID:-10001}
+  # only `serving` builds this image: Compose builds in parallel, and a second build of the same tag
+  # fails. No registry has it, so a service without the image has to say so instead of pulling it
   image: driftguard-app:dev
+  pull_policy: never
   env_file: .env
   environment: &app-env
     DATASET: ${DATASET:-cicids2017}
@@ -18,6 +16,8 @@ x-app: &app
     PREFECT_API_URL: http://prefect-server:4200/api
     SERVING_URL: http://serving:8001
     PROMETHEUS_URL: http://prometheus:9090
+    # empty: `strategy` in configs/retrain.yaml decides
+    RETRAIN_STRATEGY: ${RETRAIN_STRATEGY:-}
     DATA_DIR: /app/data
     OFFLINE_DIR: /app/data/offline
     RESULTS_DIR: /app/results
@@ -29,6 +29,10 @@ x-app: &app
     - ./results:/app/results
     - app_data:/app/data
   restart: unless-stopped
+
+# only for the services that read or write the decision log
+x-decision-log: &decision-log
+  DECISION_LOG_URL: postgresql+psycopg://driftguard:${POSTGRES_PASSWORD:?run make env to add POSTGRES_PASSWORD to .env}@postgres:5432/driftguard?connect_timeout=10
 
 x-healthcheck-http: &http-health
   interval: 10s
@@ -93,6 +97,22 @@ services:
       timeout: 5s
       retries: 5
 
+  # decision log, review queue, and the state of the retraining strategy
+  postgres:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_USER: driftguard
+      POSTGRES_DB: driftguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make env to add POSTGRES_PASSWORD to .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U driftguard -d driftguard"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
   mlflow:
     image: ghcr.io/mlflow/mlflow:v2.22.0
     command: >
@@ -150,6 +170,13 @@ services:
 
   serving:
     <<: *app
+    # the image of every application service
+    build:
+      context: .
+      dockerfile: docker/app.Dockerfile
+      args:
+        APP_UID: ${HOST_UID:-10001}
+        APP_GID: ${HOST_GID:-10001}
     command: ["uvicorn", "driftguard.serving.app:app", "--host", "0.0.0.0", "--port", "8001", "--workers", "1"]
     environment:
       <<: *app-env
@@ -169,7 +196,7 @@ services:
     <<: *app
     command: ["python", "-m", "driftguard.consumer.main"]
     environment:
-      <<: *app-env
+      <<: [*app-env, *decision-log]
       SERVICE_NAME: consumer
       METRICS_PORT: 9101
       STREAM_FEATURES_MODE: ${STREAM_FEATURES_MODE:-on}
@@ -206,17 +233,37 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9102/healthz')"]
       <<: *http-health
 
+  # lists held traffic and takes the verdicts on it
+  reviews:
+    <<: *app
+    command: ["uvicorn", "driftguard.decisions.api:app", "--host", "0.0.0.0", "--port", "8002", "--workers", "1"]
+    environment:
+      <<: [*app-env, *decision-log]
+      SERVICE_NAME: reviews
+    ports:
+      - "127.0.0.1:8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/healthz')"]
+      <<: *http-health
+
   orchestrator:
     <<: *app
     command: ["python", "-m", "driftguard.orchestrator.main"]
+    # a step that waits for a training run is given up and repeated after the restart
+    stop_grace_period: 40s
     environment:
-      <<: *app-env
+      <<: [*app-env, *decision-log]
       SERVICE_NAME: orchestrator
       METRICS_PORT: 9103
     ports:
       - "127.0.0.1:9103:9103"
     depends_on:
       kafka:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
       prefect-server:
         condition: service_healthy
@@ -250,7 +297,7 @@ services:
     restart: "no"
     command: ["python", "scripts/bootstrap.py"]
     environment:
-      <<: *app-env
+      <<: [*app-env, *decision-log]
       SERVICE_NAME: bootstrap
     volumes:
       - ./configs:/app/configs:ro
@@ -295,6 +342,7 @@ services:
 volumes:
   kafka_data:
   redis_data:
+  postgres_data:
   mlflow_data:
   prefect_data:
   prometheus_data:

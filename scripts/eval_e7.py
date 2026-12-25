@@ -29,7 +29,9 @@ def main() -> None:
     configure_logging("eval-e7", level="WARNING")
     config, breaks = load_config(CONFIGS / "e6.yaml"), load_config(CONFIGS / "e7.yaml")
     digests, tuning = {"e6": config.sha256, "e7": breaks.sha256}, load_results("e6_tuning")
-    check_tuned(tuning, True, digests)
+    # the recipe and the trial changed after this run (DECISIONS D-036 and D-037)
+    policy = load_config(REPO_ROOT / config["policy_config"]).data
+    check_tuned(tuning, True, digests, {"policy_config": policy})
     metrics = run_e7(
         config.data, breaks.data, tuning["metrics"], args.workers, threads=args.threads
     )

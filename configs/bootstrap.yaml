@@ -4,6 +4,9 @@ version: 1
 cicids2017:
   # Monday is benign-only, so the first attack day is included to give the model positives
   train_days: [monday, tuesday]
+  # an attack lasts about an hour here, so the label-driven strategies hold out shorter blocks than
+  # the ones in recovery_policy.yaml
+  holdout: {every: 5, block_minutes: 10}
 kyoto:
   train_years: [2006, 2007]
 holdout_fraction: 0.2

@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Callable
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -496,7 +497,8 @@ E6_ARMS = {
     "monthly_gated": "Monthly, ranking gate",
     "quarterly": "Quarterly, ranking gate",
     "error_triggered": "Error-triggered, ranking gate",
-    "drift_triggered": "Live policy (drift signals, PR-AUC gate)",
+    "error_triggered_hold": "Error-triggered with segment hold",
+    "drift_triggered": "Drift signals, PR-AUC gate",
     "policy": "Recovery policy",
     "policy_hold": "Recovery policy with segment hold",
 }
@@ -508,6 +510,11 @@ def _interval(comparison: dict[str, Any]) -> str:
         f"{comparison['difference']:+.4f} [{comparison['low']:+.4f}, {comparison['high']:+.4f}], "
         f"{comparison['verdict']}"
     )
+
+
+def _year_ms(year: int) -> int:
+    """Start of a year in epoch milliseconds."""
+    return int(datetime(int(year), 1, 1, tzinfo=UTC).timestamp() * 1000)
 
 
 def _median_days(values: list[float | None]) -> str:
@@ -601,6 +608,38 @@ def _still_helps_table(
             cells.append(f"{'yes' if item['helps'] else 'no'} ({values})")
         rows.append([f"Reviewers {reviewers}", *cells])
     return table(["", *(f"Worth {price} reviews" for price in prices)], rows)
+
+
+def _routes(started: int | None, routes: dict[str, dict[str, float]]) -> str:
+    """What the holds that started without labels contributed, next to the labelled ones."""
+    surge = routes["without_labels"]
+    number = "" if started is None else f"{started} of them started without labels. They "
+    return (
+        f"{number or 'Holds that started without labels '}sent {surge['share_of_reviews']:.1%} of "
+        f"the reviews and found {surge['share_of_avoided']:.1%} of the wrong decisions."
+    )
+
+
+def _e6_routes(events: list[dict[str, Any]], first_ms: int) -> str:
+    """The same from the events of one run, for holds that started and ended from a day on."""
+    started: dict[int, tuple[str, int]] = {}
+    counts = {name: [0, 0, 0] for name in ("surge", "labels")}
+    for event in events:
+        if event["kind"] == "hold":
+            started[event["part"]] = event["reason"], event["at_ms"]
+        elif event["kind"] == "release":
+            reason, at_ms = started.pop(event["part"])
+            if at_ms >= first_ms:
+                found = 1, event["evidence"]["reviews"], event["evidence"]["wrong"]
+                counts[reason] = [a + b for a, b in zip(counts[reason], found, strict=True)]
+    holds, reviews, wrong = (sum(side) for side in zip(*counts.values(), strict=True))
+    surge = {
+        "share_of_reviews": counts["surge"][1] / max(reviews, 1),
+        "share_of_avoided": counts["surge"][2] / max(wrong, 1),
+    }
+    return f"With the first seed {holds} holds ended. " + _routes(
+        counts["surge"][0], {"without_labels": surge}
+    )
 
 
 def _e6_setting(setting: dict[str, dict[str, Any]]) -> str:
@@ -708,6 +747,8 @@ def render_e6_recovery(doc: dict[str, Any]) -> str:
             "",
             _benefit_table(report["hold"]["variants"], {"real_years": years}),
             "",
+            _e6_routes(m["holds"], _year_ms(report["years"][0])),
+            "",
             "Does the hold still help when a wrong decision is worth more or fewer reviews, or "
             "when reviewers are worse? Net wrong decisions avoided per 1,000 events:",
             "",
@@ -728,6 +769,51 @@ def render_e6_recovery(doc: dict[str, Any]) -> str:
             "</details>",
         ]
     )
+
+
+def render_e6_tradeoff(doc: dict[str, Any]) -> str:
+    """
+    Render what the recovery policy saves and costs against error-triggered retraining.
+
+    Parameters
+    ----------
+    doc : dict[str, Any]
+        Results document of E6 with its `metrics` block.
+
+    Returns
+    -------
+    markdown : str
+        One table with a column per strategy.
+    """
+    m = doc["metrics"]
+    report, budget = m["periods"]["report"], f"{m['budget']:.0%}"
+    pair = ("error_triggered", "policy")
+    ours, theirs = (report["arms"][arm] for arm in pair)
+    against = report["against"]["error_triggered"]["policy"]
+    rows = [
+        ["Model changes", *(f"{row['model_changes']:.0f}" for row in (ours, theirs))],
+        ["Trainings", *(f"{row['trainings']:.0f}" for row in (ours, theirs))],
+        ["Labels used", *(f"{row['labels_used']:,.0f}" for row in (ours, theirs))],
+        ["Attacks caught at the served threshold", *(f"{r['recall']:.1%}" for r in (ours, theirs))],
+        [
+            "Normal events that raised an alarm",
+            *(f"{row['false_alarm_rate']:.1%}" for row in (ours, theirs)),
+        ],
+        ["ROC-AUC, difference", "", _interval(against["roc_auc"])],
+        [
+            f"Recall at {budget} false alarms, difference",
+            "",
+            _interval(against["recall_at_budget"]),
+        ],
+    ]
+    for day in report["breaks"]["policy"][0]:
+        runs = [[run[day] for run in report["breaks"][arm]] for arm in pair]
+        wrong = [sum(r["false_alarms"] + r["missed"] for r in side) / len(side) for side in runs]
+        rows.append(
+            [f"Wrong decisions in the 30 days from {day}", *(f"{value:,.0f}" for value in wrong)]
+        )
+    years = f"{report['years'][0]} to {report['years'][-1]}"
+    return table([years, "Error-triggered (default)", "Recovery policy"], rows)
 
 
 def _headline_e6(doc: dict[str, Any], reference: str = "monthly") -> str:
@@ -917,6 +1003,202 @@ def _headline_e7(doc: dict[str, Any]) -> str:
     )
 
 
+E8_ARMS = {
+    "default": "Default",
+    "recovery": "Recovery policy",
+    "before_fix": "Default before the fix",
+}
+E8_HOW = {"with_hold": "with segment hold", "alone": "without hold"}
+
+
+def _per_thousand(item: dict[str, float]) -> str:
+    """Wrong decisions per 1,000 events with their interval."""
+    return f"{item['wrong_per_1000_events']:.1f} [{item['low']:.1f}, {item['high']:.1f}]"
+
+
+def _change(item: dict[str, Any]) -> str:
+    """Difference per 1,000 events with its interval and verdict."""
+    values = f"{item['difference']:+.1f} [{item['low']:+.1f}, {item['high']:+.1f}]"
+    return f"{values}, {item['verdict']}"
+
+
+def render_e8_default_strategy(doc: dict[str, Any]) -> str:
+    """
+    Render E8: the default strategy against the recovery policy and against itself before the fix.
+
+    Parameters
+    ----------
+    doc : dict[str, Any]
+        Results document (`results/<name>.json`) with its `metrics` block.
+
+    Returns
+    -------
+    markdown : str
+        One table each for the errors after a break, the differences between the arms, their speed
+        and cost, and the benefit of the segment hold with its sensitivity.
+    """
+    m = doc["metrics"]
+    groups = {name: title for name, title in E7_KINDS.items() if name in m["after_break"]}
+    errors, against = [], []
+    for how, note in E8_HOW.items():
+        for arm, title in E8_ARMS.items():
+            items = [m["after_break"][name]["arms"][arm][how] for name in groups]
+            errors.append([f"{title}, {note}", *(_per_thousand(item) for item in items)])
+    for how, note in E8_HOW.items():
+        for arm, title in E8_ARMS.items():
+            if arm != m["default"]:
+                items = [m["after_break"][name]["against"][arm][how] for name in groups]
+                label = f"Default minus {title[0].lower()}{title[1:]}, both {note}"
+                against.append([label, *(_change(item) for item in items)])
+    holds = [m["after_break"][name]["hold_alone"] for name in groups]
+    against.append(["Default with minus without segment hold", *(_change(item) for item in holds)])
+    speed = []
+    for arm, title in E8_ARMS.items():
+        cost = m["costs"][arm]
+        alone, held = (m["reactions"][arm][how] for how in ("alone", "with_hold"))
+        missing = [f"{item['no_useful_action']['value']:.0%}" for item in (held, alone)]
+        speed.append(
+            [
+                title,
+                f"{fmt(held['mean_days_to_useful_action'], 1)} / "
+                f"{fmt(alone['mean_days_to_useful_action'], 1)}",
+                " / ".join(missing),
+                f"{alone['quiet_actions_per_100_days']:.2f}",
+                f"{cost['trainings']:.2f} / {cost['model_changes']:.2f}",
+                f"{cost['labels_used']:,.0f}",
+            ]
+        )
+    causes = m["causes"]
+    harmful = m["reactions"][m["default"]]["alone"]["harmful_breaks"]
+    columns = [f"{title} ({m['after_break'][name]['scenarios']})" for name, title in groups.items()]
+    titles = {"injected": "test scenarios"}
+    return "\n".join(
+        [
+            f"{sum(m['test_scenarios'].values())} scenarios with unused seeds. Wrong decisions "
+            f"(false alarms and missed attacks) per 1,000 events in the {m['break_days']} days "
+            "after the break, with a 95% interval over scenarios:",
+            "",
+            table(["", *columns], errors),
+            "",
+            "Differences on the same scenarios, per 1,000 events:",
+            "",
+            table(["", *columns], against),
+            "",
+            f"Speed on the {harmful} harmful breaks and cost per scenario of "
+            f"{m['events_per_scenario']:,.0f} events:",
+            "",
+            table(
+                [
+                    "",
+                    f"Mean days to a useful action ({m['break_days']} if none), with / without "
+                    "hold",
+                    "No useful action, with / without hold",
+                    "Resets and retrainings per 100 quiet days",
+                    "Trainings / model changes",
+                    "Labels used",
+                ],
+                speed,
+            ),
+            "",
+            f"The default names the changed segment first in {_percent(causes['first'])} of the "
+            f"breaks: {_percent(causes['without_labels'])} without labels and "
+            f"{_percent(causes['with_labels'])} by a labelled hold or at a retraining.",
+            "",
+            "What the reviews beside the default are worth when 5 of them cost as much as one "
+            "wrong decision:",
+            "",
+            _benefit_table(m["variants"], titles),
+            "",
+            _routes(None, m["routes"]),
+            "",
+            "Does the hold still help when a wrong decision is worth more or fewer reviews, or "
+            "when reviewers are worse? Net wrong decisions avoided per 1,000 events:",
+            "",
+            _still_helps_table(m["still_helps"], titles),
+        ]
+    )
+
+
+def _headline_e8(doc: dict[str, Any]) -> str:
+    m = doc["metrics"]
+    every = m["after_break"]["all"]
+    ours, theirs = (every["arms"][arm]["with_hold"] for arm in (m["default"], "recovery"))
+    days = fmt(m["reactions"][m["default"]]["with_hold"]["mean_days_to_useful_action"], 1)
+    return (
+        f"{every['scenarios']} injected breaks with unused seeds: {_per_thousand(ours)} wrong "
+        f"decisions per 1,000 events in the {m['break_days']} days after a break, instead of "
+        f"{_per_thousand(theirs)} with the recovery policy; {days} days to a useful action on "
+        f"harmful breaks ({m['break_days']} if none)"
+    )
+
+
+def render_e8_diagnostic(doc: dict[str, Any]) -> str:
+    """
+    Render the replay of the seen years with the fixed strategies, marked as a diagnostic.
+
+    Parameters
+    ----------
+    doc : dict[str, Any]
+        Results document (`results/<name>.json`) with its `metrics` block.
+
+    Returns
+    -------
+    markdown : str
+        One table for the arms, one for the differences, one per break, and one for the hold.
+    """
+    m = doc["metrics"]
+    years, budget = f"{m['years'][0]} to {m['years'][-1]}", f"{m['budget']:.0%}"
+    arms = [arm for arm in E6_ARMS if arm in m["arms"]]
+    rows = [
+        [
+            E6_ARMS[arm],
+            row["roc_auc"],
+            row["recall_at_budget"],
+            f"{row['false_alarm_rate']:.1%} ({row['false_alarms']:,.0f})",
+            row["recall"],
+            f"{row['model_changes']:.1f} / {row['trainings']:.1f}",
+            f"{row['labels_used']:,.0f} / {row['reviews']:,.0f}",
+        ]
+        for arm, row in ((arm, m["arms"][arm]) for arm in arms)
+    ]
+    ranking = ["ROC-AUC", f"Recall at {budget} false alarms"]
+    against = [
+        [
+            f"Error-triggered minus {E6_ARMS[reference].lower()}",
+            *(_interval(compared[value]) for value in (*E6_RANKING, *E6_SERVED)),
+        ]
+        for reference, compared in m["against"].items()
+    ]
+    return "\n".join(
+        [
+            f"**Diagnostic, not a test.** {years} had been seen, and August 2014 suggested the "
+            f"changes that are replayed here. Mean over months and {len(m['seeds'])} seeds:",
+            "",
+            table(
+                [
+                    "Arm",
+                    *ranking,
+                    "False alarms served: share of normal events (count)",
+                    "Recall served",
+                    "Model changes / trainings",
+                    "Labels used / reviews",
+                ],
+                rows,
+                digits=3,
+            ),
+            "",
+            table(["", *ranking, "False alarms served", "Recall served"], against),
+            "",
+            *_e6_break_tables(m["breaks"], arms),
+            "The segment hold beside error-triggered retraining:",
+            "",
+            _benefit_table(m["hold"]["variants"], {"real_years": years}),
+            "",
+            _routes(None, m["routes"]),
+        ]
+    )
+
+
 RENDERERS: dict[str, tuple[str, Renderer | None]] = {
     "e1_model_quality": ("make eval-e1", render_e1_model_quality),
     "e2_drift_detection": ("make benchmark-drift", render_e2_drift_detection),
@@ -926,8 +1208,15 @@ RENDERERS: dict[str, tuple[str, Renderer | None]] = {
     "e4_adaptation": ("make eval-e4", render_e4_adaptation),
     "e3b_k8s_autoscaling": ("make loadtest-k8s", render_e3b),
     "e6_recovery": ("make eval-e6", render_e6_recovery),
+    "e6_tradeoff": ("make eval-e6", render_e6_tradeoff),
     "e7_injected_breaks": ("make eval-e7", render_e7_injected_breaks),
+    "e8_default_strategy": ("make eval-e8", render_e8_default_strategy),
+    "e8_diagnostic": ("make eval-e8-diagnostic", render_e8_diagnostic),
 }
+
+
+# blocks that show part of another results file
+SOURCES = {"e6_tradeoff": "e6_recovery"}
 
 
 # each headline row: (guarantee, results name, make target, extractor returning the value text)
@@ -961,6 +1250,12 @@ HEADLINE_ROWS: list[tuple[str, str, str, Callable[[dict[str, Any]], str]]] = [
         "e4_adaptation",
         "make eval-e4",
         _headline_e4,
+    ),
+    (
+        "Default retraining strategy with segment hold on unused injected breaks",
+        "e8_default_strategy",
+        "make eval-e8",
+        _headline_e8,
     ),
     (
         "Recovery policy versus monthly retraining",
@@ -1060,7 +1355,7 @@ def render_block(name: str, results_dir: Path) -> str:
     if name == "headline":
         return render_headline(results_dir)
     _, renderer = RENDERERS.get(name, ("", None))
-    doc = load_results(name, results_dir)
+    doc = load_results(SOURCES.get(name, name), results_dir)
     if doc is None or renderer is None:
         return ""
     return renderer(doc) + "\n\n" + provenance(doc)

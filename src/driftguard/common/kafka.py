@@ -9,6 +9,12 @@ from driftguard.data.schemas import PARTITIONS, topic_name
 # ============= Constants =============
 
 logger = get_logger("kafka")
+MIB = 1 << 20
+# most bytes that a partition keeps; a full replay would otherwise fill the disk. A consumer that
+# falls further behind than this loses events, long after the ConsumerLagHigh alert
+RETENTION_BYTES = {"flows": 512 * MIB, "predictions": 256 * MIB, "labels": 128 * MIB}
+# only closed segments are deleted, so they have to be much smaller than the limit
+SEGMENT_BYTES = 32 * MIB
 
 
 # ============= Client configs =============
@@ -75,6 +81,8 @@ def consumer_config(bootstrap: str, group_id: str, client_id: str, **overrides: 
         "partition.assignment.strategy": "cooperative-sticky",
         "session.timeout.ms": 45000,
         "max.poll.interval.ms": 300000,
+        # a topic that is created after the service has started is found within half a minute
+        "topic.metadata.refresh.interval.ms": 30000,
     }
     config.update(overrides)
     return config
@@ -95,9 +103,17 @@ def desired_topics(datasets: tuple[str, ...]) -> dict[str, int]:
     return topics
 
 
+def topic_config(name: str) -> dict[str, str]:
+    """Size limit of a topic; topics without one keep the default of the broker."""
+    limit = RETENTION_BYTES.get(name.split(".")[0])
+    if limit is None:
+        return {}
+    return {"retention.bytes": str(limit), "segment.bytes": str(SEGMENT_BYTES)}
+
+
 def ensure_topics(bootstrap: str, datasets: tuple[str, ...], replication: int = 1) -> list[str]:
     """
-    Create missing topics with the partition counts in `PARTITIONS`.
+    Create missing topics with the partition counts in `PARTITIONS` and the size limits above.
 
     Parameters
     ----------
@@ -117,7 +133,9 @@ def ensure_topics(bootstrap: str, datasets: tuple[str, ...], replication: int = 
     existing = set(admin.list_topics(timeout=10).topics)
     wanted = desired_topics(datasets)
     new = [
-        NewTopic(name, num_partitions=parts, replication_factor=replication)
+        NewTopic(
+            name, num_partitions=parts, replication_factor=replication, config=topic_config(name)
+        )
         for name, parts in wanted.items()
         if name not in existing
     ]

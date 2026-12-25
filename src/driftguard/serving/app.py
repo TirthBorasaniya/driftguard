@@ -1,17 +1,15 @@
 """FastAPI serving router: `/score`, `/score/shadow`, health, metrics, and admin API."""
 
-import hmac
 from contextlib import asynccontextmanager
-from typing import Annotated
 
 import numpy as np
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, field_validator
 
+from driftguard.common.auth import token_check
 from driftguard.common.config import load_config
 from driftguard.common.logging import configure_logging, get_logger
-from driftguard.common.secrets import secret_problem
 from driftguard.common.settings import Settings, get_settings
 from driftguard.serving import admin
 from driftguard.serving.model_store import AliasWatcher, ModelStore
@@ -121,15 +119,7 @@ def create_app(
 
     app = FastAPI(title="DriftGuard serving", version="2.0.0", lifespan=lifespan)
 
-    def require_token(authorization: Annotated[str | None, Header()] = None) -> None:
-        """Reject requests without a valid admin bearer token."""
-        expected = settings.admin_token.get_secret_value()
-        problem = secret_problem(expected)
-        if problem:
-            raise HTTPException(503, f"admin API disabled: ADMIN_TOKEN is {problem}")
-        supplied = (authorization or "").removeprefix("Bearer ").strip()
-        if not hmac.compare_digest(supplied.encode(), expected.encode()):
-            raise HTTPException(401, "invalid admin token")
+    require_token = token_check(settings.admin_token.get_secret_value())
 
     def check_dataset(dataset: str) -> None:
         """Reject requests for a dataset this router does not serve."""

@@ -283,6 +283,48 @@ def model_lifecycle() -> dict:
                 16,
                 "percentunit",
             ),
+            panel(
+                7,
+                "Strategy and segment hold: actions",
+                [(f"increase(driftguard_strategy_actions_total{{{DS}}}[1h])", "{{kind}}")],
+                0,
+                24,
+            ),
+            panel(
+                8,
+                "Reviews: waiting, and held parts of the traffic",
+                [
+                    (f"driftguard_reviews_open{{{DS}}}", "waiting"),
+                    (f"driftguard_held_parts{{{DS}}}", "held parts"),
+                ],
+                12,
+                24,
+            ),
+            panel(
+                9,
+                "Decision log per second",
+                [
+                    (f"sum(rate(driftguard_decisions_recorded_total{{{DS}}}[5m]))", "recorded"),
+                    (f"sum(rate(driftguard_decision_repeats_total{{{DS}}}[5m]))", "repeats"),
+                    (
+                        "sum by (reason) (rate(driftguard_decision_log_failures_total"
+                        f"{{{DS}}}[5m]))",
+                        "failed: {{reason}}",
+                    ),
+                ],
+                0,
+                32,
+                "ops",
+            ),
+            panel(
+                10,
+                "Event time judged by the strategy",
+                [(f"driftguard_strategy_day_seconds{{{DS}}} * 1000", "day")],
+                12,
+                32,
+                "dateTimeAsIso",
+                kind="stat",
+            ),
         ],
     )
 

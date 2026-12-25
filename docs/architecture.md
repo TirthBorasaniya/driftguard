@@ -9,18 +9,23 @@ break another. This document explains why each component exists and which guaran
    label to `labels.<dataset>.v1` after a delay measured in events. Flows carry no label.
 2. The **scoring consumer** (group `driftguard-scoring`, manual commits, cooperative-sticky
    assignment) decodes, validates, claims idempotency keys, computes stream features, writes Feast
-   rows, calls the serving router, and produces `predictions.v1`. It commits offsets only after the
-   predictions are flushed.
+   rows, calls the serving router, marks events of held parts for review, and produces
+   `predictions.v1`. It commits offsets only after the predictions are flushed.
 3. The **serving router** scores batches with ONNX Runtime. In shadow mode the challenger scores
    the same batch through `/score/shadow`; in canary mode a SHA-256 hash of the event id sends a
    fixed share to the challenger.
-4. The **monitor** reads flows, predictions, and labels, closes windows, computes drift signals,
-   applies the policy, and emits `drift.events`.
-5. The **orchestrator** consumes drift events and submits the Prefect retraining deployment
-   without waiting. Its rollout controller reads predictions and labels, runs the shadow gate and
-   the canary guardrails, and moves MLflow aliases.
-6. The **training flow** builds the newest labeled window, validates it, trains, exports ONNX,
-   evaluates champion and challenger on the same holdout, and registers the challenger.
+4. The **decision writer**, a thread of the consumer service with a consumer group of its own, copies
+   predictions and labels into Postgres and commits its offsets after the transaction.
+5. The **orchestrator** runs the retraining strategy. For every finished day of event time it reads the
+   labelled decisions, judges the serving model or a running trial, asks for a training run when the
+   errors are past a limit, and moves MLflow aliases. The segment hold beside it publishes the parts
+   of the traffic that go to review.
+6. The **training flow** builds the newest labelled window, validates it, trains, sets the threshold on
+   the scores of the exported model, and registers the version. It decides nothing.
+7. The **review API** lists held events, takes the verdicts, and reports the final decision of an event.
+8. The **monitor** reads flows, predictions, and labels, closes windows, computes drift signals, and
+   emits `drift.events`. They are recorded; with the `drift_signals` strategy they also start a
+   retraining, and the rollout controller then runs a PR-AUC gate and the canary stage.
 
 ## Why each service
 
@@ -28,11 +33,13 @@ break another. This document explains why each component exists and which guaran
 |---|---|---|
 | Kafka | Durable ordered log; consumers resume after a crash | At-least-once processing |
 | Schema Registry | Versioned Avro contracts with BACKWARD compatibility | Safe schema evolution |
-| Redis | Shared low-latency state: Feast online store, idempotency keys, window state, rollout and pause flags | Effectively-once scoring, stream features |
+| Redis | Shared low-latency state: Feast online store, idempotency keys, window state, rollout and pause flags, held parts and their daily counters | Effectively-once scoring, stream features |
+| Postgres | Exact state that must survive a crash: decisions, labels, reviews, the strategy's state and its actions | One decision per event, no repeated or forgotten step |
 | Consumer | Scoring path with no training code and no blocking on retraining | Throughput during retraining |
 | Serving router | Alias-based model loading, shadow and canary routing, admin API | Gated promotion, one-command rollback |
 | Monitor | Windowed signals and a versioned policy | Drift detection with known delay and false-alarm rate |
-| Orchestrator | Debounced triggers, shadow gate, canary guardrails | No model serves without passing the gate |
+| Orchestrator | Retraining strategy, trials, segment hold | No model serves without winning a trial |
+| Review API | One place for people to decide held events | One verdict per event |
 | Prefect server and worker | Runs training outside the scoring path with a concurrency limit | Bounded retraining |
 | MLflow | Registry with aliases, tags, and run history | Reversible model changes |
 | Prometheus and Grafana | Metrics, alerts, dashboards, and the canary guardrail queries | Observability |
@@ -52,7 +59,48 @@ whose lease expired is reclaimed, so events claimed by a crashed consumer are sc
 successor. Idempotency keys absorb redelivery after a rebalance, which is what makes lag-based
 autoscaling safe.
 
+## One decision per event
+
+A consumer that dies after publishing a batch and before marking it done scores that batch again, and
+by then another model may serve. Both predictions have the event id as their key, so they are in the
+same partition in the order in which they were published. The decision writer inserts with a unique key
+on the event id and keeps the first one, together with its label and its place in the review queue.
+Strategy, trials, and reviews read the log, so a repeat cannot count twice.
+
+The consumer never waits for Postgres. While the database is down, the writer repeats its batch, and
+predictions stay in Kafka up to the size limit of the topic.
+
+## A step of the strategy
+
+1. **When.** The writer notes the newest event time and label time that each partition has delivered.
+   A day is finished once every partition has passed it, or the newest event is a day ahead.
+2. **Decide.** The strategy reads the labels that arrived since its last step, feeds a running trial,
+   and decides. If it retrains, it waits until the offline store has the newest labels too, asks for
+   the training run of that day, and waits for the result. The hold compares the traffic of the day
+   with the days before the model served, and counts verdicts and labelled errors.
+3. **Save.** The state after the step, the actions with their evidence, and the used verdicts go into
+   Postgres in one transaction.
+4. **Reconcile.** Champion alias, threshold, challenger alias, rollout mode, and held parts are brought
+   in line with the saved state. The same happens at every start and every few seconds.
+
+A crash before the save repeats the step with the same data; the training run is found by its id. A
+crash after it repeats only the last part. A champion that is neither the wanted one nor the one set
+last was put there by a person, and the strategy goes on from it.
+
 ## Model lifecycle
+
+With a label-driven strategy (`error_triggered` or `recovery`):
+
+```mermaid
+stateDiagram-v2
+  [*] --> Serving
+  Serving --> Trial: errors past a limit, candidate trained, answers in shadow
+  Trial --> Serving: candidate loses or is no better
+  Trial --> Probation: candidate wins and serves, the replaced model answers in shadow
+  Probation --> Serving: 14 days pass, or the replaced model wins and returns
+```
+
+With `drift_signals`:
 
 ```mermaid
 stateDiagram-v2
@@ -65,25 +113,25 @@ stateDiagram-v2
   ChampionOnly --> ChampionOnly: rollback restores previous_champion
 ```
 
-## Recovery policy (offline)
+## Strategies and the segment hold
 
-`driftguard.recovery` holds a second policy that so far runs only in the E6 replay. It reads labelled
-decisions from the decision log instead of drift signals:
+`driftguard.recovery` holds everything that decides about a model, without any transport:
 
 1. `segments` names the traffic type of an event from columns that the source config lists.
-2. `controller` compares the false-alarm and miss rates of the serving model with its limits, waits
-   until an excursion is confirmed, and explains it by segment.
-3. It then resets the threshold, or trains a candidate and starts a `trial` against the serving
-   model, and it can bring the replaced model back. When it runs out of evidence or time it asks a
-   person.
+2. `controller` has the strategies. They compare the false-alarm and miss rates of the serving model
+   with its limits and explain a change by segment. `ErrorTriggered` retrains at once. The
+   `RecoveryController` first waits for a confirmation, then tries a new threshold, and asks a person
+   when evidence or time runs out.
+3. `trial` compares a candidate with the serving model, and later the replaced model with the new one:
+   their ranking, and their decisions at the thresholds in use.
+4. `hold` names a suspicious part of the traffic from the mix of segments and scores, which needs no
+   labels, or from labelled errors. It releases the part when the verdicts are good or another model
+   serves. It changes nothing that the strategy sees.
 
-The controller talks to its surroundings through four calls (read labelled decisions, train, score,
-deploy), so the replay and a live service can share it.
-
-A `hold` runs beside it. It watches the mix of segments and scores, which needs no labels, sends one
-suspicious part of the traffic to review under a daily cap, and releases it when the verdicts are
-good or another model serves. It takes only counts, verdicts, and labelled decisions, and it changes
-nothing that the controller sees. See D-028 to D-034 and `docs/evaluation-protocol.md`.
+A strategy talks to its surroundings through a few calls (read labelled decisions, train, score,
+deploy). `benchmark.replay` implements them for a recorded stream and `orchestrator.strategy` for the
+live services, so E6 to E8 measure the code that runs. See D-028 to D-040 and
+`docs/evaluation-protocol.md`.
 
 ## Kubernetes
 
@@ -91,4 +139,4 @@ The same images run on kind. Strimzi runs Kafka in KRaft mode with the topics as
 resources. A KEDA ScaledObject scales the consumer deployment from 1 to 6 replicas (the partition
 count) on lag with a threshold of 5,000. Serving runs two replicas with a PodDisruptionBudget and a
 CPU HPA. ServiceMonitors, a PrometheusRule, and a dashboards ConfigMap come from the same files as
-the Compose stack.
+the Compose stack. The chart has no Postgres, so it sets `RETRAIN_STRATEGY=drift_signals`.

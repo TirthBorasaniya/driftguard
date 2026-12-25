@@ -39,6 +39,8 @@ predictions.db*
 /recordings/
 /logs/
 *.log
+# written by a running stack
+/results/promotions.jsonl
 
 # Python
 __pycache__/

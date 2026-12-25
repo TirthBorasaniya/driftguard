@@ -6,12 +6,21 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 # ============= Constants =============
 
 CHAMPION, CHALLENGER, PREVIOUS = "champion", "challenger", "previous_champion"
 ALIASES = (CHAMPION, CHALLENGER, PREVIOUS)
 MODEL_FILE, FEATURES_FILE, REFERENCE_FILE = "model.onnx", "features.json", "reference.parquet"
+# recall and errors per segment at the threshold; only models of the shared recipe have it
+QUALITY_FILE = "quality.json"
+
+
+# MLflow error codes for an unknown model and for an alias that is not set
+NOT_SET = ("RESOURCE_DOES_NOT_EXIST", "INVALID_PARAMETER_VALUE")
+# tag that a version gets last, once everything else about it is stored
+COMPLETE = "complete"
 
 
 def model_name(dataset: str) -> str:
@@ -44,6 +53,18 @@ class Registry(Protocol):
         """Resolve an alias to a model version, or None."""
         ...
 
+    def get_version(self, name: str, version: str) -> ModelRef:
+        """A model version by its number."""
+        ...
+
+    def find_trigger(self, name: str, trigger_id: str) -> str | None:
+        """Version that the training run of this trigger registered, or None."""
+        ...
+
+    def set_threshold(self, name: str, version: str, threshold: float) -> None:
+        """Change the decision threshold that is stored with a model version."""
+        ...
+
     def set_alias(self, name: str, alias: str, version: str) -> None:
         """Point an alias at a model version."""
         ...
@@ -58,25 +79,68 @@ class Registry(Protocol):
 
 
 class MlflowRegistry:
-    """Registry backed by an MLflow tracking server."""
+    """
+    Registry backed by an MLflow tracking server.
+
+    Parameters
+    ----------
+    tracking_uri : str
+        Address of the server that every service uses.
+
+    Raises
+    ------
+    ValueError
+        If this is a database or a folder. MLflow would open a second registry there, and an alias
+        that is moved in one of them changes nothing in the other.
+    """
 
     def __init__(self, tracking_uri: str):
         import mlflow
         from mlflow import MlflowClient
 
+        scheme = urlsplit(tracking_uri).scheme
+        if scheme not in ("http", "https"):
+            raise ValueError(
+                "MLFLOW_TRACKING_URI must be the http address of the MLflow server that every "
+                "service uses (http://localhost:5000 for the local stack), not "
+                f"{scheme or 'a path'}; check .env and the shell"
+            )
         mlflow.set_tracking_uri(tracking_uri)
         mlflow.set_registry_uri(tracking_uri)
         self.client = MlflowClient(tracking_uri=tracking_uri, registry_uri=tracking_uri)
 
     def get_alias(self, name: str, alias: str) -> ModelRef | None:
-        """Resolve an alias, or None when it is not set."""
+        """
+        Resolve an alias, or None when it is not set.
+
+        Any other failure is raised. A registry that cannot be reached says nothing about the alias,
+        and a caller that took it for a removed one would unload the served model.
+        """
         from mlflow.exceptions import MlflowException
 
         try:
             version = self.client.get_model_version_by_alias(name, alias)
-        except MlflowException:
+        except MlflowException as exc:
+            if exc.error_code not in NOT_SET:
+                raise
             return None
         return ModelRef(name, str(version.version), dict(version.tags or {}), version.source)
+
+    def get_version(self, name: str, version: str) -> ModelRef:
+        """A model version by its number."""
+        found = self.client.get_model_version(name, version)
+        return ModelRef(name, str(found.version), dict(found.tags or {}), found.source)
+
+    def find_trigger(self, name: str, trigger_id: str) -> str | None:
+        """Version that the training run of this trigger registered, or None."""
+        query = f"name = '{name}' and tag.trigger_id = '{trigger_id}'"
+        # a version without its last tag comes from a run that died while it registered the model
+        found = [v for v in self.client.search_model_versions(query) if COMPLETE in (v.tags or {})]
+        return str(max(int(v.version) for v in found)) if found else None
+
+    def set_threshold(self, name: str, version: str, threshold: float) -> None:
+        """Change the decision threshold that is stored with a model version."""
+        self.client.set_model_version_tag(name, version, "threshold", str(threshold))
 
     def set_alias(self, name: str, alias: str, version: str) -> None:
         """Point an alias at a version."""
@@ -88,8 +152,9 @@ class MlflowRegistry:
 
         try:
             self.client.delete_registered_model_alias(name, alias)
-        except MlflowException:
-            return
+        except MlflowException as exc:
+            if exc.error_code not in NOT_SET:
+                raise
 
     def download(self, ref: ModelRef, dst: Path) -> Path:
         """Download the version's model directory (ONNX, features, reference sample)."""
@@ -150,7 +215,7 @@ class MlflowRegistry:
             # already registered
             self.client.create_registered_model(name)
         version = self.client.create_model_version(name, source, run_id=run.info.run_id)
-        for key, value in tags.items():
+        for key, value in [*tags.items(), (COMPLETE, "true")]:
             self.client.set_model_version_tag(name, version.version, key, str(value))
         return str(version.version)
 

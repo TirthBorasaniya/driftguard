@@ -1,6 +1,8 @@
-# Recovery policy: when to wait, reset the threshold, retrain, roll back, or ask a person
-# (DECISIONS D-029). E6 replays it offline; the live stack still uses drift_policy.yaml.
-version: 1
+# Settings of the label-driven retraining strategies; `strategy` in retrain.yaml chooses one of them
+# (DECISIONS D-029 and D-038). Both use the budget, windows, limits, trials, probation, and training
+# recipe below. Only the recovery strategy uses `wait.confirm_days` and
+# `refusals_before_escalation`.
+version: 2
 # share of normal events that may raise an alarm; thresholds are set at this budget
 false_alarm_budget: 0.01
 # a window is judged once it holds this many labelled events of each class from the serving model
@@ -9,7 +11,7 @@ window: {min_rows_per_class: 200, max_rows_per_class_per_day: 500}
 # rate itself is back inside
 limits:
   false_alarm_rate: 0.03
-  # largest accepted drop below the model's recall on its held-out days
+  # largest accepted drop below the model's recall in its held-out hours
   recall_drop: 0.05
 wait:
   # days outside the limits before the policy acts; one that ends sooner is recorded as a burst
@@ -17,7 +19,13 @@ wait:
   # longest wait for labels or for a comparison, and the pause after asking a person
   max_days: 14
 # a trial looks at its events at most twice: at the first and at the second row count
-gate: {min_rows_per_class: 200, max_rows_per_class: 1000, resamples: 2000, confidence: 0.975}
+gate:
+  min_rows_per_class: 200
+  max_rows_per_class: 1000
+  resamples: 2000
+  confidence: 0.975
+  # besides the ranking, compare the wrong decisions at the thresholds in use (DECISIONS D-037)
+  check_decisions: true
 # refused models during one excursion before a person is asked
 refusals_before_escalation: 2
 # days the replaced model stays available for a rollback
@@ -25,5 +33,6 @@ probation_days: 14
 training:
   window_days: 365
   max_rows_per_class: 120000
-  # one day in this many is held out to set the threshold and the reference recall
-  holdout_every_days: 5
+  # one hour in five sets the threshold and the reference recall, the others teach the model;
+  # blocks far shorter than a day let it learn from every day, also the newest (D-036)
+  holdout: {every: 5, block_minutes: 60}

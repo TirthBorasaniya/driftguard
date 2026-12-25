@@ -9,7 +9,13 @@ repos:
     hooks:
       - id: end-of-file-fixer
       - id: trailing-whitespace
+      # a results file may hold every setting of a run; everything else stays small
       - id: check-added-large-files
+        name: check for large results files
+        files: ^results/
+        args: ["--maxkb=1024"]
+      - id: check-added-large-files
+        exclude: ^results/
         args: ["--maxkb=500"]
   - repo: https://github.com/Yelp/detect-secrets
     rev: v1.5.0

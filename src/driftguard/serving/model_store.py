@@ -4,7 +4,7 @@ import json
 import tempfile
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -112,7 +112,7 @@ class ModelStore:
         Returns
         -------
         changed : list of str
-            Aliases whose model was swapped or removed.
+            Aliases whose model or threshold was swapped or removed.
         """
         changed = []
         name = model_name(self.dataset)
@@ -129,6 +129,12 @@ class ModelStore:
                     changed.append(alias)
                 continue
             if current is not None and current.version == ref.version:
+                if current.threshold != ref.threshold:
+                    # a strategy moved the threshold of the served version
+                    with self._lock:
+                        self._models[alias] = replace(current, threshold=ref.threshold)
+                    logger.info("threshold_changed", alias=alias, version=ref.version)
+                    changed.append(alias)
                 continue
             with tempfile.TemporaryDirectory() as tmp:
                 model_dir = self.registry.download(ref, Path(tmp))

@@ -21,6 +21,7 @@ from driftguard.common.mlflow_client import (
 )
 from driftguard.common.promotions import read_promotions
 from driftguard.common.settings import REPO_ROOT, get_settings
+from driftguard.recovery.strategies import DRIFT_SIGNALS
 from driftguard.serving.admin import set_mode
 
 # ============= Constants =============
@@ -94,12 +95,12 @@ def wall_to_event_time(ts_iso: str, progress: list[tuple[int, int]]) -> int | No
 
 
 def compose(*args: str, dataset: str) -> None:
-    """Run docker compose with DATASET set for the app services."""
+    """Run docker compose for one dataset, with the drift-signal strategy that E4 measures."""
     subprocess.run(
         ["docker", "compose", *args],
         check=True,
         cwd=REPO_ROOT,
-        env={**os.environ, "DATASET": dataset},
+        env={**os.environ, "DATASET": dataset, "RETRAIN_STRATEGY": DRIFT_SIGNALS},
     )
 
 

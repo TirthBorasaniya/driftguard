@@ -1,6 +1,7 @@
 """Static checks of the application image and Compose wiring (no container runtime needed)."""
 
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,37 @@ import yaml
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = (ROOT / "docker" / "app.Dockerfile").read_text()
+SERVICES = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]
 DEFAULT_UID = 10001
+# stand-ins for the commands of the step that creates the service user. The base image has a group
+# with id 20 (dialout), which is also the group of every macOS user
+COMMANDS = """
+echo dialout:x:20: > groups
+uv() { :; }
+mkdir() { :; }
+getent() { grep "^[^:]*:x:$2:" groups; }
+groupadd() { echo "$3:x:$2:" >> groups; }
+useradd() { getent group "$5" > /dev/null && echo "$6:x:$3:$5" > users; }
+id_of() { case "$1" in *[!0-9]*) grep "^$1:" "$2" | cut -d: -f3 ;; *) echo "$1" ;; esac; }
+chown() {
+    uid=$(id_of "${2%%:*}" users) gid=$(id_of "${2#*:}" groups)
+    [ "$uid" ] && [ "$gid" ] || { echo "chown: invalid owner: $2" >&2; return 1; }
+    echo "$uid:$gid $3" > owner
+}
+"""
+
+
+def create_user(folder, uid, gid):
+    """Run the image's own command for the service user with these ids, without an image."""
+    lines = DOCKERFILE.replace("\\\n", " ").splitlines()
+    step = next(line for line in lines if line.startswith("RUN ") and "useradd" in line)
+    return subprocess.run(
+        ["sh", "-c", COMMANDS + step.removeprefix("RUN ")],
+        cwd=folder,
+        env={"PATH": "/usr/bin:/bin", "APP_UID": str(uid), "APP_GID": str(gid)},
+        capture_output=True,
+        text=True,
+    )
 
 
 def test_service_user_takes_the_host_uid_and_gid_through_build_args():
@@ -19,9 +50,34 @@ def test_service_user_takes_the_host_uid_and_gid_through_build_args():
     assert re.search(rf"^ARG APP_GID={DEFAULT_UID}$", DOCKERFILE, re.M)
     assert '--uid "${APP_UID}"' in DOCKERFILE and '--gid "${APP_GID}"' in DOCKERFILE
     assert "--uid 10001" not in DOCKERFILE
-    compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
-    args = compose["x-app"]["build"]["args"]
-    assert args == {"APP_UID": "${HOST_UID:-10001}", "APP_GID": "${HOST_GID:-10001}"}
+    builds = [service["build"] for service in SERVICES.values() if "build" in service]
+    ids = {"APP_UID": "${HOST_UID:-10001}", "APP_GID": "${HOST_GID:-10001}"}
+    assert builds and all(build["args"] == ids for build in builds)
+
+
+@pytest.mark.parametrize(("uid", "gid"), [(501, 20), (1001, 1001), (DEFAULT_UID, DEFAULT_UID)])
+def test_the_service_user_owns_the_application_with_every_host_id(tmp_path, uid, gid):
+    """
+    Regression: the image can have a group with the host's gid under another name, as on macOS. No
+    group is created then, and `chown driftguard:driftguard` ended the build.
+    """
+    done = create_user(tmp_path, uid, gid)
+    assert done.returncode == 0, done.stderr
+    assert (tmp_path / "users").read_text() == f"driftguard:x:{uid}:{gid}\n"
+    assert (tmp_path / "owner").read_text() == f"{uid}:{gid} /app\n"
+
+
+def test_one_service_builds_the_image_that_all_of_them_run():
+    """
+    Regression: every service had a build section for the same tag. `docker compose up --build`
+    builds in parallel, and the second build to finish failed because the image existed.
+    """
+    builders = [name for name, service in SERVICES.items() if "build" in service]
+    image = SERVICES[builders[0]]["image"]
+    users = [service for service in SERVICES.values() if service["image"] == image]
+    assert len(builders) == 1 and len(users) > 1
+    # no registry has this image; without it a service has to fail instead of asking for one
+    assert all(service.get("pull_policy") == "never" for service in users)
 
 
 def test_no_permission_is_widened():
@@ -45,8 +101,11 @@ def test_build_context_allows_exactly_what_the_image_copies():
     assert "**/.*" in rules  # hidden files never enter the image, at any depth
 
 
-def test_root_uid_is_refused_at_build_time():
-    assert "must not be 0" in DOCKERFILE
+@pytest.mark.parametrize(("uid", "gid"), [(0, 0), (0, 1001), (1001, 0)])
+def test_root_uid_is_refused_at_build_time(tmp_path, uid, gid):
+    done = create_user(tmp_path, uid, gid)
+    assert done.returncode != 0 and "must not be 0" in done.stderr
+    assert not (tmp_path / "users").exists()
 
 
 def test_kubernetes_chart_runs_as_the_image_default_uid():
@@ -75,3 +134,9 @@ def test_make_exports_the_current_user_ids():
     makefile = (ROOT / "Makefile").read_text()
     assert "export HOST_UID ?= $(shell id -u)" in makefile
     assert "export HOST_GID ?= $(shell id -g)" in makefile
+
+
+def test_make_uses_the_environment_of_this_checkout():
+    """Regression: with another project's `UV_PROJECT_ENVIRONMENT`, make replaced that one."""
+    makefile = (ROOT / "Makefile").read_text()
+    assert re.search(r"^export UV_PROJECT_ENVIRONMENT := \$\(CURDIR\)/\.venv$", makefile, re.M)

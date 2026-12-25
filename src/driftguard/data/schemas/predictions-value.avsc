@@ -57,6 +57,19 @@
         "string"
       ],
       "default": null
+    },
+    {
+      "name": "segment",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null
+    },
+    {
+      "name": "review",
+      "type": "boolean",
+      "default": false
     }
   ]
 }

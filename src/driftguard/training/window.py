@@ -3,9 +3,13 @@
 import hashlib
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
+import pyarrow.dataset as ds
 
+from driftguard.common.clock import DAY_MS
 from driftguard.features.offline import OfflineStore
+from driftguard.recovery.model import newest_per_class
 
 # ============= Constants =============
 
@@ -89,6 +93,76 @@ def build_training_window(
     if events.empty:
         raise ValueError("no labeled events available for the training window")
     return attach_features(events, feature_refs, historical)
+
+
+def epoch_ms(timestamps: pd.Series) -> np.ndarray:
+    """Epoch milliseconds of a timestamp column, whatever its resolution."""
+    return timestamps.dt.as_unit("ms").astype("int64").to_numpy()
+
+
+def recent_labelled(
+    offline: OfflineStore,
+    dataset: str,
+    until_ms: int,
+    window_days: int,
+    max_rows_per_class: int,
+    tables: dict[str, list[str]],
+) -> pd.DataFrame:
+    """
+    Rows of the shared training recipe: the newest labelled events of each class, with features.
+
+    Only labels that had arrived by `until_ms` count, and the first label of an event stays, as in
+    the decision log. Only the date partitions of the window are read. The features are the stored
+    rows of the events themselves, so no later value can enter.
+
+    Parameters
+    ----------
+    offline : OfflineStore
+        Store with the served features and the labels.
+    dataset : str
+        Dataset name.
+    until_ms : int
+        End of the window in event time.
+    window_days : int
+        Length of the window.
+    max_rows_per_class : int
+        Most rows per class; the newest are kept.
+    tables : dict
+        Offline table to the feature columns that are read from it.
+
+    Returns
+    -------
+    frame : pd.DataFrame
+        `event_id`, `event_timestamp`, `label`, `label_family`, and the features, in event-time
+        order; empty when no labelled event lies in the window.
+    """
+    start, end = (
+        pd.Timestamp(ms, unit="ms", tz="UTC") for ms in (until_ms - window_days * DAY_MS, until_ms)
+    )
+    dates = start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d")
+    names = ["event_id", "label", "label_family", "label_time"]
+    labels = offline.read(dataset, "labels", names, dates=dates)
+    served = offline.read(dataset, "flow_features", ["event_id", "event_timestamp"], dates=dates)
+    if labels.empty or served.empty:
+        return pd.DataFrame(columns=META)
+    labels = labels[labels["label_time"] <= until_ms].drop_duplicates("event_id", keep="first")
+    served = served[(served["event_timestamp"] > start) & (served["event_timestamp"] <= end)]
+    events = served.drop_duplicates("event_id", keep="first").merge(
+        labels[["event_id", "label", "label_family"]], on="event_id"
+    )
+    if events.empty:
+        return pd.DataFrame(columns=META)
+    events = events.sort_values(["event_timestamp", "event_id"], kind="mergesort")
+    label, event_time = events["label"].to_numpy(), epoch_ms(events["event_timestamp"])
+    events = events.iloc[newest_per_class(label, event_time, max_rows_per_class)]
+    chosen = ds.field("event_id").isin(events["event_id"].tolist())
+    for table, features in tables.items():
+        rows = offline.read(dataset, table, ["event_id", *features], chosen, dates)
+        events = events.merge(rows.drop_duplicates("event_id"), on="event_id", how="left")
+        missing = int(events[features].isna().any(axis=1).sum())
+        if missing:
+            raise ValueError(f"{missing} labelled events have no row in the offline {table} table")
+    return events.reset_index(drop=True)
 
 
 def direct_historical(offline: OfflineStore, dataset: str):

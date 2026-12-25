@@ -5,14 +5,15 @@ import copy
 import numpy as np
 import pytest
 
+from driftguard.common.clock import DAY_MS
 from driftguard.common.config import load_config
 from driftguard.common.settings import REPO_ROOT
 from driftguard.recovery import hold as h
-from driftguard.recovery.model import DAY_MS
+from driftguard.recovery.parts import BANDS, part_name, part_of, select_for_review
 
 pytestmark = pytest.mark.unit
 SEGMENTS = ["mail", "web", "dns"]
-MAIL, WEB, DNS = (len(h.BANDS) * i for i in range(3))  # the part "passed clearly" of each segment
+MAIL, WEB, DNS = (len(BANDS) * i for i in range(3))  # the part "passed clearly" of each segment
 ALARM = 2
 NOTHING = np.zeros(0, dtype=np.int64)
 
@@ -26,10 +27,10 @@ def _config(**changes):
 
 def _day(**parts):
     """Events per part: `mail`, `web`, `dns`, and `web_alarm` for alarms in the same segment."""
-    day = np.zeros(len(SEGMENTS) * len(h.BANDS), dtype=np.int64)
+    day = np.zeros(len(SEGMENTS) * len(BANDS), dtype=np.int64)
     for name, count in parts.items():
         segment, _, band = name.partition("_")
-        day[SEGMENTS.index(segment) * len(h.BANDS) + (ALARM if band else 0)] = count
+        day[SEGMENTS.index(segment) * len(BANDS) + (ALARM if band else 0)] = count
     return day
 
 
@@ -68,9 +69,9 @@ def _review(hold, part, n, wrong):
 
 def test_parts_combine_the_segment_and_the_score_band():
     segment, score = np.array([0, 0, 0, 2]), np.array([0.1, 0.5, 0.9, 0.9])
-    parts = h.part_of(segment, score, 0.8, [0.4, 1.0])
+    parts = part_of(segment, score, 0.8, [0.4, 1.0])
     assert parts.tolist() == [0, 1, 2, 8]
-    assert h.part_name(8, SEGMENTS) == "dns, alarm"
+    assert part_name(8, SEGMENTS) == "dns, alarm"
 
 
 @pytest.mark.parametrize(
@@ -262,6 +263,31 @@ def test_reviews_follow_the_cap_and_the_probe_event_by_event(cap):
         sent = hold.route(parts)
         np.testing.assert_array_equal(sent, expected)
         assert (np.cumsum(sent) <= cap * np.arange(1, 1501) + 1e-9).all()
+
+
+@pytest.mark.parametrize("batch", [1, 7, 256])
+def test_reviews_do_not_depend_on_how_a_day_is_cut_into_batches(batch):
+    """The scoring consumer sees a day in batches, the replay sees it at once."""
+    rng = np.random.default_rng(1)
+    for _ in range(10):
+        left = {DNS: int(rng.integers(0, 40)), WEB + ALARM: None, WEB: int(rng.integers(0, 40))}
+        parts = rng.choice([MAIL, WEB, WEB + ALARM, DNS], size=1500, p=rng.dirichlet(np.ones(4)))
+        whole = select_for_review(parts, left, 0.05)
+        rest, reviews, sent = dict(left), 0, []
+        for first in range(0, len(parts), batch):
+            part = parts[first : first + batch]
+            review = select_for_review(part, rest, 0.05, first, reviews)
+            reviews += int(review.sum())
+            for number in (DNS, WEB):
+                rest[number] -= int((review & (part == number)).sum())
+            sent.append(review)
+        np.testing.assert_array_equal(np.concatenate(sent), whole)
+
+
+def test_a_day_over_its_cap_sends_nothing_until_enough_events_have_passed():
+    part = np.full(100, DNS)
+    review = select_for_review(part, {DNS: None}, 0.05, events=100, reviews=8)
+    assert review.sum() == 2 and np.flatnonzero(review).tolist() == [79, 99]
 
 
 def test_a_probe_is_complete_after_one_day_even_when_the_cap_binds():

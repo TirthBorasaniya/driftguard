@@ -1,4 +1,4 @@
-"""Promotion gates on shadow traffic: paired bootstrap of PR-AUC, or of ROC-AUC and recall."""
+"""Promotion gates on shadow traffic: paired bootstrap of PR-AUC, or of ranking and decisions."""
 
 from dataclasses import asdict, dataclass
 
@@ -177,17 +177,34 @@ def shadow_gate(
     )
 
 
-# ============= Ranking gate =============
+# ============= Trial gate =============
+
+
+@dataclass(frozen=True)
+class Served:
+    """
+    What both models decide at the thresholds they serve with, for the events of a trial.
+
+    `attack_share` is the share of attacks among all labelled events of the trial. The events that
+    are compared are sampled per class, so their own mix says nothing about it.
+    """
+
+    old_alarm: np.ndarray
+    new_alarm: np.ndarray
+    attack_share: float
 
 
 @dataclass
-class RankingGate:
+class TrialGate:
     """
-    Comparison of two models on ROC-AUC and on recall at a fixed false-alarm budget.
+    Comparison of two models on their ranking and on their decisions.
 
-    `verdict` is `better` when the new model gains on one measure and loses on neither, `worse` when
-    it loses on one, and `unclear` otherwise. PR-AUC is reported next to the attack share and never
-    used.
+    The ranking is measured by ROC-AUC and by recall at a fixed false-alarm budget, whose threshold
+    is set on the same events. The decisions are the ones at the thresholds that the models serve
+    with. Their errors are weighed in two ways: per event, which is what an operator sees, and per
+    class, which keeps the rarer class from being ignored. `verdict` is `better` when the new model
+    gains on one measure and loses on none, `worse` when it loses on one, and `unclear` otherwise.
+    PR-AUC is reported next to the attack share and never used.
     """
 
     verdict: str
@@ -206,6 +223,16 @@ class RankingGate:
     attack_share: float
     old_pr_auc: float
     new_pr_auc: float
+    # share of normal events that alarm and of attacks that are missed, each model at its threshold
+    old_false_alarms: float | None = None
+    new_false_alarms: float | None = None
+    old_missed: float | None = None
+    new_missed: float | None = None
+    # change of the share of wrong decisions, per event and as the mean over both classes
+    per_event_low: float | None = None
+    per_event_high: float | None = None
+    per_class_low: float | None = None
+    per_class_high: float | None = None
 
     def as_dict(self) -> dict:
         """Plain dict for logs and results."""
@@ -231,7 +258,28 @@ def _resampled(
     return auc, recall
 
 
-def ranking_gate(
+def _served_change(
+    served: Served, is_attack: np.ndarray, w_normal: np.ndarray, w_attack: np.ndarray
+) -> tuple[dict[str, float], np.ndarray, np.ndarray]:
+    """Error rates of both models, and the change per event and per class for every resample."""
+    rates: dict[str, float] = {}
+    change = []
+    for name, own, weights in (
+        ("false_alarms", ~is_attack, w_normal),
+        ("missed", is_attack, w_attack),
+    ):
+        old, new = (
+            (np.asarray(alarm, dtype=bool)[own] == (name == "false_alarms")).astype(np.float32)
+            for alarm in (served.old_alarm, served.new_alarm)
+        )
+        rates |= {f"old_{name}": float(old.mean()), f"new_{name}": float(new.mean())}
+        change.append((weights @ (new - old)) / len(old))
+    false_alarms, missed = change
+    per_event = (1 - served.attack_share) * false_alarms + served.attack_share * missed
+    return rates, per_event, (false_alarms + missed) / 2
+
+
+def trial_gate(
     labels: np.ndarray,
     old: np.ndarray,
     new: np.ndarray,
@@ -239,37 +287,41 @@ def ranking_gate(
     n_resamples: int = 1000,
     seed: int = 7,
     confidence: float = 0.95,
-) -> RankingGate:
+    served: Served | None = None,
+) -> TrialGate:
     """
     Compare a candidate with the serving model on the same events.
 
     A gain or a loss means that the interval of the paired difference lies above or below zero.
-    Both measures ignore the attack share. PR-AUC does not: when nearly every event is an attack
-    it is close to 1 for any model.
+    A ranking alone cannot tell whether the stored threshold of the candidate fits: a model can
+    rank well and still miss most attacks at the threshold it would serve with (DECISIONS D-037).
 
     Parameters
     ----------
     labels : np.ndarray
-        Binary labels of the shadow events; both classes must be present.
+        Binary labels of the events; both classes must be present.
     old, new : np.ndarray
         Scores of the serving model and of the candidate on the same events.
     budget : float
-        False-alarm budget; each model's threshold is set on the shadow events' normal rows.
+        False-alarm budget of the ranking measure; each model's threshold for it is set on the
+        normal rows of these events.
     n_resamples, seed : int
         Paired bootstrap, resampled within each class.
     confidence : float
         Coverage of the intervals.
+    served : Served or None
+        Decisions at the thresholds in use; None compares the ranking only.
 
     Returns
     -------
-    gate : RankingGate
+    gate : TrialGate
     """
     labels = np.asarray(labels).astype(int)
     old, new = np.asarray(old, dtype=np.float64), np.asarray(new, dtype=np.float64)
     is_attack = labels == 1
     n, m = int((~is_attack).sum()), int(is_attack.sum())
     if not n or not m:
-        raise ValueError("the ranking gate needs normal and attack rows")
+        raise ValueError("the trial gate needs normal and attack rows")
     rng = np.random.default_rng(seed)
     # the first row holds the observed sample, the others are resamples
     w_normal = np.vstack([np.ones(n), rng.multinomial(n, np.full(n, 1 / n), n_resamples)])
@@ -278,31 +330,51 @@ def ranking_gate(
     old_auc, old_recall = _resampled(old[~is_attack], old[is_attack], *weights, budget)
     new_auc, new_recall = _resampled(new[~is_attack], new[is_attack], *weights, budget)
     tails = [50 * (1 - confidence), 50 * (1 + confidence)]
-    auc_low, auc_high = np.percentile((new_auc - old_auc)[1:], tails)
-    recall_low, recall_high = np.percentile((new_recall - old_recall)[1:], tails)
-    better = [name for name, low in (("ROC-AUC", auc_low), ("recall", recall_low)) if low > 0.0]
-    worse = [name for name, high in (("ROC-AUC", auc_high), ("recall", recall_high)) if high < 0.0]
+
+    def interval(change: np.ndarray) -> tuple[float, float]:
+        low, high = np.percentile(change[1:], tails)
+        return float(low), float(high)
+
+    roc_auc, recall = interval(new_auc - old_auc), interval(new_recall - old_recall)
+    # gain (interval above zero) and loss (below) of each measure
+    gains = {"ROC-AUC": roc_auc[0] > 0.0, "recall": recall[0] > 0.0}
+    losses = {"ROC-AUC": roc_auc[1] < 0.0, "recall": recall[1] < 0.0}
+    decisions: dict[str, float] = {}
+    if served is not None:
+        rates, *changes = _served_change(served, is_attack, *weights)
+        per_event, per_class = (interval(change) for change in changes)
+        decisions = {
+            **rates,
+            "per_event_low": per_event[0],
+            "per_event_high": per_event[1],
+            "per_class_low": per_class[0],
+            "per_class_high": per_class[1],
+        }
+        losses["wrong decisions"] = per_event[0] > 0.0 or per_class[0] > 0.0
+        gains["wrong decisions"] = per_event[1] < 0.0 or per_class[1] < 0.0
+    better, worse = ([name for name, o_so in side.items() if o_so] for side in (gains, losses))
     if worse:
         verdict, reason = "worse", f"worse on {' and '.join(worse)}"
     elif better:
         verdict, reason = "better", f"better on {' and '.join(better)}"
     else:
         verdict, reason = "unclear", "no measured difference"
-    return RankingGate(
+    return TrialGate(
         verdict=verdict,
         reason=reason,
         old_roc_auc=float(old_auc[0]),
         new_roc_auc=float(new_auc[0]),
-        roc_auc_low=float(auc_low),
-        roc_auc_high=float(auc_high),
+        roc_auc_low=roc_auc[0],
+        roc_auc_high=roc_auc[1],
         old_recall=float(old_recall[0]),
         new_recall=float(new_recall[0]),
-        recall_low=float(recall_low),
-        recall_high=float(recall_high),
+        recall_low=recall[0],
+        recall_high=recall[1],
         budget=budget,
         n_normal=n,
         n_attack=m,
-        attack_share=m / (n + m),
+        attack_share=served.attack_share if served else m / (n + m),
         old_pr_auc=float(average_precision_score(labels, old)),
         new_pr_auc=float(average_precision_score(labels, new)),
+        **decisions,
     )

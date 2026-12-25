@@ -26,4 +26,9 @@ label_sink:
   group_id: driftguard-label-sink
   flush_rows: 20000
   flush_s: 10
+# copies predictions and labels into the decision log; off while DECISION_LOG_URL is empty
+decision_log:
+  group_id: driftguard-decision-log
+  # most messages per transaction
+  batch_size: 2000
 lag_refresh_s: 5

@@ -1,0 +1,26 @@
+# E8 the default strategy on injected breaks that no earlier run has used, and a diagnostic replay of
+# 2011 to 2015. docs/evaluation-protocol.md explains every value.
+version: 1
+# scenarios, reviewers, and prices are those of E7; seeds 10000 to 10159 were used for tuning and
+# 20000 to 20439 for the test of E7
+scenarios: configs/eval/e7.yaml
+test: {first_seed: 30000, kinds: {none: 80, remove: 60, add: 100, shift: 200}}
+arms:
+  # the strategy in use, with the current configs
+  default: {strategy: error_triggered}
+  recovery: {strategy: recovery}
+  # the default with the hold-out days and the trial from before the flaw of August 2014 was fixed
+  before_fix:
+    strategy: error_triggered
+    training: {holdout: {every: 5, block_minutes: 1440}}
+    gate: {check_decisions: false}
+# each reference that the default is compared with
+references: [recovery, before_fix]
+# These years were seen while the strategies were designed and fixed. The replay shows what the
+# changes do there; it is not a test and never a headline.
+diagnostic:
+  years: [2011, 2012, 2013, 2014, 2015]
+  arms: [monthly, error_triggered, error_triggered_hold, policy, policy_hold]
+  seeds: [1, 2, 3]
+  # first days of the changed traffic; the second one was found after the final run of E6
+  breaks: ["2013-06-01", "2014-08-23"]

@@ -47,7 +47,7 @@ class MonthlyArm:
             self.host.deploy(model, now_ms)
 
 
-# ============= Same rules as the recovery policy =============
+# ============= Same rules as the strategies =============
 
 
 class ScheduledArm(ModelKeeper):
@@ -79,25 +79,6 @@ class ScheduledArm(ModelKeeper):
         if self._period(now_ms) != self.period:
             self.period = self._period(now_ms)
             self._retrain(now_ms, "scheduled")
-
-
-class ErrorTriggeredArm(ModelKeeper):
-    """
-    Retrains as soon as a labelled window is past a limit; a new model serves if it wins a trial.
-
-    This is the recovery policy without its judgement: no wait for a confirmation, no threshold
-    reset, no explanation, and no question to a person. After a refused model it retrains on the
-    next window that is past a limit.
-    """
-
-    def _decide(self, rows: Labelled, now_ms: int) -> None:
-        """Retrain when a full window is past a limit and no trial is running."""
-        window = self._next_window(rows)
-        if window is None or self.trial is not None:
-            return
-        past = self._past_limits(*self._tables(window), o_sure=True)
-        if past:
-            self._retrain(now_ms, " and ".join(past))
 
 
 # ============= Live system =============
