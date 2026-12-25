@@ -36,6 +36,15 @@ def test_no_permission_is_widened():
     assert "privileged" not in (ROOT / "docker-compose.yml").read_text()
 
 
+def test_build_context_allows_exactly_what_the_image_copies():
+    lines = (ROOT / ".dockerignore").read_text().splitlines()
+    rules = [line for line in lines if line and not line.startswith("#")]
+    copies = re.findall(r"^COPY (?!--from)(.+)$", DOCKERFILE, re.M)
+    sources = {source for copy in copies for source in copy.split()[:-1]}
+    assert rules[0] == "*" and {rule[1:] for rule in rules if rule.startswith("!")} == sources
+    assert "**/.*" in rules  # hidden files never enter the image, at any depth
+
+
 def test_root_uid_is_refused_at_build_time():
     assert "must not be 0" in DOCKERFILE
 

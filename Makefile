@@ -11,7 +11,7 @@ export HOST_GID ?= $(shell id -g)
 UV := uv
 PY := $(UV) run python
 
-.PHONY: setup lint format test results results-check import-v1-results clean
+.PHONY: setup lint format test results results-check clean
 
 setup:
 	$(UV) python install 3.11
@@ -34,10 +34,6 @@ results:
 
 results-check:
 	$(PY) scripts/render_results.py --check
-
-import-v1-results:
-	$(PY) scripts/import_v1_results.py
-	$(PY) scripts/render_results.py
 
 clean:
 	find . -path ./.venv -prune -o -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null; true

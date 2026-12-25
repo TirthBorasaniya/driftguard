@@ -51,19 +51,6 @@ def provenance(doc: dict[str, Any]) -> str:
 # ============= Renderers =============
 
 
-def render_v1_verified_run(doc: dict[str, Any]) -> str:
-    """Render the first version's measurements with their source."""
-    metrics = doc["metrics"]
-    rows = [[item["claim"], item["value"], item["source"]] for item in metrics["items"]]
-    return "\n".join(
-        [
-            table(["Measurement (first version)", "Value", "Source"], rows),
-            "",
-            f"_Not re-measured: {doc['notes']}_",
-        ]
-    )
-
-
 PROTOCOL_LABELS = {
     "time_ordered": "Time-ordered (train Mon-Wed, test Thu-Fri)",
     "within_day": "Within-day temporal split",
@@ -501,7 +488,6 @@ def _headline_e3b(doc: dict[str, Any]) -> str:
 
 
 RENDERERS: dict[str, tuple[str, Renderer | None]] = {
-    "v1_verified_run": ("make import-v1-results", render_v1_verified_run),
     "e1_model_quality": ("make eval-e1", render_e1_model_quality),
     "e2_drift_detection": ("make benchmark-drift", render_e2_drift_detection),
     "e5_gate": ("make eval-e5", render_e5_gate),

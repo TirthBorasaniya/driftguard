@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from driftguard.common.render import render_readme
+from driftguard.common.render import RENDERERS, render_readme
 from driftguard.common.results import write_results
 from driftguard.common.settings import REPO_ROOT
 
@@ -14,19 +14,21 @@ pytestmark = pytest.mark.unit
 README = """intro
 <!-- results:headline:start -->
 <!-- results:headline:end -->
-<!-- results:v1_verified_run:start -->
+<!-- results:sample:start -->
 stale
-<!-- results:v1_verified_run:end -->
+<!-- results:sample:end -->
 <!-- results:unknown_thing:start -->
 x
 <!-- results:unknown_thing:end -->
 """
 
-V1_METRICS = {
-    "split": "s",
-    "source_commit": "abc",
-    "items": [{"claim": "c", "value": 1, "source": "s"}],
-}
+
+@pytest.fixture
+def sample_results(tmp_path, monkeypatch):
+    """Write `sample.json` and register a renderer for it."""
+    renderer = ("make sample", lambda doc: f"| value | {doc['metrics']['value']} |")
+    monkeypatch.setitem(RENDERERS, "sample", renderer)
+    write_results("sample", {"value": 7}, None, notes="note", results_dir=tmp_path)
 
 
 def test_missing_results_leave_every_block_empty(tmp_path):
@@ -34,7 +36,7 @@ def test_missing_results_leave_every_block_empty(tmp_path):
     assert out == (
         "intro\n"
         "<!-- results:headline:start -->\n<!-- results:headline:end -->\n"
-        "<!-- results:v1_verified_run:start -->\n<!-- results:v1_verified_run:end -->\n"
+        "<!-- results:sample:start -->\n<!-- results:sample:end -->\n"
         "<!-- results:unknown_thing:start -->\n<!-- results:unknown_thing:end -->\n"
     )
     assert "stale" not in out
@@ -46,28 +48,25 @@ def test_empty_blocks_are_stable_without_results(tmp_path):
     assert render_readme(once, tmp_path) == once
 
 
-def test_render_is_idempotent(tmp_path):
-    write_results("v1_verified_run", V1_METRICS, None, notes="note", results_dir=tmp_path)
+def test_render_is_idempotent(tmp_path, sample_results):
     once = render_readme(README, tmp_path)
-    assert "| c | 1 | s |" in once
+    assert "| value | 7 |" in once
     assert render_readme(once, tmp_path) == once
 
 
-def test_table_is_inserted_only_for_the_matching_results_file(tmp_path):
-    write_results("v1_verified_run", V1_METRICS, None, notes="note", results_dir=tmp_path)
+def test_table_is_inserted_only_for_the_matching_results_file(tmp_path, sample_results):
     out = render_readme(README, tmp_path)
-    assert "| c | 1 | s |" in out
+    assert "| value | 7 |" in out
     assert "<!-- results:headline:start -->\n<!-- results:headline:end -->" in out
     assert "<!-- results:unknown_thing:start -->\n<!-- results:unknown_thing:end -->" in out
 
 
-def test_removed_results_file_clears_its_table(tmp_path):
-    write_results("v1_verified_run", V1_METRICS, None, notes="note", results_dir=tmp_path)
+def test_removed_results_file_clears_its_table(tmp_path, sample_results):
     filled = render_readme(README, tmp_path)
-    (tmp_path / "v1_verified_run.json").unlink()
+    (tmp_path / "sample.json").unlink()
     cleared = render_readme(filled, tmp_path)
-    assert "| c | 1 | s |" not in cleared
-    assert "<!-- results:v1_verified_run:start -->\n<!-- results:v1_verified_run:end -->" in cleared
+    assert "| value | 7 |" not in cleared
+    assert "<!-- results:sample:start -->\n<!-- results:sample:end -->" in cleared
 
 
 def test_check_passes_when_no_results_are_present(tmp_path):
