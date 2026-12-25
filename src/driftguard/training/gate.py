@@ -1,8 +1,9 @@
-"""Promotion gate: paired bootstrap of the PR-AUC difference on shadow traffic."""
+"""Promotion gates on shadow traffic: paired bootstrap of PR-AUC, or of ROC-AUC and recall."""
 
 from dataclasses import asdict, dataclass
 
 import numpy as np
+from sklearn.metrics import average_precision_score
 
 # ============= Vectorized PR-AUC =============
 
@@ -173,4 +174,135 @@ def shadow_gate(
         n_resamples,
         len(valid),
         margin,
+    )
+
+
+# ============= Ranking gate =============
+
+
+@dataclass
+class RankingGate:
+    """
+    Comparison of two models on ROC-AUC and on recall at a fixed false-alarm budget.
+
+    `verdict` is `better` when the new model gains on one measure and loses on neither, `worse` when
+    it loses on one, and `unclear` otherwise. PR-AUC is reported next to the attack share and never
+    used.
+    """
+
+    verdict: str
+    reason: str
+    old_roc_auc: float
+    new_roc_auc: float
+    roc_auc_low: float
+    roc_auc_high: float
+    old_recall: float
+    new_recall: float
+    recall_low: float
+    recall_high: float
+    budget: float
+    n_normal: int
+    n_attack: int
+    attack_share: float
+    old_pr_auc: float
+    new_pr_auc: float
+
+    def as_dict(self) -> dict:
+        """Plain dict for logs and results."""
+        return asdict(self)
+
+
+def _resampled(
+    normal: np.ndarray,
+    attack: np.ndarray,
+    w_normal: np.ndarray,
+    w_attack: np.ndarray,
+    budget: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """ROC-AUC and recall at the budget for every row of resampling weights."""
+    wins = (attack[:, None] > normal[None, :]) + 0.5 * (attack[:, None] == normal[None, :])
+    n, m = len(normal), len(attack)
+    auc = ((w_attack @ wins.astype(np.float32)) * w_normal).sum(axis=1) / (n * m)
+    order = np.argsort(-normal, kind="stable")
+    alarms = np.cumsum(w_normal[:, order], axis=1)
+    # the first normal score that would break the budget; an alarm must score above it
+    limit = normal[order][np.argmax(alarms > np.floor(budget * n + 1e-9), axis=1)]
+    recall = (w_attack * (attack[None, :] > limit[:, None])).sum(axis=1) / m
+    return auc, recall
+
+
+def ranking_gate(
+    labels: np.ndarray,
+    old: np.ndarray,
+    new: np.ndarray,
+    budget: float = 0.01,
+    n_resamples: int = 1000,
+    seed: int = 7,
+    confidence: float = 0.95,
+) -> RankingGate:
+    """
+    Compare a candidate with the serving model on the same events.
+
+    A gain or a loss means that the interval of the paired difference lies above or below zero.
+    Both measures ignore the attack share. PR-AUC does not: when nearly every event is an attack
+    it is close to 1 for any model.
+
+    Parameters
+    ----------
+    labels : np.ndarray
+        Binary labels of the shadow events; both classes must be present.
+    old, new : np.ndarray
+        Scores of the serving model and of the candidate on the same events.
+    budget : float
+        False-alarm budget; each model's threshold is set on the shadow events' normal rows.
+    n_resamples, seed : int
+        Paired bootstrap, resampled within each class.
+    confidence : float
+        Coverage of the intervals.
+
+    Returns
+    -------
+    gate : RankingGate
+    """
+    labels = np.asarray(labels).astype(int)
+    old, new = np.asarray(old, dtype=np.float64), np.asarray(new, dtype=np.float64)
+    is_attack = labels == 1
+    n, m = int((~is_attack).sum()), int(is_attack.sum())
+    if not n or not m:
+        raise ValueError("the ranking gate needs normal and attack rows")
+    rng = np.random.default_rng(seed)
+    # the first row holds the observed sample, the others are resamples
+    w_normal = np.vstack([np.ones(n), rng.multinomial(n, np.full(n, 1 / n), n_resamples)])
+    w_attack = np.vstack([np.ones(m), rng.multinomial(m, np.full(m, 1 / m), n_resamples)])
+    weights = w_normal.astype(np.float32), w_attack.astype(np.float32)
+    old_auc, old_recall = _resampled(old[~is_attack], old[is_attack], *weights, budget)
+    new_auc, new_recall = _resampled(new[~is_attack], new[is_attack], *weights, budget)
+    tails = [50 * (1 - confidence), 50 * (1 + confidence)]
+    auc_low, auc_high = np.percentile((new_auc - old_auc)[1:], tails)
+    recall_low, recall_high = np.percentile((new_recall - old_recall)[1:], tails)
+    better = [name for name, low in (("ROC-AUC", auc_low), ("recall", recall_low)) if low > 0.0]
+    worse = [name for name, high in (("ROC-AUC", auc_high), ("recall", recall_high)) if high < 0.0]
+    if worse:
+        verdict, reason = "worse", f"worse on {' and '.join(worse)}"
+    elif better:
+        verdict, reason = "better", f"better on {' and '.join(better)}"
+    else:
+        verdict, reason = "unclear", "no measured difference"
+    return RankingGate(
+        verdict=verdict,
+        reason=reason,
+        old_roc_auc=float(old_auc[0]),
+        new_roc_auc=float(new_auc[0]),
+        roc_auc_low=float(auc_low),
+        roc_auc_high=float(auc_high),
+        old_recall=float(old_recall[0]),
+        new_recall=float(new_recall[0]),
+        recall_low=float(recall_low),
+        recall_high=float(recall_high),
+        budget=budget,
+        n_normal=n,
+        n_attack=m,
+        attack_share=m / (n + m),
+        old_pr_auc=float(average_precision_score(labels, old)),
+        new_pr_auc=float(average_precision_score(labels, new)),
     )

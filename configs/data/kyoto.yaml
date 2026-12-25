@@ -31,6 +31,10 @@ vocabularies:
   service: [dhcp, dns, ftp, ftp-data, http, irc, other, pop3, rdp, smtp, "smtp,ssl", snmp, ssh, ssl, teredo]
   flag: [OTH, REJ, RSTO, RSTOS0, RSTR, RSTRH, S0, S1, S2, S3, SF, SH, SHR]
   protocol: [icmp, tcp, udp]
+# columns whose combination names a traffic type; diagnosis compares these segments
+segments:
+  - {feature: protocol}
+  - {feature: service}
 monitor_windows: month
 stream_features:
   enabled: false
