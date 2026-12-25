@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Refuse to start a stack while another Compose project or kind cluster is running (CLAUDE.md).
+# Refuse to start a stack while another Compose project or kind cluster is running: they share ports
+# and memory.
 set -euo pipefail
 
 mode="${1:-compose}"
