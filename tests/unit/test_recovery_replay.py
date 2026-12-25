@@ -23,7 +23,7 @@ from driftguard.recovery.quality import recall_at_budget
 pytestmark = pytest.mark.unit
 CONFIGS = REPO_ROOT / "configs"
 FEATURES = feature_names("kyoto")
-ARMS = ("static", "monthly", "monthly_gated", "drift_triggered", "policy")
+ARMS = tuple(E6_ARMS)
 TREES = {
     "n_estimators": 15,
     "num_leaves": 7,
@@ -178,7 +178,7 @@ def test_months_with_hardly_any_normal_traffic_do_not_stop_a_run(config, arm):
     run = evaluation.measure(host, arm, 1, [2008])
     april = next(month for month in run.months if month["month"] == "2008-04")
     assert april["roc_auc"] is None and april["left_out"] == 1.0
-    assert np.isnan(run.roc_auc_draws[:, 3]).all() and np.isfinite(run.mean("roc_auc"))
+    assert np.isnan(run.draws["roc_auc"][:, 3]).all() and np.isfinite(run.mean("roc_auc"))
     if arm == "policy":
         assert ESCALATE in [action["kind"] for action in actions]
 
@@ -259,9 +259,10 @@ def test_day_draws_keep_the_number_of_days_and_draw_blocks():
 
 def _arm_run(roc_auc, spread=0.001, seed=0):
     rng = np.random.default_rng(seed)
-    months = [{"month": f"2008-{m:02d}", "roc_auc": roc_auc} for m in range(1, 13)]
+    names = ("roc_auc", "recall")
+    months = [{"month": f"2008-{m:02d}", **dict.fromkeys(names, roc_auc)} for m in range(1, 13)]
     draws = roc_auc + rng.normal(0, spread, size=(400, 12))
-    return metrics.ArmRun("arm", seed, months, draws, draws)
+    return metrics.ArmRun("arm", seed, months, dict.fromkeys(names, draws))
 
 
 @pytest.mark.parametrize(
@@ -278,8 +279,12 @@ def test_the_verdict_follows_the_interval(ours, spread, verdict):
     runs = [
         [_arm_run(auc, spread, seed) for seed in (i, i + 1)] for i, auc in ((0, ours), (9, 0.95))
     ]
-    result = metrics.compare(runs[0], runs[1], "roc_auc", margin=0.01, seed=0)
+    result = metrics.compare(runs[0], runs[1], "roc_auc", seed=0, margin=0.01)
     assert result["verdict"] == verdict
+    # a rate of the served decisions has no margin: it is only higher or lower
+    served = metrics.compare(runs[0], runs[1], "recall", seed=0)["verdict"]
+    names = {"better": "higher", "tie": "no clear difference", "unclear": "no clear difference"}
+    assert served == names.get(verdict, "lower")
     assert result["difference"] == pytest.approx(ours - 0.95)
     assert result["low"] < result["high"]
 
@@ -372,7 +377,7 @@ def results(config):
     config["seeds"] = {"tuning": [1, 2], "final": [1, 2], "sensitivity": [1]}
     config["grid"] = {
         "recipe": {"training": {"window_days": [30, 60]}},
-        "policy": {"wait": {"confirm_days": [2, 3]}},
+        "policy": {"limits": {"false_alarm_rate": [0.03]}, "wait": {"confirm_days": [2, 3]}},
     }
     early = _events("2007-11-01", "2009-01-01", per_day=120, break_date="2008-05-10")
     late = _events("2009-01-01", "2009-04-01", per_day=120, break_date="2009-01-01", seed=5)
@@ -414,9 +419,16 @@ def test_the_final_stage_reports_both_periods_and_every_setting(results):
         "2009-02",
         "2009-03",
     ]
-    assert set(report["against_monthly"]) == set(ARMS) - {"monthly"}
-    assert {"low", "high", "verdict"} <= set(report["against_monthly"]["policy"]["roc_auc"])
-    assert [len(final["sensitivity"][name]) for name in ("recipe", "policy")] == [2, 2]
+    assert set(report["against"]["monthly"]) == set(ARMS) - {"monthly"}
+    assert set(report["against"]["error_triggered"]) == {"policy"}
+    assert set(report["against"]["error_triggered"]["policy"]) == set(metrics.COMPARED)
+    assert {arm: len(rows) for arm, rows in final["sensitivity"].items()} == {
+        "monthly": 2,
+        "policy": 2,
+        "error_triggered": 1,
+    }
+    counts = [row["false_alarms"] for row in report["arms"].values()]
+    assert min(counts) >= 0 and max(counts) > 0
     assert final["actions"] and {"at_ms", "kind", "reason", "evidence"} == set(final["actions"][0])
     assert all(len(days) == 1 for days in report["recovery_days"]["policy"])
 
@@ -429,11 +441,23 @@ def test_the_readme_table_shows_what_the_results_file_holds(results, tmp_path):
     arms = final["periods"]["report"]["arms"]
     for arm, name in E6_ARMS.items():
         assert f"| {name} | {arms[arm]['roc_auc']:.3f} |" in text
-    verdict = final["periods"]["report"]["against_monthly"]["policy"]["roc_auc"]["verdict"]
-    assert f"], {verdict} |" in text
+    for reference in ("monthly", "error_triggered"):
+        assert f"Difference from *{E6_ARMS[reference]}*" in text
+        compared = final["periods"]["report"]["against"][reference]["policy"]
+        for value in ("roc_auc", "false_alarm_rate"):
+            assert f"], {compared[value]['verdict']} |" in text
     assert "| 2009 |" in text and "window_days 30" in text
     assert text.count("confirm_days") == 3  # the chosen settings and both rows of the grid
     assert "Recovery policy versus monthly retraining" in render_headline(tmp_path)
+
+    # the columns of the recovery table follow the arms, whatever their order in the file
+    report = copy.deepcopy(final)
+    days = report["periods"]["report"]["recovery_days"]
+    for number, arm in enumerate(reversed(E6_ARMS)):
+        days[arm] = [{"2009-02-09": number}] * 2
+    report["periods"]["report"]["recovery_days"] = dict(sorted(days.items()))
+    write_results("e6_recovery", report, None, results_dir=tmp_path)
+    assert "| 2009-02-09 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |" in render_readme(readme, tmp_path)
 
 
 def test_threads_do_not_change_a_run(evaluation):

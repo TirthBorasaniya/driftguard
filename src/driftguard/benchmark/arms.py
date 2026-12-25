@@ -6,11 +6,12 @@ import numpy as np
 import pandas as pd
 
 from driftguard.benchmark.replay import ReplayHost
+from driftguard.decisions.log import Labelled
 from driftguard.monitor.main import MonitorCore
 from driftguard.monitor.reference import build_reference
 from driftguard.monitor.windows import ClosedWindow, month_id
+from driftguard.recovery.controller import ModelKeeper
 from driftguard.recovery.model import Model, Scorer
-from driftguard.recovery.trial import Trial
 from driftguard.training.gate import shadow_gate
 from driftguard.training.train import predict_scores, select_threshold, train_model
 from driftguard.training.window import split_window
@@ -43,42 +44,60 @@ class MonthlyArm:
         self.month = month_id(now_ms)
         model = self.host.train(now_ms)
         if model is not None:
-            self.accept(model, now_ms)
-
-    def accept(self, model: Model, now_ms: int) -> None:
-        """Deploy the new model."""
-        self.host.deploy(model, now_ms)
+            self.host.deploy(model, now_ms)
 
 
-class GatedMonthlyArm(MonthlyArm):
-    """Retrains every month and deploys the new model only if it wins a trial."""
+# ============= Same rules as the recovery policy =============
 
-    def __init__(self, host: ReplayHost, first: Model, policy: dict[str, Any]):
-        super().__init__(host, first)
-        self.policy = policy
-        self.trial: Trial | None = None
-        self._read_until = host.stream.start_ms
 
-    def accept(self, model: Model, now_ms: int) -> None:
-        """Start a trial; one that is still open ends without a promotion."""
-        days, budget = (
-            int(self.policy["wait"]["max_days"]),
-            float(self.policy["false_alarm_budget"]),
-        )
-        self.trial = Trial(model, now_ms, days, self.policy["gate"], budget)
-        self._read_until = now_ms
+class ScheduledArm(ModelKeeper):
+    """
+    Retrains on the first day of every `months`-th month; a new model serves if it wins a trial.
 
-    def act(self, now_ms: int) -> None:
-        """Judge the open trial, then retrain when a new month starts."""
-        if self.trial is not None:
-            rows = self.host.read(self._read_until, now_ms)
+    Labels are read only while two models are compared, because the schedule itself needs none.
+    """
+
+    def __init__(
+        self, config: dict[str, Any], host: ReplayHost, model: Model, now_ms: int, months: int
+    ):
+        self.months = months
+        self.period = self._period(now_ms)
+        super().__init__(config, host, model, now_ms)
+
+    def _period(self, now_ms: int) -> int:
+        """Number of the period that holds this time."""
+        month = np.datetime64(now_ms, "ms").astype("datetime64[M]")
+        return int(month.astype(np.int64)) // self.months
+
+    def _read(self, now_ms: int) -> Labelled:
+        if self.trial is None and self.probation is None:
             self._read_until = now_ms
-            outcome = self.trial.step(rows, now_ms, self.host.score)
-            if outcome is not None:
-                candidate, self.trial = self.trial.candidate, None
-                if outcome.o_won:
-                    self.host.deploy(candidate, now_ms)
-        super().act(now_ms)
+        return super()._read(now_ms)
+
+    def _decide(self, rows: Labelled, now_ms: int) -> None:
+        """Retrain when a new period starts."""
+        if self._period(now_ms) != self.period:
+            self.period = self._period(now_ms)
+            self._retrain(now_ms, "scheduled")
+
+
+class ErrorTriggeredArm(ModelKeeper):
+    """
+    Retrains as soon as a labelled window is past a limit; a new model serves if it wins a trial.
+
+    This is the recovery policy without its judgement: no wait for a confirmation, no threshold
+    reset, no explanation, and no question to a person. After a refused model it retrains on the
+    next window that is past a limit.
+    """
+
+    def _decide(self, rows: Labelled, now_ms: int) -> None:
+        """Retrain when a full window is past a limit and no trial is running."""
+        window = self._next_window(rows)
+        if window is None or self.trial is not None:
+            return
+        past = self._past_limits(*self._tables(window), o_sure=True)
+        if past:
+            self._retrain(now_ms, " and ".join(past))
 
 
 # ============= Live system =============

@@ -487,11 +487,14 @@ def _headline_e3b(doc: dict[str, Any]) -> str:
     )
 
 
-E6_VALUES = ("roc_auc", "recall_at_budget")
+E6_RANKING = ("roc_auc", "recall_at_budget")
+E6_SERVED = ("false_alarm_rate", "recall")
 E6_ARMS = {
     "static": "Never retrain",
     "monthly": "Monthly, always deploy",
     "monthly_gated": "Monthly, ranking gate",
+    "quarterly": "Quarterly, ranking gate",
+    "error_triggered": "Error-triggered, ranking gate",
     "drift_triggered": "Live policy (drift signals, PR-AUC gate)",
     "policy": "Recovery policy",
 }
@@ -526,7 +529,7 @@ def _e6_setting(setting: dict[str, dict[str, Any]]) -> str:
 
 def render_e6_recovery(doc: dict[str, Any]) -> str:
     """
-    Render E6 for the report years: arms, intervals against monthly retraining, and settings.
+    Render E6 for the report years: arms, intervals against the references, and settings.
 
     Parameters
     ----------
@@ -536,7 +539,7 @@ def render_e6_recovery(doc: dict[str, Any]) -> str:
     Returns
     -------
     markdown : str
-        One table each for the arms, the comparison, the recovery times, and the years, and a
+        One table each for the arms, every reference, the recovery times, and the years, and a
         folded one with every setting of the grid.
     """
     m = doc["metrics"]
@@ -551,27 +554,37 @@ def render_e6_recovery(doc: dict[str, Any]) -> str:
             E6_ARMS[arm],
             row["roc_auc"],
             row["recall_at_budget"],
-            row["false_alarm_rate"],
+            f"{row['false_alarm_rate']:.1%} ({row['false_alarms']:,.0f})",
             row["recall"],
             f"{row['months_below_target']['roc_auc']:.1f} / "
             f"{row['months_below_target']['recall_at_budget']:.1f}",
-            f"{row['model_changes']:.1f}",
+            f"{row['model_changes']:.1f} / {row['trainings']:.1f}",
             f"{row['threshold_resets']:.1f}",
             f"{row['labels_used']:,.0f}",
         ]
         for arm, row in ((arm, report["arms"][arm]) for arm in arms)
     ]
-    against = [
-        [E6_ARMS[arm], *(_interval(report["against_monthly"][arm][v]) for v in E6_VALUES)]
-        for arm in arms
-        if arm in report["against_monthly"]
-    ]
+    ranking = ["ROC-AUC", f"Recall at {budget} false alarms"]
+    served = ["False alarms served", "Recall served"]
+    against = []
+    for reference, compared in report["against"].items():
+        rows = [
+            [E6_ARMS[arm], *(_interval(compared[arm][v]) for v in (*E6_RANKING, *E6_SERVED))]
+            for arm in arms
+            if arm in compared
+        ]
+        against += [
+            f"Difference from *{E6_ARMS[reference]}*, 95% interval over blocks of days and seeds:",
+            "",
+            table(["Arm", *ranking, *served], rows),
+            "",
+        ]
     pair = [arm for arm in ("monthly", "policy") if arm in arms]
     by_year = [
         [
             rows[0]["period"],
             f"{rows[0]['attack_share']:.0%}",
-            *(row[value] for value in (*E6_VALUES, "auprc") for row in rows),
+            *(row[value] for value in (*E6_RANKING, "auprc") for row in rows),
         ]
         for rows in zip(*(report["per_year"][arm] for arm in pair), strict=True)
     ]
@@ -583,10 +596,9 @@ def render_e6_recovery(doc: dict[str, Any]) -> str:
             row["recall_at_budget"],
             f"{row['model_changes']:.1f}",
         ]
-        for name, arm in (("recipe", "monthly"), ("policy", "policy"))
-        for row in m["sensitivity"][name]
+        for arm, rows in m["sensitivity"].items()
+        for row in rows
     ]
-    ranking = ["ROC-AUC", f"Recall at {budget} false alarms"]
     return "\n".join(
         [
             f"{years}, mean over months and {len(m['seeds'])} seeds. Settings chosen on {tuning}: "
@@ -597,10 +609,10 @@ def render_e6_recovery(doc: dict[str, Any]) -> str:
                 [
                     "Arm",
                     *ranking,
-                    "False alarms served",
+                    "False alarms served: share of normal events (count)",
                     "Recall served",
                     "Months below target (ROC-AUC / recall)",
-                    "Model changes",
+                    "Model changes / trainings",
                     "Threshold resets",
                     "Labels used",
                 ],
@@ -608,14 +620,12 @@ def render_e6_recovery(doc: dict[str, Any]) -> str:
                 digits=3,
             ),
             "",
-            "Difference from monthly retraining, 95% interval over blocks of days and seeds:",
-            "",
-            table(["Arm", *ranking], against),
-            "",
+            *against,
             "Days from a break until ROC-AUC is back at the target, median over seeds:",
             "",
             table(
-                ["Break", *(E6_ARMS[a] for a in arms)], _e6_recovery_rows(report["recovery_days"])
+                ["Break", *(E6_ARMS[a] for a in arms)],
+                _e6_recovery_rows({a: report["recovery_days"][a] for a in arms}),
             ),
             "",
             "Per year. AUPRC depends on the attack share, so it is shown next to it:",
@@ -637,7 +647,7 @@ def render_e6_recovery(doc: dict[str, Any]) -> str:
 
 def _headline_e6(doc: dict[str, Any]) -> str:
     report = doc["metrics"]["periods"]["report"]
-    against, arms = report["against_monthly"]["policy"], report["arms"]
+    against, arms = report["against"]["monthly"]["policy"], report["arms"]
     return (
         f"Kyoto {report['years'][0]} to {report['years'][-1]}: ROC-AUC "
         f"{_interval(against['roc_auc'])}; recall {_interval(against['recall_at_budget'])}; "

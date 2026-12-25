@@ -14,6 +14,8 @@ from driftguard.recovery.quality import NORMAL, recall_at_budget
 
 # score cut points per class, and around the false-alarm budget, when resampling
 LEVELS, BUDGET_LEVELS = 400, 200
+# monthly values that arms are compared on: two of the ranking, two of the served decisions
+COMPARED = ("roc_auc", "recall_at_budget", "false_alarm_rate", "recall")
 
 
 # ============= Events by serving model =============
@@ -44,9 +46,9 @@ def quality(
     -------
     quality : dict
         Counts, attack share, ROC-AUC (groups weighted by pairs), recall at the budget with the
-        threshold set on the same events and AUPRC (weighted by attacks), the false-alarm rate and
-        recall of the served decisions, and the share of events left out. Ranking values are None
-        when every group is too small.
+        threshold set on the same events and AUPRC (weighted by attacks), the false alarms, their
+        rate, and the recall of the served decisions, and the share of events left out. Ranking
+        values are None when every group is too small.
     """
     label, log = host.stream.label, host.log
     normal = label[first:last] == NORMAL
@@ -58,6 +60,7 @@ def quality(
         "attack_share": float((~normal).mean()) if last > first else None,
         "models": len(np.unique(log.model[first:last])),
         "left_out": 1.0 - sum(len(keys) for keys in groups) / max(last - first, 1),
+        "false_alarms": int(decision[normal].sum()),
         "false_alarm_rate": float(decision[normal].mean()) if normal.any() else None,
         "recall": float(decision[~normal].mean()) if (~normal).any() else None,
         "roc_auc": None,
@@ -159,14 +162,18 @@ class ArmRun:
     arm: str
     seed: int
     months: list[dict[str, Any]]
-    # one row per resample, one column per month
-    roc_auc_draws: np.ndarray = field(repr=False)
-    recall_draws: np.ndarray = field(repr=False)
+    # resampled monthly values by name: one row per resample, one column per month
+    draws: dict[str, np.ndarray] = field(repr=False)
     model_changes: int = 0
     threshold_resets: int = 0
     trainings: int = 0
     labels_used: int = 0
     recovery_days: dict[str, int | None] = field(default_factory=dict)
+
+    @property
+    def false_alarms(self) -> int:
+        """Normal events that raised an alarm."""
+        return sum(month["false_alarms"] for month in self.months)
 
     def mean(self, name: str) -> float:
         """Mean of a monthly value over the months that have it."""
@@ -198,7 +205,8 @@ def measure(
     """
     stream, log = host.stream, host.log
     boot, min_rows = metrics["bootstrap"], int(metrics["min_rows_per_class"])
-    rows, auc_draws, recall_draws = [], [], []
+    rows: list[dict[str, Any]] = []
+    values: dict[str, list[np.ndarray]] = {name: [] for name in COMPARED}
     spans = months(stream, years)
     for name, first, last in spans:
         rows.append({"month": name, **quality(host, first, last, budget, min_rows)})
@@ -206,14 +214,21 @@ def measure(
         # the draws depend on the month alone, so every arm and seed sees the same days
         rng = np.random.default_rng([int(boot["seed"]), int(days[0])])
         draws = day_draws(len(days), int(boot["block_days"]), int(boot["resamples"]), rng)
-        totals = np.zeros((4, len(draws)))
+        ranked = np.zeros((4, len(draws)))
         for keys in split_by_model(host, first, last, min_rows):
-            totals += resampled_quality(
+            ranked += resampled_quality(
                 stream.label[keys], log.score[keys], day[keys - first], draws, budget
             )
+        attack, alarm = stream.label[first:last] != NORMAL, log.decision[first:last] == 1
+        served = [
+            draws @ np.bincount(day[own], minlength=len(days))
+            for own in (~attack & alarm, ~attack, attack & alarm, attack)
+        ]
         with np.errstate(invalid="ignore"):
-            auc_draws.append(totals[0] / totals[1])
-            recall_draws.append(totals[2] / totals[3])
+            for name, (part, whole) in zip(
+                COMPARED, (ranked[:2], ranked[2:], served[:2], served[2:]), strict=True
+            ):
+                values[name].append(part / whole)
     start_ms = int(stream.event_time[spans[0][1]]) // DAY_MS * DAY_MS
     end_ms = int(stream.event_time[spans[-1][2] - 1])
     changes = [
@@ -225,8 +240,7 @@ def measure(
         arm=arm,
         seed=seed,
         months=rows,
-        roc_auc_draws=np.column_stack(auc_draws),
-        recall_draws=np.column_stack(recall_draws),
+        draws={name: np.column_stack(columns) for name, columns in values.items()},
         model_changes=sum(changes),
         threshold_resets=len(changes) - sum(changes),
         trainings=sum(start_ms <= at <= end_ms for at in host.trained_at),
@@ -290,7 +304,7 @@ def recovery_days(
 
 
 def compare(
-    ours: list[ArmRun], theirs: list[ArmRun], name: str, margin: float, seed: int
+    ours: list[ArmRun], theirs: list[ArmRun], name: str, seed: int, margin: float | None = None
 ) -> dict[str, Any]:
     """
     Difference of the mean monthly quality between two arms, with a 95% interval.
@@ -303,30 +317,33 @@ def compare(
     ours, theirs : list of ArmRun
         Runs of both arms with the same seeds in the same order.
     name : str
-        `roc_auc` or `recall_at_budget`.
-    margin : float
-        Loss that still counts as a tie.
+        One of `COMPARED`.
     seed : int
         Seed of the seed resampling.
+    margin : float or None
+        Loss that still counts as a tie. None for a rate of the served decisions, which is only
+        higher or lower: whether that is good depends on the other rate.
 
     Returns
     -------
     comparison : dict
-        Difference, interval, margin, and verdict: `better` or `worse` when the interval lies above
-        or below zero (`worse, within margin` when the loss stays above minus the margin), `tie`
-        when it includes zero and stays above minus the margin, else `unclear`.
+        Difference, interval, margin, and verdict. With a margin: `better` or `worse` when the
+        interval lies above or below zero (`worse, within margin` when the loss stays above minus
+        the margin), `tie` when it includes zero and stays above minus the margin, else `unclear`.
+        Without one: `higher`, `lower`, or `no clear difference`.
     """
-    draws = {"roc_auc": "roc_auc_draws", "recall_at_budget": "recall_draws"}[name]
     by_seed = np.stack(
         [
-            np.nanmean(getattr(a, draws) - getattr(b, draws), axis=1)
+            np.nanmean(a.draws[name] - b.draws[name], axis=1)
             for a, b in zip(ours, theirs, strict=True)
         ]
     )
     n_seeds, n_resamples = by_seed.shape
     picked = np.random.default_rng(seed).integers(0, n_seeds, size=(n_seeds, n_resamples))
     low, high = np.percentile(by_seed[picked, np.arange(n_resamples)].mean(axis=0), [2.5, 97.5])
-    if low > 0:
+    if margin is None:
+        verdict = "higher" if low > 0 else "lower" if high < 0 else "no clear difference"
+    elif low > 0:
         verdict = "better"
     elif high < 0:
         verdict = "worse, within margin" if low > -margin else "worse"

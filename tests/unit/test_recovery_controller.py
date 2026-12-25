@@ -1,10 +1,11 @@
-"""Tests for the recovery policy: every action, their order, and the limits on waiting."""
+"""Tests for the recovery policy, and for the E6 arms that follow the same rules."""
 
 from dataclasses import replace
 
 import numpy as np
 import pytest
 
+from driftguard.benchmark.arms import ErrorTriggeredArm, ScheduledArm
 from driftguard.common.config import load_config
 from driftguard.common.settings import REPO_ROOT
 from driftguard.decisions.log import Labelled
@@ -32,10 +33,11 @@ class FakeHost:
         self.normal_top, self.attack_low, self.per_class = 0.5, 0.6, 300
         self.candidate_better, self.trainable = True, True
         self.dns_share = 0.0
-        self.deployed, self.trained = [], 0
+        self.deployed, self.trained, self.rows_read = [], 0, 0
 
     def read(self, after_ms, until_ms):
-        n = self.per_class
+        n = self.per_class if until_ms > after_ms else 0
+        self.rows_read += 2 * n
         label = np.r_[np.zeros(n, np.int8), np.ones(n, np.int8)]
         score = np.r_[
             self.rng.random(n) * self.normal_top,
@@ -63,10 +65,13 @@ def _model(threshold=0.55, recall=1.0):
     return Model("old", lambda x: x, threshold, recall, clean, clean)
 
 
-def _controller(host, **changes):
+def _config(**changes):
     config = load_config(REPO_ROOT / "configs" / "recovery_policy.yaml").data
-    config = {**config, "gate": {**config["gate"], "resamples": 300}, **changes}
-    return rc.RecoveryController(config, host, _model(), 0)
+    return {**config, "gate": {**config["gate"], "resamples": 300}, **changes}
+
+
+def _controller(host, **changes):
+    return rc.RecoveryController(_config(**changes), host, _model(), 0)
 
 
 def _run(controller, days, first=1):
@@ -209,6 +214,78 @@ def test_refusals_of_separate_excursions_do_not_add_up():
         host.normal_top, host.attack_low = 0.5, 0.6
         kinds += _run(controller, 6, first=start + 4)
         assert sorted(kinds) == sorted([rc.WAIT, rc.RETRAIN, rc.REFUSE, rc.BURST])
+
+
+# ----- arms with the same rules -----
+
+
+def test_error_triggered_retrains_at_once_and_explains_nothing():
+    host = FakeHost()
+    arm = ErrorTriggeredArm(_config(), host, _model(), 0)
+    host.normal_top, host.attack_low = 0.9, 0.7
+    assert _run(arm, 2) == [rc.RETRAIN, rc.PROMOTE]
+    assert arm.actions[0].reason == "false alarms" and "explanation" not in arm.actions[0].evidence
+
+
+def test_error_triggered_cannot_repair_a_threshold_that_the_policy_resets():
+    """The ranking is perfect and only the threshold is off, so no candidate can win a trial."""
+    host, other = FakeHost(), FakeHost()
+    arm, policy = ErrorTriggeredArm(_config(), host, _model(), 0), _controller(other)
+    for h in (host, other):
+        h.normal_top, h.attack_low = 0.7, 0.72
+    assert _run(arm, 5) == [rc.RETRAIN, rc.REFUSE, rc.RETRAIN] and len(host.deployed) == 1
+    assert _run(policy, 5) == [rc.WAIT, rc.RECALIBRATE] and other.trained == 0
+
+
+def test_error_triggered_reacts_to_a_burst_that_the_policy_sits_out():
+    host, other = FakeHost(), FakeHost()
+    host.candidate_better = other.candidate_better = False
+    arm, policy = ErrorTriggeredArm(_config(), host, _model(), 0), _controller(other)
+    for h in (host, other):
+        h.normal_top = 0.9
+    kinds = [_run(keeper, 1) for keeper in (arm, policy)]
+    for h in (host, other):
+        h.normal_top = 0.5
+    kinds = [first + _run(k, 6, first=2) for first, k in zip(kinds, (arm, policy), strict=True)]
+    assert kinds == [[rc.RETRAIN, rc.REFUSE], [rc.WAIT, rc.BURST]]
+
+
+def test_error_triggered_goes_on_after_refusals_and_never_asks_a_person():
+    host = FakeHost()
+    host.candidate_better = False
+    arm = ErrorTriggeredArm(_config(), host, _model(), 0)
+    host.normal_top, host.attack_low = 0.9, 0.7
+    assert _run(arm, 9) == [rc.RETRAIN, *[rc.REFUSE, rc.RETRAIN] * 8]
+    host.per_class = 5
+    assert rc.ESCALATE not in _run(arm, 40, first=10)
+    assert len(host.deployed) == 1
+
+
+@pytest.mark.parametrize(("months", "trainings"), [(1, 11), (3, 3)])
+def test_a_schedule_retrains_on_the_first_day_of_each_period_and_needs_a_won_trial(
+    months, trainings
+):
+    host = FakeHost()
+    host.candidate_better = False
+    arm = ScheduledArm(_config(), host, _model(), 0, months)
+    days = [action.at_ms // DAY_MS for day in range(1, 365) for action in arm.step(day * DAY_MS)]
+    starts = [str(np.datetime64(day, "D")) for day in days[::2]]
+    assert host.trained == trainings == len(starts)
+    assert (
+        all(start.endswith("-01") for start in starts) and starts[0] == f"1970-{months + 1:02d}-01"
+    )
+    assert len(host.deployed) == 1  # no candidate won
+    assert host.rows_read == trainings * 2 * host.per_class  # one day of labels per trial
+
+
+def test_a_scheduled_model_can_be_rolled_back_like_any_other():
+    host = FakeHost()
+    host.normal_top, host.attack_low = 0.9, 0.7
+    arm = ScheduledArm(_config(), host, _model(), 0, 1)
+    kinds = _run(arm, 40)
+    # the candidate always looks better here, also when it is the replaced model
+    assert kinds == [rc.RETRAIN, rc.PROMOTE, rc.ROLL_BACK]
+    assert [model.version for model in host.deployed] == ["old", "new-1", "old"]
 
 
 # ----- trial -----

@@ -2,13 +2,21 @@
 
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from itertools import product
 from typing import Any
 
 import numpy as np
 
-from driftguard.benchmark.arms import DriftTriggeredArm, GatedMonthlyArm, MonthlyArm, StaticArm
+from driftguard.benchmark.arms import (
+    DriftTriggeredArm,
+    ErrorTriggeredArm,
+    MonthlyArm,
+    ScheduledArm,
+    StaticArm,
+)
 from driftguard.benchmark.recovery_metrics import (
+    COMPARED,
     ArmRun,
     break_day,
     compare,
@@ -21,7 +29,7 @@ from driftguard.common.logging import get_logger
 from driftguard.common.settings import REPO_ROOT
 from driftguard.data.kyoto import EventArrays, load_arrays
 from driftguard.data.registry import dataset_config
-from driftguard.recovery.controller import RecoveryController
+from driftguard.recovery.controller import Action, RecoveryController
 from driftguard.recovery.model import Model
 from driftguard.recovery.segments import Segmenter
 
@@ -30,7 +38,14 @@ from driftguard.recovery.segments import Segmenter
 logger = get_logger("benchmark.e6")
 RANKING = ("roc_auc", "recall_at_budget")
 MONTHLY_VALUES = (*RANKING, "false_alarm_rate", "recall", "auprc", "attack_share", "left_out")
-RUN_COUNTS = ("model_changes", "threshold_resets", "trainings", "labels_used")
+RUN_COUNTS = ("model_changes", "threshold_resets", "trainings", "labels_used", "false_alarms")
+# arms that share the windows, labels, trials, and rollback of the recovery policy
+KEEPERS = {
+    "monthly_gated": partial(ScheduledArm, months=1),
+    "quarterly": partial(ScheduledArm, months=3),
+    "error_triggered": ErrorTriggeredArm,
+    "policy": RecoveryController,
+}
 
 
 # ============= Settings =============
@@ -127,27 +142,23 @@ class Evaluation:
         host : ReplayHost
             Decisions, deployments, and labels read.
         actions : list of dict
-            What the recovery policy did and why; empty for the other arms.
+            What an arm with the rules of the policy did and why; empty for the other arms.
         """
-        # the live monitor reads every label; the arms with a trial or a policy read a sample
-        sampled = arm in ("monthly_gated", "policy")
-        limit = int(policy["window"]["max_rows_per_class_per_day"]) if sampled else None
+        # the live monitor reads every label; the arms with the rules of the policy read a sample
+        limit = int(policy["window"]["max_rows_per_class_per_day"]) if arm in KEEPERS else None
         host = ReplayHost(trainer.stream, trainer, limit, trainer.seed)
-        controller = None
+        actions: list[Action] = []
         act: Callable[[int], Any]
-        if arm == "policy":
-            controller = RecoveryController(policy, host, first, trainer.stream.start_ms)
-            act = controller.step
+        if arm in KEEPERS:
+            keeper = KEEPERS[arm](policy, host, first, trainer.stream.start_ms)
+            act, actions = keeper.step, keeper.actions
         elif arm == "drift_triggered":
             act = DriftTriggeredArm(host, self.config["dataset"], self.live, trainer.seed).act
-        elif arm == "monthly_gated":
-            act = GatedMonthlyArm(host, first, policy).act
         else:
             act = {"static": StaticArm, "monthly": MonthlyArm}[arm](host, first).act
         replay(host, act)
         logger.info("e6_run", arm=arm, seed=trainer.seed, deployments=len(host.deployments))
-        actions = [vars(action) for action in controller.actions] if controller else []
-        return host, actions
+        return host, [vars(action) for action in actions]
 
     def measure(self, host: ReplayHost, arm: str, seed: int, years: list[int]) -> ArmRun:
         """Metrics of a finished replay over some of its years."""
@@ -291,9 +302,9 @@ def final(
     Returns
     -------
     metrics : dict
-        Per period: a summary per arm, series per month and year, comparisons with monthly
-        retraining, and recovery times. The actions of the policy with the first seed, and every
-        grid setting on the report years.
+        Per period: a summary per arm, series per month and year, the configured comparisons, and
+        recovery times. The actions of the policy with the first seed, and every grid setting on
+        the report years.
     """
     periods = {name: config[name] for name in ("tuning", "report")}
     years = [year for period in periods.values() for year in period["years"]]
@@ -309,7 +320,7 @@ def final(
         out: dict[str, Any] = {name: {} for name in periods}
         for arm in config["arms"]:
             host, actions = evaluation.run(arm, policy, trainer, first)
-            if actions:
+            if arm == "policy":
                 out["actions"] = actions
             for name, period in periods.items():
                 run = evaluation.measure(host, arm, seed, period["years"])
@@ -338,19 +349,21 @@ def final(
             "per_year": {arm: monthly_series(runs[arm], length=len("2008")) for arm in runs},
             "per_month": {arm: monthly_series(runs[arm]) for arm in runs},
             "recovery_days": {arm: [run.recovery_days for run in runs[arm]] for arm in runs},
-            "against_monthly": {
-                arm: {
-                    value: compare(
-                        runs[arm],
-                        runs["monthly"],
-                        value,
-                        float(config["margins"][value]),
-                        int(metrics["bootstrap"]["seed"]),
-                    )
-                    for value in RANKING
+            "against": {
+                reference: {
+                    arm: {
+                        value: compare(
+                            runs[arm],
+                            runs[reference],
+                            value,
+                            int(metrics["bootstrap"]["seed"]),
+                            config["margins"].get(value),
+                        )
+                        for value in COMPARED
+                    }
+                    for arm in arms
                 }
-                for arm in runs
-                if arm != "monthly"
+                for reference, arms in config["comparisons"].items()
             },
         }
     result["actions"] = by_seed[0].get("actions", [])
@@ -361,14 +374,23 @@ def final(
 def sensitivity(
     evaluation: Evaluation, targets: dict[str, float], workers: int
 ) -> dict[str, list[dict[str, Any]]]:
-    """Every grid setting on the report years, with the arm that it was chosen for."""
+    """
+    Every grid setting on the report years: recipes with the monthly arm, rules with the policy.
+
+    The error-triggered arm takes only the limits of the policy, so it runs once per limit.
+    """
     config, years = evaluation.config, evaluation.config["report"]["years"]
     starts = in_threads(evaluation.start, config["seeds"]["sensitivity"], workers)
+    rules = config["grid"]["policy"]
     out = {}
-    for name, arm in (("recipe", "monthly"), ("policy", "policy")):
-        settings = grid(config["grid"][name])
+    for arm, blocks in (
+        ("monthly", config["grid"]["recipe"]),
+        ("policy", rules),
+        ("error_triggered", {"limits": rules["limits"]}),
+    ):
+        settings = grid(blocks)
         runs = evaluation.run_grid(arm, settings, starts, years, workers)
-        out[name] = [
+        out[arm] = [
             {"setting": g, **summarize(r, targets)} for g, r in zip(settings, runs, strict=True)
         ]
     return out

@@ -11,7 +11,11 @@ live_configs:
 history_years: [2006, 2007]
 tuning: {years: [2008, 2009, 2010], breaks: ["2009-04", "2009-11"]}
 report: {years: [2011, 2012, 2013, 2014, 2015], breaks: ["2013-06", "2014-08"]}
-arms: [static, monthly, monthly_gated, drift_triggered, policy]
+arms: [static, monthly, monthly_gated, quarterly, error_triggered, drift_triggered, policy]
+# each reference with the arms that are compared with it
+comparisons:
+  monthly: [static, monthly_gated, quarterly, error_triggered, drift_triggered, policy]
+  error_triggered: [policy]
 # a seed sets the label delays, the LightGBM seed, and the monitoring sample
 seeds: {tuning: [1, 2, 3], final: [1, 2, 3, 4, 5], sensitivity: [1]}
 # events between an event and its label
@@ -35,5 +39,5 @@ metrics:
 # a month is below target when it is this far below the median month of the monthly arm in the
 # tuning years
 targets: {roc_auc: 0.05, recall_at_budget: 0.15}
-# largest loss against monthly retraining that still counts as a tie
+# largest loss against the reference that still counts as a tie
 margins: {roc_auc: 0.01, recall_at_budget: 0.03}

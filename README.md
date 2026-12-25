@@ -192,11 +192,11 @@ Reproduce with `make eval-e5`.
 
 ### E6 Recovery policy (Kyoto 2006+)
 
-An offline replay of 2008 to 2015 compares five ways to maintain the model: never retrain, retrain
-every month and always deploy, retrain every month behind a ranking gate, the live drift policy, and
-a recovery policy that explains a loss of quality by traffic type and then waits, resets the
-threshold, retrains, rolls back, or asks a person. `docs/evaluation-protocol.md` fixes the settings,
-metrics, and success criteria. Settings are chosen on 2008 to 2010. The report years 2011 to 2015
+An offline replay of 2008 to 2015 compares seven ways to maintain the model: never retrain, retrain
+every month and always deploy, retrain every month or every quarter behind a ranking gate, retrain as
+soon as labelled errors pass a limit, the live drift policy, and a recovery policy that explains a
+loss of quality by traffic type and then waits, resets the threshold, retrains, rolls back, or asks a
+person. `docs/evaluation-protocol.md` fixes the settings, metrics, and success criteria. Settings are chosen on 2008 to 2010. The report years 2011 to 2015
 had been looked at during the design, so they are not an untouched test. Reproduce with
 `make download-kyoto && make eval-e6-tune`, then commit the result and run `make eval-e6`.
 
