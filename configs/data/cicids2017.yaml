@@ -77,6 +77,30 @@ policy:
   # an attack lasts about an hour here, so shorter blocks are held out
   training: {holdout: {every: 5, block_minutes: 10}}
 
+# events that wait for a person
+reviews:
+  # what a reviewer sees of them, besides the score, the traffic type, and the columns below
+  show: [dst_port, src_conn_count_60s, src_unique_dst_ports_60s, src_unique_dst_hosts_60s]
+  # near-identical events form a group, and one answer covers it (DECISIONS D-048). They have the same
+  # reason, model, and traffic type, and each of these columns lies in the same range. Without this
+  # block every event asks for itself, up to the cap in segment_hold.yaml.
+  groups:
+    columns:
+      - flow_duration
+      - total_fwd_packet
+      - total_bwd_packets
+      - total_length_of_fwd_packet
+      - total_length_of_bwd_packet
+    # a range spans this factor: 1 to 6 packets are alike, and so are 7 to 30
+    range_factor: 4
+    # this long without an event ends a group
+    pause_minutes: 60
+    # a group asks again each time it has grown by this factor; no answer counts for more than that
+    ask_again_at: 10
+    # room for questions when a day begins, and how many more every event brings (DECISIONS D-049)
+    at_start: 50
+    per_event: 0.001
+
 # monitor windows and Great Expectations settings; scripts/fit_gx_bounds.py fits the percentile
 # bounds once, into configs/data/cicids2017_gx_bounds.json
 monitor_windows: count

@@ -35,6 +35,9 @@ vocabularies:
 segments:
   - {feature: protocol}
   - {feature: service}
+# what a reviewer sees of an event that waits, besides the score and the traffic type
+reviews:
+  show: [duration_bin, src_bytes_bin, dst_bytes_bin, count, same_srv_rate, serror_rate, dst_host_count]
 monitor_windows: month
 stream_features:
   enabled: false
