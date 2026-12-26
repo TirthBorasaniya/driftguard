@@ -765,6 +765,17 @@ Scoring 256 events on one thread takes 0.1 ms (p99 0.2 ms) with the classifier a
 _Source: `results/e9_unknown_attacks.json`, run `2026-12-26T02-43-57Z_e9_unknown_attacks`, git `4af56e2`, hardware: Apple M4, 10 logical CPUs, 16 GB._
 <!-- results:e9_unknown_attacks:end -->
 
+### E10 Questions about groups of events (CICIDS2017)
+
+How many answers does it save to ask once about near-identical events, and how many decisions does a
+shared answer spoil? E10 compares five ways to group the events just below the threshold, and a daily
+limit in questions with the one in events. It uses Monday to Wednesday only. The grouping rule was made
+on these days, so this is not a test. The rules for the choice are fixed in `docs/review-groups.md`.
+Reproduce with `make eval-e10`.
+
+<!-- results:e10_review_groups:start -->
+<!-- results:e10_review_groups:end -->
+
 ## Design decisions
 
 `DECISIONS.md` records each significant choice with its alternatives. The main ones:

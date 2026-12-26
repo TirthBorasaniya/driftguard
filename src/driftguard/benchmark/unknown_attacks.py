@@ -7,6 +7,7 @@ from functools import cached_property
 from typing import Any
 
 import numpy as np
+import pandas as pd
 from sklearn.ensemble import IsolationForest
 
 from driftguard.benchmark.holds import benefit
@@ -88,11 +89,20 @@ class Traffic:
         return np.unique(self.event_time // (minutes * MINUTE_MS), return_inverse=True)[1]
 
 
-def load_traffic(day: str) -> Traffic:
-    """One day of CICIDS2017 with the model inputs of the live stack."""
+def load_frame(day: str) -> pd.DataFrame:
+    """One day of CICIDS2017 in stream order, with the features over time windows."""
     frame, _ = load_day(day)
     frame = frame.sort_values(["event_time", "event_id"], kind="mergesort").reset_index(drop=True)
-    frame = exact_features(frame, load_config(REPO_ROOT / "configs" / "stream_features.yaml").data)
+    return exact_features(frame, load_config(REPO_ROOT / "configs" / "stream_features.yaml").data)
+
+
+def load_traffic(day: str) -> Traffic:
+    """One day of CICIDS2017 with the model inputs of the live stack."""
+    return traffic_of(load_frame(day))
+
+
+def traffic_of(frame: pd.DataFrame) -> Traffic:
+    """The events of a loaded day."""
     names = [*feature_names("cicids2017"), *BEHAVIOR_FEATURES]
     return Traffic(
         x=frame[names].to_numpy(np.float32),

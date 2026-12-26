@@ -1392,6 +1392,207 @@ def _headline_e9(doc: dict[str, Any]) -> str:
     )
 
 
+E10_WAYS = {
+    "alone": "Every event alone",
+    "same_score": "Same score",
+    "addresses": "Same addresses",
+    "sizes": "Same sizes",
+    "sizes_and_addresses": "Sizes and addresses",
+}
+E10_VARIANTS = {
+    "range_factor": "a range spans a factor of {}",
+    "pause_minutes": "a pause of {} minutes ends a group",
+    "ask_again_at": "asks again at {} times the size",
+}
+
+
+def _spread(item: dict[str, float], form: str = ",.0f") -> str:
+    """Value with its interval."""
+    return f"{item['value']:{form}} [{item['low']:{form}}, {item['high']:{form}}]"
+
+
+def _e10_limit(row: dict[str, Any]) -> str:
+    """Name of a limit on reviews."""
+    if row["kind"] == "classifier":
+        return "Classifier alone"
+    if row["kind"] == "events":
+        return f"{row['value']:.0%} of the events, each alone"
+    return f"One question per {1 / row['value']:,.0f} events"
+
+
+def _e10_review_limit(m: dict[str, Any]) -> str:
+    """Widths of the band below the threshold, each next to as many reviews spread evenly."""
+    events = sum(m["events"].values())
+    named = {
+        "band": "Up to the score that {:.1%} of normal events reach",
+        "evenly": "As many reviews, nearest the threshold and spread evenly",
+        "newest": "The highest {:.0%} of the last ten minutes",
+    }
+    return table(
+        [
+            "Events that go to review, each alone",
+            "Share of events",
+            "Attacks among them",
+            "Net missed attacks avoided per 1,000 events",
+            "Mean share of an unknown attack found",
+        ],
+        [
+            [
+                named[row["kind"]].format(row["value"]),
+                f"{row['decided'] / events:.2%}",
+                f"{row['gain'] / max(row['decided'], 1):.0%}",
+                _spread(row["net_per_1000_events"], "+.2f"),
+                f"{row['mean_share_found']:.0%}",
+            ]
+            for row in m["review_limit"]
+        ],
+    )
+
+
+def render_e10_review_groups(doc: dict[str, Any]) -> str:
+    """
+    Render E10: ways to group events in review, limits on questions, and their sensitivity.
+
+    Parameters
+    ----------
+    doc : dict[str, Any]
+        Results document (`results/<name>.json`) with its `metrics` block.
+
+    Returns
+    -------
+    markdown : str
+        Tables for the ways, the limits, the attacks, other reviewers and values, and the band
+        below the threshold, and one line per condition.
+    """
+    m = doc["metrics"]
+    days = [day.capitalize() for day in m["days"]]
+    ways = [
+        [
+            E10_WAYS[name] + (" (in use)" if name == m["in_use"] else ""),
+            *(_spread(way["questions"][day]) for day in m["days"]),
+            f"{way['events_per_question']:,.1f}",
+            _spread(way["wrong"], ".2%"),
+            f"{way['missed']:,.0f}",
+        ]
+        for name, way in m["ways"].items()
+    ]
+    limits = [
+        [
+            _e10_limit(row),
+            " / ".join(f"{row['questions'][day]['value']:,.0f}" for day in m["days"]),
+            f"{row['decided']:,.0f}",
+            f"{row['mean_share_found']:.0%}",
+            _points(row["against_events"]) if "against_events" in row else "",
+            _spread(row["net_per_1000_events"], "+.2f"),
+            f"{row['wrong']['value']:.2%}",
+        ]
+        for row in m["limits"]
+    ]
+    main = next(row for row in m["limits"] if row["value"] == m["rule"]["per_event"])
+    alone, before = m["limits"][:2]
+    families = [
+        [f"{name} ({n:,})", *(f"{row['families'][name]:.0%}" for row in (alone, before, main))]
+        for name, n in m["families"].items()
+    ]
+    wrong, reviewers = m["sensitivity"]["wrong_answers"], m["sensitivity"]["reviewers"]
+    other = [
+        [
+            _e10_limit(row),
+            f"{row['mean_share_found']:.0%} / {reviewers[kind]['mean_share_found']:.0%}",
+            f"{row['wrong']['value']:.2%} / {reviewers[kind]['wrong']['value']:.2%}",
+        ]
+        for kind, row in (("events", before), ("questions", main))
+    ]
+    values = [["In use", m["ways"][m["chosen"]]]]
+    for row in m["sensitivity"]["variants"]:
+        text = E10_VARIANTS[row["setting"]].format(row["value"])
+        values.append(["never asks again" if row["value"] is None else text, row])
+    answers = {True: "yes", False: "**no**"}
+    return "\n".join(
+        [
+            f"**Tuning days, not a test.** {sum(m['events'].values()):,} events of {days[0]} to "
+            f"{days[-1]}, each day reviewed by models of the other two, mean over "
+            f"{len(m['seeds'])} seeds. {sum(m['in_review'].values()):,.0f} events lie just below "
+            "the threshold. Reviewers are right about the event that asks. Questions per day "
+            "without a limit, with a 95% interval over blocks of time and seeds, and what a "
+            "shared answer spoils:",
+            "",
+            table(
+                [
+                    "Near-identical events have in common",
+                    *days,
+                    "Events per question",
+                    "Decided wrongly",
+                    "Attacks answered as normal",
+                ],
+                ways,
+            ),
+            "",
+            f"Chosen: {E10_WAYS[m['chosen']].lower()}, with the fewest questions among the ways "
+            f"that decide at most {m['most_wrong']:.1%} of these events wrongly.",
+            "",
+            "What a limit on the work of a day leaves. With a limit in questions a day begins with "
+            f"room for {m['rule']['at_start']}, and its events bring more:",
+            "",
+            table(
+                [
+                    "Limit",
+                    f"Answers a day ({' / '.join(days)})",
+                    "Events decided",
+                    "Mean share of an unknown attack found",
+                    "Difference to the limit in events (points)",
+                    "Net missed attacks avoided per 1,000 events",
+                    "Decided wrongly",
+                ],
+                limits,
+            ),
+            "",
+            f"{_e10_limit(main)}, compared with the limit in events:",
+            "",
+            f"- needs fewer answers on every day: {answers[m['criteria']['fewer_answers']]}",
+            f"- finds no less of the unknown attacks: {answers[m['criteria']['finds_no_less']]}",
+            "",
+            table(["Attack (events)", *(_e10_limit(r) for r in (alone, before, main))], families),
+            "",
+            f"Reviewers who are always right / wrong {wrong:.0%} of the time:",
+            "",
+            table(["Limit", "Mean share found", "Decided wrongly"], other),
+            "",
+            "Other values of the rule, one at a time and without a limit:",
+            "",
+            table(
+                ["Rule", "Questions on all days", "Decided wrongly"],
+                [
+                    [
+                        name[0].upper() + name[1:],
+                        f"{row['questions_of_all_days']['value']:,.0f}",
+                        f"{row['wrong']['value']:.2%}",
+                    ]
+                    for name, row in values
+                ],
+            ),
+            "",
+            f"Which events near the threshold go to review, when at most {before['value']:.0%} of "
+            "a day do:",
+            "",
+            _e10_review_limit(m),
+        ]
+    )
+
+
+def _headline_e10(doc: dict[str, Any]) -> str:
+    m = doc["metrics"]
+    before = m["limits"][1]
+    main = next(row for row in m["limits"] if row["value"] == m["rule"]["per_event"])
+    days = len(m["days"])
+    ours, theirs = (row["questions_of_all_days"]["value"] / days for row in (main, before))
+    return (
+        f"tuning days, not a test: {ours:,.0f} answers a day instead of {theirs:,.0f}, "
+        f"{main['wrong']['value']:.2%} of the events decided wrongly; share of an unknown attack "
+        f"found {main['mean_share_found']:.0%} instead of {before['mean_share_found']:.0%}"
+    )
+
+
 RENDERERS: dict[str, tuple[str, Renderer | None]] = {
     "e1_model_quality": ("make eval-e1", render_e1_model_quality),
     "e2_drift_detection": ("make benchmark-drift", render_e2_drift_detection),
@@ -1406,6 +1607,7 @@ RENDERERS: dict[str, tuple[str, Renderer | None]] = {
     "e8_default_strategy": ("make eval-e8", render_e8_default_strategy),
     "e8_diagnostic": ("make eval-e8-diagnostic", render_e8_diagnostic),
     "e9_unknown_attacks": ("make eval-e9", render_e9_unknown_attacks),
+    "e10_review_groups": ("make eval-e10", render_e10_review_groups),
 }
 
 
@@ -1456,6 +1658,12 @@ HEADLINE_ROWS: list[tuple[str, str, str, Callable[[dict[str, Any]], str]]] = [
         "e9_unknown_attacks",
         "make eval-e9",
         _headline_e9,
+    ),
+    (
+        "Work of reviewers with one answer per group of near-identical events",
+        "e10_review_groups",
+        "make eval-e10",
+        _headline_e10,
     ),
     (
         "Recovery policy versus monthly retraining",

@@ -145,7 +145,7 @@ eval-e4:
 	$(PY) scripts/eval_e4.py
 	$(PY) scripts/render_results.py
 
-.PHONY: eval-e6-tune eval-e6 eval-e7 eval-e8 eval-e8-diagnostic eval-e9
+.PHONY: eval-e6-tune eval-e6 eval-e7 eval-e8 eval-e8-diagnostic eval-e9 eval-e10
 
 eval-e6-tune:
 	$(PY) scripts/eval_e6.py --stage tune
@@ -169,6 +169,10 @@ eval-e8-diagnostic:
 # one math thread per worker; the days are those of `make download-cicids`
 eval-e9:
 	OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(PY) scripts/eval_e9.py
+	$(PY) scripts/render_results.py
+
+eval-e10:
+	OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(PY) scripts/eval_e10.py
 	$(PY) scripts/render_results.py
 
 .PHONY: k8s-up k8s-down loadtest-k8s k8s-validate chart-files
