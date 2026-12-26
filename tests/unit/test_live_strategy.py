@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from driftguard.benchmark import recovery_eval as e6
-from driftguard.benchmark.live_break import FIRST_DAY_MS, LiveBreak
+from driftguard.benchmark.live_break import FIRST_DAY_MS, STRENGTHS, LiveBreak
 from driftguard.common.clock import DAY_MS
 from driftguard.common.config import load_config
 from driftguard.common.mlflow_client import CHAMPION, model_name
@@ -18,7 +18,12 @@ from driftguard.common.promotions import read_promotions
 from driftguard.common.settings import REPO_ROOT, Settings
 from driftguard.consumer.validation import FlowValidator
 from driftguard.data.registry import dataset_config, feature_names
-from driftguard.data.synthetic import synthetic_break, synthetic_burst, synthetic_flows
+from driftguard.data.synthetic import (
+    synthetic_break,
+    synthetic_burst,
+    synthetic_flows,
+    synthetic_strengths,
+)
 from driftguard.decisions.api import create_app
 from driftguard.decisions.tables import decisions, reviews
 from driftguard.producer.labels import FLOW, PlanConfig
@@ -362,6 +367,22 @@ def test_a_new_first_model_can_play_the_scenario_again(tmp_path):
             assert report["status"]["model"]["version"] != first_model
 
 
+def test_an_attack_loses_everything_but_its_protocol_and_port_with_its_strength():
+    dataset, strengths = "cicids2017", np.array([0.25, 0.5, 1.0])
+    event = synthetic_flows(dataset, 1, attack_rate=1.0, seed=3).iloc[0]
+    tried = synthetic_strengths(event, strengths, FIRST_DAY_MS, 1000, "-test")
+    kept, sizes = ["protocol", "dst_port"], dataset_config(dataset)["reviews"]["groups"]["columns"]
+    values = tried[[name for name in feature_names(dataset) if name not in [*kept, *sizes]]]
+    base = event[values.columns].to_numpy(float)
+    np.testing.assert_allclose(values, strengths[:, None] * base, rtol=1e-6)
+    assert (tried[kept] == event[kept]).all(axis=None)
+    assert (tried[sizes] % 1 == 0).all(axis=None)
+    assert tried["event_id"].is_unique and tried["src_ip"].is_unique and tried["label"].eq(1).all()
+    names, validator = feature_names(dataset), FlowValidator(dataset)
+    for row in tried.to_dict("records"):
+        validator.validate(flow_record(row, dataset, names))
+
+
 def test_the_copies_of_a_burst_are_near_identical_and_come_from_many_hosts():
     dataset = "cicids2017"
     event = synthetic_flows(dataset, 1, attack_rate=1.0, seed=3).iloc[0]
@@ -376,6 +397,42 @@ def test_the_copies_of_a_burst_are_near_identical_and_come_from_many_hosts():
     names, validator = feature_names(dataset), FlowValidator(dataset)
     for row in burst.to_dict("records"):
         validator.validate(flow_record(row, dataset, names))
+
+
+def test_the_search_for_the_burst_goes_on_until_a_score_lies_well_between_the_limits():
+    """Regression: a well trained model raised an alarm on every attack that was tried."""
+    n, tried, scores = len(STRENGTHS), [], {}
+    jumps, rises, alarms = np.repeat([0.1, 0.9], [n - 9, 9]), np.linspace(0, 1, n), np.ones(n)
+
+    def answer(request):
+        body = {
+            "/status": {
+                "newest_event_ms": None,
+                "model": {"threshold": 0.4, "review_threshold": 0.2},
+            },
+            "/groups": {"groups": []},
+        }
+        event_id = request.url.path.rsplit("/", 1)[1]
+        return httpx.Response(200, json=body.get(request.url.path) or {"score": scores[event_id]})
+
+    def driver(*curves):
+        tried.clear()
+
+        def send(messages):
+            ids = [event_id for _, event_id, _ in messages]
+            scores.update(zip(ids, curves[len(tried)], strict=True))
+            tried.append(ids)
+
+        return LiveBreak("cicids2017", settings=settings, api=api, send=send, tag="test")
+
+    settings, attacks = Settings(_env_file=None), synthetic_flows("cicids2017", 3, 1.0, seed=3)
+    with httpx.Client(transport=httpx.MockTransport(answer), base_url="http://reviews") as api:
+        chosen = driver(jumps, rises, rises)._passed_narrowly(attacks, "-test")
+        assert len(tried) == 2 and chosen["event_id"] in tried[1]
+        assert abs(scores[chosen["event_id"]] - 0.3) < 0.05
+        with pytest.raises(RuntimeError, match="narrowly"):
+            driver(alarms, jumps, alarms)._passed_narrowly(attacks, "-test")
+        assert len(tried) == 3
 
 
 def test_the_scenario_ends_at_the_first_day_that_nobody_judges():

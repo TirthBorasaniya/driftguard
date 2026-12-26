@@ -14,11 +14,9 @@ from driftguard.common.kafka import producer_config
 from driftguard.common.metrics import scrape_metric
 from driftguard.common.mlflow_client import CHALLENGER, CHAMPION
 from driftguard.common.settings import Settings, get_settings
-from driftguard.data.registry import dataset_config
-from driftguard.data.synthetic import synthetic_break, synthetic_burst
+from driftguard.data.synthetic import synthetic_break, synthetic_burst, synthetic_strengths
 from driftguard.producer.labels import FLOW, PlanConfig
 from driftguard.producer.replay import iter_messages
-from driftguard.recovery.parts import NEAR_THRESHOLD
 
 # ============= Constants =============
 
@@ -34,8 +32,10 @@ LOAD_S = 180.0
 DECIDE_S = 300.0
 # labels follow a few hours after their events
 PLAN = PlanConfig(label_delay_min=100, label_delay_max=400, seed=3)
-# attacks that are tried before the burst, in portions, and events that follow it
-PORTIONS, PORTION, AFTERWARDS = 6, 25, 40
+# attacks that are tried before the burst, one after the other, and the strengths of each
+ATTACKS, STRENGTHS = 8, np.linspace(0.25, 1.0, 25)
+# events that follow the burst
+AFTERWARDS = 40
 TCP = 6
 
 
@@ -278,12 +278,17 @@ class LiveBreak:
     def _send_and_wait(self, messages: list[tuple[str, str, dict]]) -> None:
         """Send messages and wait for the decision on the last event among them."""
         self.send(messages)
-        last = next(event_id for kind, event_id, _ in reversed(messages) if kind == FLOW)
-        # a consumer that died holds its claims for up to two leases
-        self._wait(f"consumer: no decision on {last}", lambda: self._decided(last), DECIDE_S)
+        self._decision(next(event_id for kind, event_id, _ in reversed(messages) if kind == FLOW))
 
-    def _decided(self, event_id: str) -> bool:
-        return self.api.get(f"/decisions/{event_id}").is_success
+    def _decision(self, event_id: str) -> dict[str, Any]:
+        """What is decided about an event, as soon as it is in the log."""
+
+        def decided() -> bool:
+            return self.api.get(f"/decisions/{event_id}").is_success
+
+        # a consumer that died holds its claims for up to two leases
+        self._wait(f"consumer: no decision on {event_id}", decided, DECIDE_S)
+        return self._get(f"/decisions/{event_id}")
 
     # ----- burst -----
 
@@ -291,9 +296,9 @@ class LiveBreak:
         """
         Send a burst of near-identical attacks on the morning after the last day.
 
-        An attacker tries many things and repeats one that the model passes only just, from another
-        host each time. Nobody answers the question about the burst or the few that come after it,
-        so a person finds them in the review screen. No label about them is sent.
+        An attacker weakens an attack until the model passes it only just, and repeats that from
+        another host each time. Nobody answers the question about the burst or the few that come
+        after it, so a person finds them in the review screen. No label about them is sent.
 
         Parameters
         ----------
@@ -316,13 +321,11 @@ class LiveBreak:
         day = synthetic_break(self.dataset, 1, 0, self.per_day, self.end_ms, id_tag=tag, seed=7)
         self.label_of |= dict(zip(day["event_id"], day["label"].astype(int), strict=True))
         n = len(day)
-        first, tried, rest = (
-            day.iloc[a:b] for a, b in ((0, n // 10), (n // 10, n // 2), (n // 2, n))
-        )
+        first, rest = day.iloc[: n // 10], day.iloc[n // 10 :]
         self.send([message[:3] for message in iter_messages(first, self.dataset, PLAN)])
         self._until_judged(self.end_ms)
         self._answer_reviews()
-        event = self._passed_narrowly(tried[tried["label"] == 1])
+        event = self._passed_narrowly(rest[rest["label"] == 1].head(ATTACKS), tag)
         copies = synthetic_burst(event, size, self._morning(210), 40 * MINUTE_MS // size, tag)
         self._send_flows(copies)
         self._send_flows(self._timed(rest.head(AFTERWARDS), 255, 300))
@@ -332,29 +335,28 @@ class LiveBreak:
             raise RuntimeError("no event of the burst waits for a person")
         return max(groups, key=lambda group: group["waiting"])
 
-    def _passed_narrowly(self, attacks: pd.DataFrame) -> pd.Series:
+    def _passed_narrowly(self, attacks: pd.DataFrame, tag: str) -> pd.Series:
         """
         An attack whose score lies well between the limit for a review and the one for an alarm.
 
-        The attacks are sent in small portions until there is one, because each that goes to review
-        uses up a question of the day. They have whole sizes, a protocol, and a port that exist, so
-        that a person can read them.
+        How sure a model is of an attack depends on its training. So one attack is tried at many
+        strengths, and another one only if the scores of the first jump over that range. They have a
+        protocol and a port that exist, so that a person can read them.
         """
-        sizes = dataset_config(self.dataset)["reviews"]["groups"]["columns"]
+        model = self._get("/status")["model"]
+        lowest, width = model["review_threshold"], model["threshold"] - model["review_threshold"]
+        best, off = None, 0.5
         attacks = attacks.assign(protocol=np.float32(TCP), dst_port=np.float32(80))
-        attacks[sizes] = np.ceil(attacks[sizes])
-        best, off = None, np.inf
-        for number in range(min(PORTIONS, len(attacks) // PORTION)):
-            minute = 180 + 5 * number
-            part = attacks.iloc[number * PORTION : (number + 1) * PORTION]
-            self._send_flows(self._timed(part, minute, minute + 4))
-            for group in self._get("/groups", limit=500)["groups"]:
-                own = part[part["event_id"] == group["newest_event"]]
-                if len(own) and group["reason"] == NEAR_THRESHOLD:
-                    width = group["threshold"] - group["review_threshold"]
-                    share = (group["high_score"] - group["review_threshold"]) / width
-                    if abs(share - 0.5) < off:
-                        best, off = own.iloc[0], abs(share - 0.5)
+        for number, (_, attack) in enumerate(attacks.iterrows()):
+            start_ms, step_ms = self._morning(180 + 3 * number), 2 * MINUTE_MS // len(STRENGTHS)
+            part = synthetic_strengths(attack, STRENGTHS, start_ms, step_ms, f"{tag}-{number}")
+            self.label_of |= dict.fromkeys(part["event_id"], 1)
+            self._send_flows(part)
+            scores = [self._decision(event_id)["score"] for event_id in part["event_id"]]
+            # the distance from the middle, as a share of the width
+            distance = np.abs((np.array(scores) - lowest) / width - 0.5)
+            if distance.min() < off:
+                best, off = part.iloc[int(distance.argmin())], float(distance.min())
             self._answer_reviews()
             if off < 0.25:
                 break

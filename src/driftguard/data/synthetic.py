@@ -154,6 +154,48 @@ def synthetic_break(
     return frame
 
 
+def synthetic_strengths(
+    event: pd.Series, strengths: np.ndarray, start_ms: int, step_ms: int, id_tag: str = ""
+) -> pd.DataFrame:
+    """
+    One attack at several strengths, from another host each time.
+
+    The attacks of `synthetic_flows` are normal flows whose values are two to four times as high, so
+    a strength of a quarter makes one look normal again. For the demo and for tests, never for
+    reported results.
+
+    Parameters
+    ----------
+    event : pd.Series
+        Row of `synthetic_flows` for a dataset that carries addresses and has a rule for groups.
+    strengths : np.ndarray
+        Factors between 0 and 1 for all values of the event but its protocol and its port, shape
+        (n,), n at most 256.
+    start_ms, step_ms : int
+        Event time of the first flow, and the time between two of them.
+    id_tag : str
+        See `synthetic_flows`.
+
+    Returns
+    -------
+    frame : pd.DataFrame
+        Same columns as `synthetic_flows`, one row per strength. Sizes are whole numbers.
+    """
+    dataset = event["dataset"]
+    frame = pd.DataFrame([event] * len(strengths)).reset_index(drop=True)
+    row_index = np.arange(len(strengths), dtype=np.int64)
+    source = f"{dataset}-strengths{id_tag}"
+    frame["event_id"] = make_event_ids(source, SYNTHETIC_FILE, row_index)
+    frame["row_index"], frame["event_time"] = row_index, start_ms + row_index * step_ms
+    frame["src_ip"] = [f"10.3.0.{i}" for i in row_index]
+    names = [name for name in feature_names(dataset) if name not in ("protocol", "dst_port")]
+    values = frame[names].to_numpy(np.float64) * np.asarray(strengths)[:, None]
+    frame[names] = values.astype("float32")
+    sizes = Questions(dataset_config(dataset)["reviews"]["groups"]).columns
+    frame[sizes] = np.ceil(frame[sizes])
+    return frame
+
+
 def synthetic_burst(
     event: pd.Series, n_events: int, start_ms: int, step_ms: int, id_tag: str = "", seed: int = 0
 ) -> pd.DataFrame:

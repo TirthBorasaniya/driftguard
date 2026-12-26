@@ -15,9 +15,9 @@ model that was trained on synthetic traffic, which `make bootstrap-synthetic` re
    alarms fall. A second round follows if the first model has seen too little of the new traffic. Until
    then much of that traffic scores just below the threshold, so the questions reach their limit, which
    is about 50 on days this small.
-6. On the morning after the last day an attacker tries many things and repeats one that the model passes
-   only just: 1,200 times within 40 minutes, from another host each time. These events are one group. It
-   asks four times, and nobody answers the last question.
+6. On the morning after the last day an attacker weakens an attack until the model passes it only just,
+   and repeats it 1,200 times within 40 minutes, from another host each time. These events are one group.
+   It asks four times, and nobody answers the last question.
 
 ```bash
 make up && make demo
