@@ -23,14 +23,14 @@ DATASET, START_MS = "cicids2017", day_ms("2017-08-01")
 N = 4000
 
 
-def serve_a_day(folder, configs, change=lambda frame: frame):
+def serve_a_day(folder, configs, change=lambda frame: frame, **options):
     """
     A stack with its first model after one day of ordinary traffic.
 
     `configs` is what `live_configs` returns, and `change` puts something into the day.
     """
-    policy, hold, model, novelty = configs
-    stack = LiveStack(folder, "error_triggered", policy, hold, model, 1, DATASET, novelty=novelty)
+    policy, hold, model, options["novelty"] = configs
+    stack = LiveStack(folder, "error_triggered", policy, hold, model, 1, DATASET, **options)
     span = {"start_time_ms": START_MS - 30 * DAY_MS, "step_ms": 30 * DAY_MS // 6000}
     past = synthetic_flows(DATASET, 6000, attack_rate=0.1, seed=7, **span)
     stack.bootstrap(replay_features(past, stack.behaviour(), 500), np.ones(len(past), bool))
@@ -43,10 +43,14 @@ def serve_a_day(folder, configs, change=lambda frame: frame):
 
 @pytest.fixture(scope="module")
 def served(tmp_path_factory):
-    """An attack of an unknown kind starts at noon, and only the detector asks for reviews."""
-    configs = live_configs(DATASET, o_detector=True)
+    """
+    An attack of an unknown kind starts at noon, and only the detector asks for reviews.
+
+    Every event asks for itself, as in E9.
+    """
+    configs, folder = live_configs(DATASET, o_detector=True), tmp_path_factory.mktemp("detector")
     configs[0]["review_budget"] = None
-    stack, frame = serve_a_day(tmp_path_factory.mktemp("detector"), configs, synthetic_unknown)
+    stack, frame = serve_a_day(folder, configs, synthetic_unknown, o_groups=False)
     return stack, frame, (frame["label_family"] == UNKNOWN_FAMILY).to_numpy()
 
 

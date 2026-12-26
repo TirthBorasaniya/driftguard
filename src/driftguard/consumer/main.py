@@ -1,6 +1,7 @@
 """Scoring consumer service: decode, validate, dedupe, write features, score, log."""
 
 import contextlib
+import json
 import os
 import signal
 import socket
@@ -34,14 +35,18 @@ from driftguard.consumer.scoring import SHADOW_MODE, ScoringClient, ScoringUnava
 from driftguard.consumer.sinks import FeatureSink, feature_frame
 from driftguard.consumer.validation import FlowValidator, ValidationError
 from driftguard.data.registry import dataset_config, feature_names
-from driftguard.recovery.held import ReviewRouter
-from driftguard.recovery.parts import HELD_PART, own_reason
+from driftguard.recovery.held import QuestionRouter, Review, ReviewRouter, Scored, review_router
+from driftguard.recovery.parts import own_reason
 from driftguard.recovery.segments import Segmenter
 
 # ============= Constants =============
 
 logger = get_logger("consumer")
 StreamFeatureFn = Callable[[list[dict[str, Any]]], list[dict[str, float]]]
+# columns of a flow that hold an address, and what the host is for a reviewer
+HOSTS = {"src_ip": "source", "dst_ip": "destination"}
+# hexadecimal digits of a host's key that a reviewer sees
+HOST_DIGITS = 12
 
 
 def behavior_sink_enabled(dataset: str, stream_features_mode: str) -> bool:
@@ -109,8 +114,10 @@ class BatchProcessor:
         Computes behavioral features for the new events.
     batch_size : int
         Events per scoring request.
-    reviews : ReviewRouter or None
+    reviews : ReviewRouter or QuestionRouter or None
         Marks the events that a person decides; None sends nothing to review.
+    host_key : callable or None
+        Salted key of an address, so that a reviewer can tell hosts apart; None shows no hosts.
     """
 
     def __init__(
@@ -128,7 +135,8 @@ class BatchProcessor:
         batch_size: int = 256,
         wait_poll_s: float = 0.5,
         behavior_sink=None,
-        reviews: ReviewRouter | None = None,
+        reviews: ReviewRouter | QuestionRouter | None = None,
+        host_key: Callable[[str], str] | None = None,
     ):
         self.dataset = dataset
         self.deserialize = deserialize
@@ -144,8 +152,12 @@ class BatchProcessor:
         self.batch_size = batch_size
         self.wait_poll_s = wait_poll_s
         self.features = feature_names(dataset)
-        self.segmenter = Segmenter.from_config(dataset_config(dataset).data, self.features)
+        config = dataset_config(dataset).data
+        self.segmenter = Segmenter.from_config(config, self.features)
         self.reviews = reviews
+        self.host_key = host_key
+        alike = config["reviews"].get("groups", {}).get("columns", [])
+        self.shown = list(dict.fromkeys([*alike, *config["reviews"]["show"]]))
         self._shadow_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="shadow")
 
     def _decode_and_validate(
@@ -285,8 +297,12 @@ class BatchProcessor:
             except Exception:  # noqa: BLE001
                 # shadow scoring never fails a batch; the champion answer is already final
                 SHADOW_FAILURES.labels(dataset=self.dataset).inc()
-        segment, reasons = self._segments_and_reviews(response.results, by_id)
-        for result, code, reason in zip(response.results, segment, reasons, strict=True):
+        vector_of = dict(chunk)
+        inputs = np.array([vector_of[result["event_id"]] for result in response.results])
+        segment = self.segmenter.codes(inputs[:, : len(self.features)].astype(np.float32))
+        reviews = self._route(response.results, by_id, segment, inputs, names)
+        rows = zip(response.results, segment, reviews, inputs, strict=True)
+        for result, code, review, values in rows:
             _, record = by_id[result["event_id"]]
             prediction = {
                 "event_id": result["event_id"],
@@ -301,33 +317,46 @@ class BatchProcessor:
                 "shadow_score": shadow["scores"].get(result["event_id"]) if shadow else None,
                 "shadow_version": shadow["model_version"] if shadow else None,
                 "segment": self.segmenter.names[code],
-                "review": reason is not None,
+                "review": review is not None,
                 "unusual": result.get("unusual"),
-                "review_reason": reason,
+                "review_reason": review.reason if review else None,
+                "review_threshold": result.get("review_threshold"),
+                "review_group": review.place.group if review else None,
+                "review_question": review.place.question if review else None,
+                "review_details": self._details(record, values, names) if review else None,
             }
             self.emit_prediction(prediction)
             outcome.predictions.append(prediction)
             done.append(result["event_id"])
         outcome.scored += len(response.results)
 
-    def _segments_and_reviews(self, results, by_id) -> tuple[np.ndarray, list[str | None]]:
-        """Segment of every scored event, and why a person decides it; None where the model does."""
-        records = [by_id[result["event_id"]][1] for result in results]
-        matrix = np.array([[float(r[name]) for name in self.features] for r in records])
-        segment = self.segmenter.codes(matrix.astype(np.float32))
+    def _route(self, results, by_id, segment, inputs, names) -> list[Review | None]:
+        """Why and where each scored event waits for a person; None where the model decides."""
         if self.reviews is None:
-            return segment, [None] * len(results)
-        event_time = np.array([int(record["event_time"]) for record in records])
-        score, threshold = (
-            np.array([float(r[k]) for r in results]) for k in ("score", "threshold")
+            return [None] * len(results)
+        return self.reviews.route(
+            Scored(
+                event_id=[r["event_id"] for r in results],
+                event_time=np.array([int(by_id[r["event_id"]][1]["event_time"]) for r in results]),
+                segment=segment,
+                score=np.array([float(r["score"]) for r in results]),
+                threshold=np.array([float(r["threshold"]) for r in results]),
+                decision=[int(r["decision"]) for r in results],
+                model_version=[str(r["model_version"]) for r in results],
+                reason=[own_reason(r) for r in results],
+                inputs=inputs,
+                names=names,
+            )
         )
-        own = [own_reason(result) for result in results]
-        single = np.array([reason is not None for reason in own])
-        review, held = self.reviews.select(event_time, segment, score, threshold, single)
-        reasons: list[str | None] = []
-        for reason, sent, by_hold in zip(own, review, held, strict=True):
-            reasons.append((HELD_PART if by_hold else reason) if sent else None)
-        return segment, reasons
+
+    def _details(self, record: dict[str, Any], values: np.ndarray, names: list[str]) -> str:
+        """What a reviewer sees of an event, as JSON."""
+        known = dict(zip(names, values.tolist(), strict=True))
+        hosts = {}
+        if self.host_key is not None:
+            hosts = {kind: self.host_key(record[c])[:HOST_DIGITS] for c, kind in HOSTS.items()}
+        shown = {name: known[name] for name in self.shown if name in known}
+        return json.dumps({"values": shown, "hosts": hosts})
 
 
 # ============= Service =============
@@ -394,7 +423,8 @@ class ConsumerService:
             batch_size=scoring["batch_size"],
             wait_poll_s=idem["wait_poll_s"],
             behavior_sink=self._behavior_sink(offline),
-            reviews=ReviewRouter(self.redis, dataset, self._review_cap()),
+            reviews=review_router(self.redis, dataset, self._review_cap()),
+            host_key=self._host_key(),
         )
         self.label_sink = None
         if cfg["label_sink"]["enabled"] and offline is not None:
@@ -424,6 +454,15 @@ class ConsumerService:
         if self.settings.stream_features_mode == "off":
             return None  # a load test sends zeros, which no normal event has
         return float(load_config(self.settings.config_path("segment_hold.yaml"))["cap"])
+
+    def _host_key(self) -> Callable[[str], str] | None:
+        """Salted keys for a source whose flows carry addresses, which nobody else gets to see."""
+        from driftguard.data.schemas import DATASETS_WITH_IPS
+        from driftguard.streamfeatures.keys import HostKeyer
+
+        if self.dataset not in DATASETS_WITH_IPS or self.settings.stream_features_mode == "off":
+            return None
+        return HostKeyer(self.settings.ip_hash_salt.get_secret_value()).key
 
     def _decision_writer(self, client):
         """The thread that fills the decision log, or None when no database is configured."""

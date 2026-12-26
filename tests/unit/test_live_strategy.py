@@ -17,13 +17,14 @@ from driftguard.common.mlflow_client import CHAMPION, model_name
 from driftguard.common.promotions import read_promotions
 from driftguard.common.settings import REPO_ROOT, Settings
 from driftguard.consumer.validation import FlowValidator
-from driftguard.data.registry import feature_names
+from driftguard.data.registry import dataset_config, feature_names
 from driftguard.data.synthetic import synthetic_break, synthetic_flows
 from driftguard.decisions.api import create_app
 from driftguard.decisions.tables import decisions, reviews
 from driftguard.producer.labels import FLOW, PlanConfig
 from driftguard.producer.replay import flow_record, iter_messages
 from driftguard.recovery.controller import PROMOTE, RETRAIN
+from driftguard.recovery.questions import Questions
 from driftguard.recovery.strategies import source_policy
 from driftguard.streamfeatures.offline import replay_features
 from tests.unit.live import DATASET, Killed, LiveStack, history, stream_records
@@ -253,8 +254,13 @@ def test_the_synthetic_break_is_held_reviewed_and_repaired(tmp_path):
     with stack.engine.connect() as connection:
         rows = connection.execute(select(decisions)).all()
         held = connection.execute(select(reviews)).all()
-    per_day = Counter(row.event_time // DAY_MS for row in held)
-    assert held and max(per_day.values()) <= 0.05 * 1500
+    asked = {}
+    for row in held:
+        question = row.group_id, row.question
+        asked[question] = min(asked.get(question, row.event_time), row.event_time)
+    per_day = Counter(at_ms // DAY_MS for at_ms in asked.values())
+    rule = Questions(dataset_config(dataset)["reviews"]["groups"])
+    assert held and max(per_day.values()) <= rule.most(1500)
     alarms = {}
     for row in rows:
         if label_of[row.event_id] == 0:
@@ -317,7 +323,8 @@ def test_the_scenario_driver_sees_a_break_and_the_recovery(tmp_path):
     alarms, reviewed = report["false_alarms"], report["reviews"]
     # a stream this small needs a second round, which ends after the scenario
     assert alarms[-1] < 0.1 and alarms[0] > 0.3 and alarms[5] < alarms[0] / 2
-    assert sum(reviewed.values()) > 0 and max(reviewed.values()) <= 0.05 * 600
+    rule = Questions(dataset_config(dataset)["reviews"]["groups"])
+    assert sum(reviewed.values()) > 0 and max(reviewed.values()) <= rule.most(600)
     assert any("udp/<1024" in line for line in told)
 
 

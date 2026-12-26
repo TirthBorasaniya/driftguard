@@ -103,6 +103,11 @@ def prediction_schema() -> dict:
             {"name": "review", "type": "boolean", "default": False},
             {"name": "unusual", "type": ["null", "string"], "default": None},
             {"name": "review_reason", "type": ["null", "string"], "default": None},
+            {"name": "review_threshold", "type": ["null", "double"], "default": None},
+            {"name": "review_group", "type": ["null", "string"], "default": None},
+            {"name": "review_question", "type": ["null", "int"], "default": None},
+            # what a reviewer sees of the event, as JSON
+            {"name": "review_details", "type": ["null", "string"], "default": None},
         ],
     }
 

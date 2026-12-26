@@ -33,7 +33,7 @@ from driftguard.orchestrator.strategy import (
     StrategyService,
     labels_stored,
 )
-from driftguard.recovery.held import ReviewRouter
+from driftguard.recovery.held import ReviewRouter, review_router
 from driftguard.recovery.segments import Segmenter
 from driftguard.serving.model_store import ModelStore
 from driftguard.serving.router import Router
@@ -185,9 +185,12 @@ class LiveStack:
         dataset=DATASET,
         o_threads=False,
         novelty=None,
+        o_groups=True,
     ):
         self.strategy, self.policy, self.hold, self.seed = strategy, policy, hold, seed
         self.novelty = novelty
+        # without groups every event asks for itself, whatever the config of the source says
+        self.router_of = review_router if o_groups else ReviewRouter
         self.dataset, self.name = dataset, model_name(dataset)
         self.tables, self.features = offline_tables(dataset), model_features(dataset)
         self.model_config = {**model_config, "seed": seed}
@@ -247,7 +250,8 @@ class LiveStack:
             stream_features=computer.compute if computer else None,
             batch_size=64,
             behavior_sink=BehaviorSink(self.dataset, self.offline, None) if computer else None,
-            reviews=ReviewRouter(self.redis, self.dataset, float(self.hold["cap"])),
+            reviews=self.router_of(self.redis, self.dataset, float(self.hold["cap"])),
+            host_key=HostKeyer(SALT).key if computer else None,
         )
 
     def start_writer(self):

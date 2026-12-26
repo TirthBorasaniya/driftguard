@@ -86,6 +86,38 @@
         "string"
       ],
       "default": null
+    },
+    {
+      "name": "review_threshold",
+      "type": [
+        "null",
+        "double"
+      ],
+      "default": null
+    },
+    {
+      "name": "review_group",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null
+    },
+    {
+      "name": "review_question",
+      "type": [
+        "null",
+        "int"
+      ],
+      "default": null
+    },
+    {
+      "name": "review_details",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null
     }
   ]
 }
