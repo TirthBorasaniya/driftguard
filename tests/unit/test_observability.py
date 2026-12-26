@@ -45,6 +45,7 @@ EXPECTED_ALERTS = {
     "ScoringUnavailable",
     "DecisionLogBehind",
     "ReviewsWaiting",
+    "UnusualTraffic",
     "NoCandidatePasses",
 }
 

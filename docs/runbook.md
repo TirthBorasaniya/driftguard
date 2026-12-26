@@ -100,6 +100,7 @@ is never lifted automatically.
 | `ScoringUnavailable` | Batches dead-lettered after retries | Check `serving` health and the champion alias |
 | `DecisionLogBehind` | Records cannot be stored or read, and no decision arrives | Check `postgres`, and look for `decision_log_unavailable`, `decision_refused`, or `decision_undecodable` in the log of `consumer`; the writer goes on by itself |
 | `ReviewsWaiting` | Held events wait and nobody has answered for a day | Answer them with `make reviews`, or accept that the hold learns nothing |
+| `UnusualTraffic` | 20 times as many events as normal do not look like normal traffic | Read the newest ones with `make reviews`. If they show an attack, answer them; the labels then start a retraining. If they are a new kind of normal traffic, they stop being unusual once a model has learned from it |
 | `NoCandidatePasses` | Three retrained models lost their trial within a week and none won | Read the trials in `/actions`; the traffic may have changed in a way that the features do not show. Decide whether the serving model may go on |
 | `DriftDetected` | HIGH severity drift event | With labels, compare with the error rates in `/actions`; with `drift_signals`, watch the retraining run and the gate decision |
 | `RetrainingFailed` | A run failed or could not be submitted | Read the Prefect run logs |

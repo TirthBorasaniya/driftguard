@@ -325,6 +325,20 @@ def model_lifecycle() -> dict:
                 "dateTimeAsIso",
                 kind="stat",
             ),
+            panel(
+                11,
+                "Unusual events: share of the traffic",
+                [
+                    (
+                        f"sum(rate(driftguard_unusual_events_total{{{DS}}}[5m])) / "
+                        f'sum(rate(driftguard_scored_events_total{{{DS}, alias="champion"}}[5m]))',
+                        "unusual",
+                    )
+                ],
+                0,
+                40,
+                "percentunit",
+            ),
         ],
     )
 

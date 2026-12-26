@@ -59,6 +59,16 @@ groups:
           severity: warning
         annotations:
           summary: "Held events of {{ $labels.dataset }} wait for a person and nobody answered for a day"
+      - alert: UnusualTraffic
+        expr: >
+          sum by (dataset) (increase(driftguard_unusual_events_total[10m]))
+          / sum by (dataset) (increase(driftguard_scored_events_total{alias="champion"}[10m])) > 0.02
+          and on (dataset) sum by (dataset) (increase(driftguard_unusual_events_total[10m])) > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 2% of the traffic of {{ $labels.dataset }} does not look like normal traffic"
       - alert: NoCandidatePasses
         expr: >
           increase(driftguard_strategy_actions_total{kind="refuse"}[7d]) >= 3
