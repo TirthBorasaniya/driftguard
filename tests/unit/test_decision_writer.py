@@ -12,7 +12,7 @@ from driftguard.common.clock import DAY_MS
 from driftguard.decisions.live import LiveLog
 from driftguard.decisions.tables import decisions, labels, migrate, progress, reviews
 from driftguard.decisions.writer import DECISIONS, LABELS, DecisionWriter
-from driftguard.recovery.parts import BANDS, part_of
+from driftguard.recovery.parts import BANDS, HELD_PART, part_of
 
 pytestmark = pytest.mark.unit
 SEGMENTS = ["tcp/smtp", "udp/dns"]
@@ -39,6 +39,8 @@ def _prediction(number, at_ms=0, **changes):
         "shadow_version": None,
         "segment": "tcp/smtp",
         "review": False,
+        "unusual": None,
+        "review_reason": HELD_PART if changes.get("review") else None,
         **changes,
     }
 
@@ -189,7 +191,8 @@ def test_records_that_cannot_be_read_or_belong_to_another_source_are_skipped(log
             raise ValueError("bad magic byte")
         return dict(value)
 
-    old = {k: v for k, v in _prediction(3).items() if k not in ("segment", "review")}
+    newer = ("segment", "review", "unusual", "review_reason")
+    old = {k: v for k, v in _prediction(3).items() if k not in newer}
     poll = [
         _message("predictions", b"poison"),
         _message("predictions", _prediction(1, dataset="cicids2017")),

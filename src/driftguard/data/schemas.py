@@ -101,6 +101,8 @@ def prediction_schema() -> dict:
             {"name": "shadow_version", "type": ["null", "string"], "default": None},
             {"name": "segment", "type": ["null", "string"], "default": None},
             {"name": "review", "type": "boolean", "default": False},
+            {"name": "unusual", "type": ["null", "string"], "default": None},
+            {"name": "review_reason", "type": ["null", "string"], "default": None},
         ],
     }
 

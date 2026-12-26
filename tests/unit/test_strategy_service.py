@@ -139,6 +139,7 @@ def test_the_offline_store_has_every_label_of_the_last_day(tmp_path):
     label = [{"event_id": e, "label": 1, "label_time": ms} for e, ms in times.items()]
     columns = {"model_version": "1", "score": 1.0, "threshold": 0.5, "decision": 1}
     columns |= {"segment": "tcp/smtp", "shadow_version": None, "shadow_score": None}
+    columns |= {"unusual": None}
     decided = [{"event_id": e, "event_time": 0, "review": False, **columns} for e in times]
     assert labels_stored(offline, log, DAY)  # nothing is known, so nothing is missing
     log.store(decided, label, {})

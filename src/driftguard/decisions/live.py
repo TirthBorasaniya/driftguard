@@ -18,7 +18,7 @@ from driftguard.decisions.tables import (
     reviews,
     strategy_state,
 )
-from driftguard.recovery.parts import BANDS
+from driftguard.recovery.parts import BANDS, HELD_PART
 
 # ============= Records =============
 
@@ -136,13 +136,14 @@ class LiveLog(SqlDecisionLog):
         return counts
 
     def reviews_per_part(self, first_ms: int, edges: Sequence[float]) -> np.ndarray:
-        """Events per part that went to review, with an event time from `first_ms` on."""
+        """Events per part that a hold sent to review, with an event time from `first_ms` on."""
         band = self._band(edges).label("band")
         query = (
             select(decisions.c.segment, band, func.count())
             .join(reviews, reviews.c.event_id == decisions.c.event_id)
             .where(
                 reviews.c.source == self.source,
+                reviews.c.reason == HELD_PART,
                 reviews.c.event_time >= int(first_ms),
                 decisions.c.segment.in_(self.segments),
             )
@@ -155,7 +156,11 @@ class LiveLog(SqlDecisionLog):
         return counts
 
     def new_verdicts(self, edges: Sequence[float]) -> Verdicts:
-        """Answers that no step has used, in the order of their events."""
+        """
+        Answers about held parts that no step has used, in the order of their events.
+
+        Unusual events are no sample of their part, so answers about them say nothing about it.
+        """
         query = (
             select(
                 reviews.c.event_id,
@@ -166,6 +171,7 @@ class LiveLog(SqlDecisionLog):
             .join(decisions, decisions.c.event_id == reviews.c.event_id)
             .where(
                 reviews.c.source == self.source,
+                reviews.c.reason == HELD_PART,
                 reviews.c.verdict.is_not(None),
                 reviews.c.used_ms.is_(None),
                 decisions.c.segment.in_(self.segments),

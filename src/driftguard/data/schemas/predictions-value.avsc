@@ -70,6 +70,22 @@
       "name": "review",
       "type": "boolean",
       "default": false
+    },
+    {
+      "name": "unusual",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null
+    },
+    {
+      "name": "review_reason",
+      "type": [
+        "null",
+        "string"
+      ],
+      "default": null
     }
   ]
 }

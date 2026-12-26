@@ -177,7 +177,8 @@ class SqlDecisionLog:
         ----------
         predictions : list of dict
             Records of `predictions.v1`. An event with `review` set joins the review queue together
-            with its decision, so a repeated event never enters it a second time.
+            with its decision and its `review_reason`, so a repeated event never enters it a second
+            time.
         label_records : list of dict
             Records of the label topic.
         positions : mapping
@@ -190,7 +191,7 @@ class SqlDecisionLog:
             Events that were new.
         """
         columns = ("event_id", "event_time", "model_version", "score", "threshold", "decision")
-        columns += ("segment", "shadow_version", "shadow_score")
+        columns += ("segment", "shadow_version", "shadow_score", "unusual")
         # both copies of an event can come in one poll, and only the first one counts
         first: dict[str, dict[str, Any]] = {}
         for prediction in predictions:
@@ -200,7 +201,12 @@ class SqlDecisionLog:
             added = self._insert(connection, decisions, rows)
             self.repeats += len(predictions) - len(first)
             held = [
-                {"event_id": p["event_id"], "source": self.source, "event_time": p["event_time"]}
+                {
+                    "event_id": p["event_id"],
+                    "source": self.source,
+                    "event_time": p["event_time"],
+                    "reason": p["review_reason"],
+                }
                 for p in first.values()
                 if p["review"] and p["event_id"] in added
             ]

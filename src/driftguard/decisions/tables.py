@@ -19,6 +19,8 @@ from sqlalchemy import (
     text,
 )
 
+from driftguard.recovery.parts import HELD_PART
+
 # ============= Constants =============
 
 MIGRATIONS = Path(__file__).parent / "migrations"
@@ -44,6 +46,8 @@ decisions = Table(
     # answer of the model that ran in shadow, if one did and answered in time
     Column("shadow_version", String(64)),
     Column("shadow_score", Double),
+    # why the event does not look like normal traffic; empty for an ordinary one
+    Column("unusual", String(64)),
     Index("ix_decisions_source_event_time", "source", "event_time"),
 )
 labels = Table(
@@ -61,11 +65,13 @@ reviews = Table(
     Column("event_id", String(128), primary_key=True),
     Column("source", String(32), nullable=False),
     Column("event_time", BigInteger, nullable=False),
+    # a segment hold sent it, or the reason of the unknown-attack detector
+    Column("reason", String(64), nullable=False, server_default=HELD_PART),
     # what the reviewer decided, who it was, and when (wall clock); empty while the review is open
     Column("verdict", Integer),
     Column("reviewer", String(64)),
     Column("answered_at", BigInteger),
-    # day on which the segment hold used the verdict
+    # day on which the segment hold used the verdict; it uses those on held parts only
     Column("used_ms", BigInteger),
     Index("ix_reviews_source_verdict", "source", "verdict", "event_time"),
 )

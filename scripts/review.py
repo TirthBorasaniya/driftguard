@@ -36,8 +36,9 @@ def main() -> int:
     for row in listed["reviews"]:
         at = datetime.fromtimestamp(row["event_time"] / 1000, tz=UTC)
         print(
-            f"{row['event_id']}  {at:%Y-%m-%d %H:%M}  {row['segment']}  score {row['score']:.3f} "
-            f"(threshold {row['threshold']:.3f}), the model says {row['model_decision']}"
+            f"{row['event_id']}  {at:%Y-%m-%d %H:%M}  {row['segment']}  {row['reason']}  score "
+            f"{row['score']:.3f} (threshold {row['threshold']:.3f}), the model says "
+            f"{row['model_decision']}"
         )
     return 0
 

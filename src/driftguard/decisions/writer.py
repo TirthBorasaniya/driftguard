@@ -16,6 +16,7 @@ from driftguard.common.metrics import (
 )
 from driftguard.decisions.log import SqlDecisionLog
 from driftguard.decisions.tables import migrate
+from driftguard.recovery.parts import HELD_PART
 from driftguard.recovery.segments import UNKNOWN
 
 # ============= Constants =============
@@ -87,9 +88,11 @@ class DecisionWriter:
             if stream == DECISIONS:
                 if record["dataset"] != self.log.source:
                     continue
-                # predictions from before these fields existed lack both
+                # predictions from before these fields existed lack them
                 record["segment"] = record.get("segment") or UNKNOWN
                 record["review"] = bool(record.get("review"))
+                record["review_reason"] = record.get("review_reason") or HELD_PART
+                record.setdefault("unusual", None)
             rows.append((stream, message.partition(), record))
         return rows
 

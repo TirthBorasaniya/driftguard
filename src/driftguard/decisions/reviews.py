@@ -1,4 +1,4 @@
-"""Review queue: held events that wait for a person, and what became of an event."""
+"""Review queue: events that wait for a person, and what became of an event."""
 
 from typing import Any
 
@@ -49,6 +49,7 @@ class ReviewQueue:
             select(
                 reviews.c.event_id,
                 reviews.c.event_time,
+                reviews.c.reason,
                 decisions.c.segment,
                 decisions.c.score,
                 decisions.c.threshold,
@@ -110,6 +111,7 @@ class ReviewQueue:
             select(
                 decisions,
                 reviews.c.event_id.label("review_id"),
+                reviews.c.reason,
                 reviews.c.verdict,
                 labels.c.label,
             )
@@ -133,5 +135,7 @@ class ReviewQueue:
             "threshold": row["threshold"],
             "model_version": row["model_version"],
             "segment": row["segment"],
+            "unusual": row["unusual"],
+            "review_reason": row["reason"],
             "label": row["label"],
         }

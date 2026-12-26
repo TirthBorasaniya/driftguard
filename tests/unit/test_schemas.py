@@ -61,7 +61,8 @@ def test_prediction_roundtrip_nullable_shadow():
         "shadow_version": None,
     }
     # a producer that does not know the newest fields yet gets their defaults
-    expected = {**record, "segment": None, "review": False}
+    newest = {"segment": None, "review": False, "unusual": None, "review_reason": None}
+    expected = {**record, **newest}
     assert serde.deserialize(serde.serialize(record)) == expected
-    held = {**record, "segment": "tcp/<1024", "review": True}
+    held = {**expected, "segment": "tcp/<1024", "review": True}
     assert serde.deserialize(serde.serialize(held)) == held

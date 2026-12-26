@@ -7,6 +7,8 @@ import numpy as np
 # ============= Constants =============
 
 BANDS = ("passed clearly", "passed narrowly", "alarm")
+# why an event went to review when a segment hold sent it; the detector gives its own reasons
+HELD_PART = "held part"
 
 
 # ============= Parts =============
