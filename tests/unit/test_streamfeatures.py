@@ -15,7 +15,7 @@ from driftguard.common.logging import configure_logging
 from driftguard.data.synthetic import synthetic_flows
 from driftguard.features.offline import OfflineStore
 from driftguard.streamfeatures.keys import HostKeyer
-from driftguard.streamfeatures.offline import replay_features
+from driftguard.streamfeatures.offline import exact_features, replay_features
 from driftguard.streamfeatures.windows import BEHAVIOR_FEATURES, StreamFeatureComputer
 
 pytestmark = pytest.mark.unit
@@ -270,3 +270,31 @@ def test_consumer_sends_behavior_features_and_writes_behavior_rows():
     assert seen_names[0] == feature_names("cicids2017") + list(BEHAVIOR_FEATURES)
     assert list(behavior_frames[0].columns) == ["event_id", "event_timestamp", *BEHAVIOR_FEATURES]
     assert not {"src_ip", "dst_ip"} & set(base_frames[0].columns)
+
+
+# ----- without Redis -----
+
+
+def busy_hosts(n=1500, seed=0):
+    """Few hosts with bursts, equal times, and pauses longer than every window."""
+    rng = np.random.default_rng(seed)
+    pause = np.where(rng.random(n) < 0.02, rng.integers(20_000, 90_000, n), 0)
+    frame = synthetic_flows("cicids2017", n, seed=seed)
+    frame["event_time"] = 1_499_083_200_000 + np.cumsum(rng.integers(0, 900, n) + pause)
+    frame["src_ip"] = [f"10.0.0.{i}" for i in rng.integers(0, 4, n)]
+    frame["dst_ip"] = [f"10.1.0.{i}" for i in rng.integers(0, 12, n)]
+    frame["dst_port"] = rng.integers(1, 40, n).astype("float32")
+    frame["syn_flag_count"] = rng.integers(0, 2, n).astype("float32")
+    return frame.sample(frac=1.0, random_state=seed).reset_index(drop=True)
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_the_features_without_redis_are_those_of_the_live_stack(seed):
+    frame = busy_hosts(seed=seed)
+    live = replay_features(frame, computer()[0], batch_size=200)
+    exact = exact_features(frame, CONFIG)
+    assert list(exact.columns) == list(live.columns)
+    assert exact["event_id"].tolist() == frame["event_id"].tolist()
+    for name in BEHAVIOR_FEATURES:
+        np.testing.assert_allclose(exact[name], live[name], rtol=1e-6, err_msg=name)
+        assert exact[name].nunique() > 5, name
