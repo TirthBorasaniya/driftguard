@@ -35,6 +35,7 @@ from driftguard.consumer.sinks import FeatureSink, feature_frame
 from driftguard.consumer.validation import FlowValidator, ValidationError
 from driftguard.data.registry import dataset_config, feature_names
 from driftguard.recovery.held import ReviewRouter
+from driftguard.recovery.parts import HELD_PART
 from driftguard.recovery.segments import Segmenter
 
 # ============= Constants =============
@@ -284,8 +285,8 @@ class BatchProcessor:
             except Exception:  # noqa: BLE001
                 # shadow scoring never fails a batch; the champion answer is already final
                 SHADOW_FAILURES.labels(dataset=self.dataset).inc()
-        segment, review = self._segments_and_reviews(response.results, by_id)
-        for result, code, o_review in zip(response.results, segment, review, strict=True):
+        segment, reasons = self._segments_and_reviews(response.results, by_id)
+        for result, code, reason in zip(response.results, segment, reasons, strict=True):
             _, record = by_id[result["event_id"]]
             prediction = {
                 "event_id": result["event_id"],
@@ -300,25 +301,33 @@ class BatchProcessor:
                 "shadow_score": shadow["scores"].get(result["event_id"]) if shadow else None,
                 "shadow_version": shadow["model_version"] if shadow else None,
                 "segment": self.segmenter.names[code],
-                "review": bool(o_review),
+                "review": reason is not None,
+                "unusual": result.get("unusual"),
+                "review_reason": reason,
             }
             self.emit_prediction(prediction)
             outcome.predictions.append(prediction)
             done.append(result["event_id"])
         outcome.scored += len(response.results)
 
-    def _segments_and_reviews(self, results, by_id) -> tuple[np.ndarray, np.ndarray]:
-        """Segment of every scored event, and whether a person decides it instead of the model."""
+    def _segments_and_reviews(self, results, by_id) -> tuple[np.ndarray, list[str | None]]:
+        """Segment of every scored event, and why a person decides it; None where the model does."""
         records = [by_id[result["event_id"]][1] for result in results]
         matrix = np.array([[float(r[name]) for name in self.features] for r in records])
         segment = self.segmenter.codes(matrix.astype(np.float32))
         if self.reviews is None:
-            return segment, np.zeros(len(results), dtype=bool)
+            return segment, [None] * len(results)
         event_time = np.array([int(record["event_time"]) for record in records])
         score, threshold = (
             np.array([float(r[k]) for r in results]) for k in ("score", "threshold")
         )
-        return segment, self.reviews.select(event_time, segment, score, threshold)
+        # an alarm is seen anyway; the detector is there for what the model lets pass
+        unusual = np.array([bool(r.get("unusual")) and not r["decision"] for r in results])
+        review, held = self.reviews.select(event_time, segment, score, threshold, unusual)
+        reasons: list[str | None] = []
+        for result, sent, by_hold in zip(results, review, held, strict=True):
+            reasons.append((HELD_PART if by_hold else result["unusual"]) if sent else None)
+        return segment, reasons
 
 
 # ============= Service =============
@@ -385,7 +394,7 @@ class ConsumerService:
             batch_size=scoring["batch_size"],
             wait_poll_s=idem["wait_poll_s"],
             behavior_sink=self._behavior_sink(offline),
-            reviews=ReviewRouter(self.redis, dataset),
+            reviews=ReviewRouter(self.redis, dataset, self._review_cap()),
         )
         self.label_sink = None
         if cfg["label_sink"]["enabled"] and offline is not None:
@@ -407,6 +416,14 @@ class ConsumerService:
         self._running = True
         self._threads: list[threading.Thread] = []
         self._assigned: list = []
+
+    def _review_cap(self) -> float | None:
+        """Share of a day that may go to review; None when unusual events cannot go there."""
+        if not self.settings.decision_log_url.get_secret_value():
+            return None  # the review queue is in the decision log
+        if self.settings.stream_features_mode == "off":
+            return None  # a load test sends zeros, which no normal event has
+        return float(load_config(self.settings.config_path("segment_hold.yaml"))["cap"])
 
     def _decision_writer(self, client):
         """The thread that fills the decision log, or None when no database is configured."""

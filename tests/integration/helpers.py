@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Callable, Iterator
 
 import httpx
+import pandas as pd
 import pytest
 
 from driftguard.common.kafka import consumer_config, producer_config
@@ -120,14 +121,22 @@ def log_rows(query: str, event_ids: list[str] | None = None) -> list[list[str]]:
 
 
 def produce_synthetic(
-    n_events: int, duplicate_rate: float, rate_eps: float | None = None, seed: int = 1
+    n_events: int,
+    duplicate_rate: float,
+    rate_eps: float | None = None,
+    seed: int = 1,
+    change: Callable[[pd.DataFrame], pd.DataFrame] = lambda frame: frame,
 ) -> tuple[list[str], dict]:
-    """Produce synthetic flows (unique ids per call) to the flow topic; returns ids and stats."""
+    """
+    Produce synthetic flows (unique ids per call) to the flow topic; returns ids and stats.
+
+    `change` can put something else into the generated flows before they are sent.
+    """
     from confluent_kafka import Producer
 
     settings = get_settings()
     tag = uuid.uuid4().hex[:8]
-    frame = synthetic_flows(DATASET, n_events, seed=seed, id_tag=f"-{tag}")
+    frame = change(synthetic_flows(DATASET, n_events, seed=seed, id_tag=f"-{tag}"))
     client = registry_client(settings.schema_registry_url)
     flows, labels = TopicSerde(client, "flows", DATASET), TopicSerde(client, "labels", DATASET)
     producer = Producer(producer_config(settings.kafka_bootstrap_servers, f"it-{tag}"))

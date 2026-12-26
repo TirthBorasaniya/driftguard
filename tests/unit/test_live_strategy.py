@@ -24,6 +24,7 @@ from driftguard.decisions.tables import decisions, reviews
 from driftguard.producer.labels import FLOW, PlanConfig
 from driftguard.producer.replay import flow_record, iter_messages
 from driftguard.recovery.controller import PROMOTE, RETRAIN
+from driftguard.recovery.strategies import source_policy
 from driftguard.streamfeatures.offline import replay_features
 from tests.unit.live import DATASET, Killed, LiveStack, history, stream_records
 from tests.unit.streams import FEATURES, TREES, day_ms, kyoto_like, shrink
@@ -186,6 +187,19 @@ def test_the_consumer_accepts_every_event_of_the_scenario():
             validator.validate(flow_record(row, dataset, names))
 
 
+def live_configs(dataset):
+    """Settings of a source as its live services read them, with small models."""
+    policy, hold, model, novelty = (
+        load_config(REPO_ROOT / "configs" / f"{name}.yaml").data
+        for name in ("recovery_policy", "segment_hold", "model", "novelty")
+    )
+    model["lightgbm"] = TREES
+    novelty["combination"] |= {"rows": 5000, "n_estimators": 20}
+    # trees this small miss attacks when only one normal event in a thousand may alarm
+    policy = source_policy(policy, dataset) | {"false_alarm_budget": 0.01}
+    return policy, hold, model, novelty if dataset in novelty["sources"] else None
+
+
 def test_the_synthetic_break_is_held_reviewed_and_repaired(tmp_path):
     """
     The same days that the demo sends through the real stack, with the configs of the repository.
@@ -194,13 +208,9 @@ def test_the_synthetic_break_is_held_reviewed_and_repaired(tmp_path):
     reviewed, and held; labels then start a retraining, and the new model serves after its trial.
     """
     dataset, start_ms = "cicids2017", day_ms("2017-08-01")
-    policy, hold, model = (
-        load_config(REPO_ROOT / "configs" / f"{name}.yaml").data
-        for name in ("recovery_policy", "segment_hold", "model")
-    )
-    model["lightgbm"] = TREES
+    policy, hold, model, novelty = live_configs(dataset)
     policy["gate"]["resamples"] = 300
-    stack = LiveStack(tmp_path, "error_triggered", policy, hold, model, 1, dataset)
+    stack = LiveStack(tmp_path, "error_triggered", policy, hold, model, 1, dataset, novelty=novelty)
     span = {"start_time_ms": start_ms - 30 * DAY_MS, "step_ms": 30 * DAY_MS // 12_000}
     past = synthetic_flows(dataset, 12_000, attack_rate=0.1, seed=7, **span)
     past = replay_features(past, stack.behaviour(), 500)
@@ -250,14 +260,11 @@ def test_the_scenario_driver_sees_a_break_and_the_recovery(tmp_path):
     is over. The strategy is killed on every morning after the break.
     """
     dataset = "cicids2017"
-    policy, hold, model = (
-        load_config(REPO_ROOT / "configs" / f"{name}.yaml").data
-        for name in ("recovery_policy", "segment_hold", "model")
-    )
-    model["lightgbm"] = TREES
+    policy, hold, model, novelty = live_configs(dataset)
     policy["gate"] |= {"resamples": 300, "min_rows_per_class": 100}
     policy["window"]["min_rows_per_class"] = 100
-    stack = LiveStack(tmp_path, "error_triggered", policy, hold, model, 1, dataset, o_threads=True)
+    options = {"o_threads": True, "novelty": novelty}
+    stack = LiveStack(tmp_path, "error_triggered", policy, hold, model, 1, dataset, **options)
     span = {"start_time_ms": FIRST_DAY_MS - 31 * DAY_MS, "step_ms": 30 * DAY_MS // 6000}
     past = synthetic_flows(dataset, 6000, attack_rate=0.1, seed=7, **span)
     stack.bootstrap(replay_features(past, stack.behaviour(), 500), np.ones(len(past), bool))

@@ -16,6 +16,7 @@ from driftguard.consumer.validation import FlowValidator, ValidationError
 from driftguard.data.registry import feature_names
 from driftguard.data.synthetic import synthetic_flows
 from driftguard.producer.replay import flow_record
+from driftguard.recovery.held import ReviewRouter
 
 pytestmark = pytest.mark.unit
 FEATURES = feature_names("cicids2017")
@@ -261,6 +262,35 @@ def test_shadow_scores_attached_in_shadow_mode():
     proc.process(_messages(_records(3)))
     assert all(p["shadow_score"] == 0.2 and p["shadow_version"] == "4" for p in emitted)
     assert all(p["model_version"] == "3" for p in emitted)
+
+
+def test_only_unusual_events_that_the_model_passes_go_to_review():
+    """An alarm is seen anyway; for the others the reason of the detector travels along."""
+
+    records = _records(12)
+
+    class Unusual(FakeScorer):
+        numbers = {record["event_id"]: i for i, record in enumerate(records)}
+
+        def score(self, chunk, names):
+            response = super().score(chunk, names)
+            for result in response.results:
+                number = self.numbers[result["event_id"]] % 3
+                result["unusual"] = None if number == 0 else "extreme values"
+                result["decision"] = int(number == 1)
+            return response
+
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    dlq_sent, emitted, frames = [], [], []
+    proc = _processor(redis, Unusual(), dlq_sent, emitted, frames)
+    proc.reviews = ReviewRouter(redis, "cicids2017", cap=1.0)
+    proc.process(_messages(records))
+    seen = {(p["unusual"], p["decision"], p["review"], p["review_reason"]) for p in emitted}
+    assert seen == {
+        (None, 0, False, None),
+        ("extreme values", 1, False, None),
+        ("extreme values", 0, True, "extreme values"),
+    }
 
 
 def test_consumer_package_has_no_training_imports():

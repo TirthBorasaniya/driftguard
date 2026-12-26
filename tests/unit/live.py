@@ -184,8 +184,10 @@ class LiveStack:
         seed,
         dataset=DATASET,
         o_threads=False,
+        novelty=None,
     ):
         self.strategy, self.policy, self.hold, self.seed = strategy, policy, hold, seed
+        self.novelty = novelty
         self.dataset, self.name = dataset, model_name(dataset)
         self.tables, self.features = offline_tables(dataset), model_features(dataset)
         self.model_config = {**model_config, "seed": seed}
@@ -207,8 +209,8 @@ class LiveStack:
 
     def bootstrap(self, frame, known):
         """First model from the rows of the history whose label is `known`, and the first start."""
-        configs = self.policy, self.hold, self.model_config
-        trained, *_ = first_model(frame[known], self.dataset, self.features, *configs, 1000)
+        configs = self.policy, self.hold, self.model_config, 1000, self.novelty
+        trained, *_ = first_model(frame[known], self.dataset, self.features, *configs)
         store_history(frame, self.offline, self.dataset, self.tables, self.policy["training"])
         tags = {"threshold": trained.threshold, "trigger_id": "bootstrap"}
         version = self.registry.register(self.dataset, trained.artifacts(), tags)
@@ -245,7 +247,7 @@ class LiveStack:
             stream_features=computer.compute if computer else None,
             batch_size=64,
             behavior_sink=BehaviorSink(self.dataset, self.offline, None) if computer else None,
-            reviews=ReviewRouter(self.redis, self.dataset),
+            reviews=ReviewRouter(self.redis, self.dataset, float(self.hold["cap"])),
         )
 
     def start_writer(self):
@@ -322,6 +324,7 @@ class LiveStack:
             reference_max_rows=1000,
             features=self.features,
             segmenter=self.segmenter,
+            novelty=self.novelty,
         )
         assert run_recipe(parameters, deps)["status"] in (STATUS_REGISTERED, "rejected")
         return key

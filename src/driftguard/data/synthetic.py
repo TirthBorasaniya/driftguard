@@ -13,6 +13,9 @@ from driftguard.data.schemas import DATASETS_WITH_IPS
 SYNTHETIC_FILE = "synthetic.csv"
 # what a break brings: normal traffic of this protocol (UDP), which nothing had before
 NEW_PROTOCOL = 17.0
+# what marks an attack that no classifier has seen: pauses within a flow, in microseconds
+PAUSES = [f"{state}_{value}" for state in ("idle", "active") for value in ("mean", "std", "max")]
+UNKNOWN_FAMILY = "synthetic_unknown"
 
 
 # ============= Generation =============
@@ -148,3 +151,32 @@ def synthetic_break(
     frame.loc[new, names] = scaled.astype("float32")
     frame.loc[new, "protocol"] = np.float32(NEW_PROTOCOL)
     return frame
+
+
+def synthetic_unknown(frame: pd.DataFrame, share: float = 0.3, seed: int = 0) -> pd.DataFrame:
+    """
+    The same flows with an attack of an unknown kind in their second half.
+
+    Its events have pauses far longer than any normal flow and nothing in common with the attacks of
+    `synthetic_flows`. For tests of the unknown-attack detector, never for reported results.
+
+    Parameters
+    ----------
+    frame : pd.DataFrame
+        Output of `synthetic_flows` for a dataset with flow pauses.
+    share : float
+        Share of the events of the second half that belong to the attack.
+    seed : int
+        Random seed.
+
+    Returns
+    -------
+    frame : pd.DataFrame
+        A copy in which these events have `label` 1 and `label_family` UNKNOWN_FAMILY.
+    """
+    chosen = np.random.default_rng(seed).random(len(frame)) < share
+    chosen[: len(frame) // 2] = False
+    changed = frame.copy()
+    changed.loc[chosen, PAUSES] = np.float32(1e7)
+    changed.loc[chosen, ["label", "label_family"]] = 1, UNKNOWN_FAMILY
+    return changed

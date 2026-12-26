@@ -1,4 +1,4 @@
-"""Held parts in Redis: the strategy publishes them, the scoring consumer routes by them."""
+"""Routing to review: held parts that the strategy publishes in Redis, and unusual events."""
 
 import json
 from collections.abc import Mapping, Sequence
@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 import numpy as np
 
 from driftguard.common.clock import DAY_MS
-from driftguard.recovery.parts import part_of, select_for_review
+from driftguard.recovery.parts import part_of, select_for_review, sent_by_holds
 
 # ============= Constants =============
 
@@ -42,10 +42,10 @@ def publish_held(
 
 class ReviewRouter:
     """
-    Marks the events of held parts for review while they are scored.
+    Marks events for review while they are scored: those of held parts, and unusual ones.
 
-    The counters of a day live in Redis, so a restart or a second consumer keeps the daily cap. Two
-    consumers that route at the same moment can go over it by one batch.
+    Both share one daily cap. The counters of a day live in Redis, so a restart or a second consumer
+    keeps it. Two consumers that route at the same moment can go over it by one batch.
 
     Parameters
     ----------
@@ -53,11 +53,15 @@ class ReviewRouter:
         Client with `decode_responses=True`.
     dataset : str
         Source of the events.
+    cap : float or None
+        Largest share of a day's events that may go to review before the strategy has published its
+        own value. None sends no unusual event to review.
     """
 
-    def __init__(self, redis_client, dataset: str):
+    def __init__(self, redis_client, dataset: str, cap: float | None = None):
         self.redis = redis_client
         self.dataset = dataset
+        self.cap = cap
 
     def select(
         self,
@@ -65,36 +69,57 @@ class ReviewRouter:
         segment: np.ndarray,
         score: np.ndarray,
         threshold: np.ndarray,
-    ) -> np.ndarray:
-        """Which of these events go to review, in stream order, shape (n,)."""
+        unusual: np.ndarray | None = None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """
+        Which of these events go to review, in stream order.
+
+        Parameters
+        ----------
+        event_time, segment, score, threshold : np.ndarray
+            Scored events, shape (n,).
+        unusual : np.ndarray or None
+            Events that the model passed and the unknown-attack detector flagged.
+
+        Returns
+        -------
+        review, held : tuple of np.ndarray
+            Events that go to review, and those among them that a hold asked for.
+        """
         saved = self.redis.get(HELD_KEY.format(dataset=self.dataset))
-        held = json.loads(saved) if saved else None
-        review = np.zeros(len(event_time), dtype=bool)
+        known = {"step_ms": 0, "left": {}, "cap": self.cap, "edges": []}
+        plan = json.loads(saved) if saved else known
+        if unusual is None or self.cap is None:
+            unusual = np.zeros(len(event_time), dtype=bool)
+        review, held = np.zeros((2, len(event_time)), dtype=bool)
         day = event_time // DAY_MS
         for number in np.unique(day):
             own = day == number
             key = DAY_KEY.format(dataset=self.dataset, day=int(number))
-            if held is None or not held["left"]:
+            if not plan["left"] and not unusual[own].any():
                 self._count(key, {"events": int(own.sum())})
                 continue
-            part = part_of(segment[own], score[own], threshold[own], held["edges"])
-            review[own] = self._route(key, part, held)
-        return review
+            part = part_of(segment[own], score[own], threshold[own], plan["edges"])
+            review[own], held[own] = self._route(key, part, plan, unusual[own])
+        return review, held
 
-    def _route(self, key: str, part: np.ndarray, held: dict) -> np.ndarray:
+    def _route(
+        self, key: str, part: np.ndarray, plan: dict, unusual: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
         """Route one day's events and count them."""
         # a new publication knows the reviews before it, so its probes are counted from zero
-        field = {int(p): f"sent:{held['step_ms']}:{p}" for p in held["left"]}
+        field = {int(p): f"sent:{plan['step_ms']}:{p}" for p in plan["left"]}
         counts = self.redis.hmget(key, "events", "reviews", *field.values())
         events, reviews, *sent = (int(count or 0) for count in counts)
         left = {}
         for number, count in zip(field, sent, strict=True):
-            limit = held["left"][str(number)]
+            limit = plan["left"][str(number)]
             left[number] = None if limit is None else limit - count
-        review = select_for_review(part, left, held["cap"], events, reviews)
-        added = {name: int((review & (part == number)).sum()) for number, name in field.items()}
+        review = select_for_review(part, left, plan["cap"], events, reviews, unusual)
+        held = sent_by_holds(part, review, left)
+        added = {name: int((held & (part == number)).sum()) for number, name in field.items()}
         self._count(key, {"events": len(part), "reviews": int(review.sum()), **added})
-        return review
+        return review, held
 
     def _count(self, key: str, added: dict[str, int]) -> None:
         with self.redis.pipeline(transaction=True) as pipe:

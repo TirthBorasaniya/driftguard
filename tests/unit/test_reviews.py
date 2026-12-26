@@ -19,7 +19,7 @@ from driftguard.decisions.reviews import IN_REVIEW, MODEL, REVIEWER, AnsweredErr
 from driftguard.decisions.tables import MIGRATIONS, migrate
 from driftguard.novelty.detector import COMBINATION
 from driftguard.recovery.held import DAY_KEY, HELD_KEY, ReviewRouter, publish_held
-from driftguard.recovery.parts import HELD_PART, select_for_review
+from driftguard.recovery.parts import HELD_PART, select_for_review, sent_by_holds
 from tests.unit.test_decision_writer import EDGES, SEGMENTS, _label, _prediction
 
 pytestmark = pytest.mark.unit
@@ -185,7 +185,7 @@ def test_routing_in_batches_sends_what_the_replay_sends(batch):
     publish_held(redis, "kyoto", 0, left, 0.05, EDGES)
     time, segment, score, threshold = columns = _traffic(3000)
     sent = [
-        ReviewRouter(redis, "kyoto").select(*(c[i : i + batch] for c in columns))
+        ReviewRouter(redis, "kyoto").select(*(c[i : i + batch] for c in columns))[0]
         for i in range(0, 3000, batch)
     ]
     part = segment * 3 + (score >= 0.4 * threshold).astype(int) + (score >= threshold)
@@ -202,12 +202,43 @@ def test_without_a_hold_nothing_is_sent_but_the_day_is_counted():
     redis = fakeredis.FakeRedis(decode_responses=True)
     router = ReviewRouter(redis, "kyoto")
     columns = _traffic(500)
-    assert not router.select(*columns).any()
+    assert not router.select(*columns)[0].any()
     publish_held(redis, "kyoto", 1, {}, 0.05, EDGES)
-    assert not router.select(*columns).any()
+    assert not router.select(*columns)[0].any()
     day = redis.hgetall(DAY_KEY.format(dataset="kyoto", day=0))
     assert int(day["events"]) == 2 * (columns[0] < DAY_MS).sum() and "reviews" not in day
     publish_held(redis, "kyoto", 2, {5: None}, 0.05, EDGES)
     # events before the hold count towards the cap of the day
-    assert router.select(*columns).any()
+    assert router.select(*columns)[0].any()
     assert json.loads(redis.get(HELD_KEY.format(dataset="kyoto")))
+
+
+@pytest.mark.parametrize("batch", [1, 37, 5000])
+def test_held_parts_and_unusual_events_share_the_cap_of_the_day(batch):
+    """Also with a restarted router per batch, and before the strategy has published anything."""
+    columns = _traffic(3000, seed=1)
+    time, segment, score, threshold = columns
+    unusual = np.random.default_rng(2).random(3000) < 0.04
+    part = segment * 3 + (score >= 0.4 * threshold).astype(int) + (score >= threshold)
+    first = time < DAY_MS
+    for left in ({5: 40}, {}):
+        redis = fakeredis.FakeRedis(decode_responses=True)
+        if left:
+            publish_held(redis, "kyoto", 0, left, 0.05, EDGES)
+        routed = []
+        for i in range(0, 3000, batch):
+            events = (column[i : i + batch] for column in (*columns, unusual))
+            routed.append(ReviewRouter(redis, "kyoto", 0.05).select(*events))
+        review, held = (np.concatenate(column) for column in zip(*routed, strict=True))
+        expected = select_for_review(part[first], left, 0.05, unusual=unusual[first])
+        np.testing.assert_array_equal(review[first], expected)
+        by_hold = sent_by_holds(part[first], expected, left)
+        np.testing.assert_array_equal(held[first], by_hold)
+        assert (review & ~held).any() and (held.any() == bool(left))
+        assert review[first].sum() <= 0.05 * first.sum()
+
+
+def test_without_a_review_queue_no_unusual_event_waits_for_a_person():
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    review, held = ReviewRouter(redis, "kyoto").select(*_traffic(500), np.ones(500, dtype=bool))
+    assert not review.any() and not held.any()

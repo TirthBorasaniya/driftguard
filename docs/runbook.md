@@ -51,9 +51,11 @@ error tables; `error_triggered` and `recovery` refuse it, and the orchestrator l
 | What serves, runs in shadow, and is held | `GET http://localhost:8002/strategy` |
 | What the strategy did and why | `GET http://localhost:8002/actions?since_ms=0` |
 
-The endpoints need `Authorization: Bearer $ADMIN_TOKEN`. A held event has no final decision until its
-review is answered; the model's opinion is in `model_decision`. At most 5% of a day's events are held,
-so an unanswered queue grows by that share at most.
+The endpoints need `Authorization: Bearer $ADMIN_TOKEN`. An event in the queue has no final decision
+until its review is answered; the model's opinion is in `model_decision`. Every review has a reason:
+`held part` when a segment hold sent it, `unusual combination` or `extreme values` when it does not
+look like normal traffic. At most 5% of a day's events go to review for all reasons together, so an
+unanswered queue grows by that share at most.
 
 ## Unknown-attack detector
 
