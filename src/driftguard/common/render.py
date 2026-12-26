@@ -1,4 +1,4 @@
-"""Render README tables from results/*.json between `<!-- results:<name>:start/end -->` markers."""
+"""Render tables of the docs from results/*.json between `<!-- results:<name>:start/end -->`."""
 
 import re
 from collections.abc import Callable
@@ -1735,6 +1735,283 @@ def render_headline(results_dir: Path) -> str:
     return "## Headline results\n\n" + table(["Guarantee", "Measured result", "Evidence"], rows)
 
 
+# ============= README =============
+
+
+# the hold may send this share of a day's events to review, as configs/segment_hold.yaml says
+CAP = "0.05"
+
+
+def _yields(variants: dict[str, dict[str, dict[str, Any]]]) -> list[str]:
+    """Share of the reviews that found a wrong decision: of the hold, and nearest the threshold."""
+    found = []
+    for name in (CAP, "nearest_threshold"):
+        (values,) = variants[name].values()
+        found.append(f"{values['review_yield']:.0%}")
+    return found
+
+
+def _e10_pair(m: dict[str, Any]) -> list[dict[str, Any]]:
+    """The limit in events and the limit in questions that is in use."""
+    main = next(row for row in m["limits"] if row["value"] == m["rule"]["per_event"])
+    return [m["limits"][1], main]
+
+
+def _bare(comparison: dict[str, Any]) -> str:
+    """Difference with its interval."""
+    return f"{comparison['difference']:+.4f} [{comparison['low']:+.4f}, {comparison['high']:+.4f}]"
+
+
+def _per_day(m: dict[str, Any], row: dict[str, Any]) -> str:
+    """Answers that a limit of E10 costs on an average day."""
+    return f"{row['questions_of_all_days']['value'] / len(m['days']):,.0f}"
+
+
+def render_summary(docs: dict[str, dict[str, Any]]) -> str:
+    """The main results in one table, one question per row."""
+    e6, e7, e8, e10, e9 = (docs[name]["metrics"] for name in README_BLOCKS["summary"][0])
+    report, budget = e6["periods"]["report"], f"{e6['budget']:.0%}"
+    names = ("error_triggered", "static", "monthly")
+    ours, frozen, monthly = (report["arms"][arm] for arm in names)
+    hold, nearest = _yields(report["hold"]["variants"])
+    events = report["hold"]["variants"][CAP]["real_years"]["events"]
+    every = e8["after_break"]["all"]
+    default, other = every["arms"][e8["default"]], e8["causes"]["first"]
+    before, main = _e10_pair(e10)
+    right, arms = e7["causes"]["all"]["first"]["right"], e9["test"]["arms"]
+    detector, same = (arms[a]["mean_share_found"] for a in ("detector", "nearest_same_time"))
+    gap = _points(e9["test"]["against"]["nearest_same_time"])
+    years = f"{report['years'][0]} to {report['years'][-1]}"
+    rows = [
+        [
+            "Does retraining on labelled errors keep the model useful?",
+            f"Mean monthly ROC-AUC **{ours['roc_auc']:.3f}**, never retrained "
+            f"**{frozen['roc_auc']:.3f}**, retrained every month {monthly['roc_auc']:.3f}. Recall "
+            f"at {budget} false alarms **{ours['recall_at_budget']:.3f}**, "
+            f"**{frozen['recall_at_budget']:.3f}**, and {monthly['recall_at_budget']:.3f}",
+            f"E6: Kyoto {years}, {events / 1e6:.1f} million events, {len(e6['seeds'])} seeds",
+        ],
+        [
+            "Do the reviews find real errors?",
+            f"**{hold}** of the reviews that the segment hold asked for found a wrong decision, "
+            f"**{nearest}** of as many reviews nearest the threshold",
+            "E6: same events, recovery policy",
+        ],
+        [
+            "Does it name the cause of a break?",
+            f"The right traffic type in **{right['value']:.0%}** "
+            f"[{right['low']:.0%}, {right['high']:.0%}] of {right['n']} injected breaks; with the "
+            f"default strategy in {other['value']:.0%} [{other['low']:.0%}, {other['high']:.0%}] "
+            f"of {other['n']} others",
+            "E7: recovery policy; E8: default strategy",
+        ],
+        [
+            "How does the default strategy do on breaks that no earlier run had used?",
+            f"{default['with_hold']['wrong_per_1000_events']:.1f} wrong decisions per 1,000 events "
+            f"in the {e8['break_days']} days after a break, "
+            f"{default['alone']['wrong_per_1000_events']:.1f} without the segment hold "
+            f"({_change(every['hold_alone']).rsplit(',', 1)[0]})",
+            f"E8: {every['scenarios']} injected breaks with unused seeds",
+        ],
+        [
+            "What does one answer for similar events save?",
+            f"{_per_day(e10, main)} answers a day instead of {_per_day(e10, before)}, with "
+            f"{main['wrong']['value']:.2%} of the events decided wrongly",
+            "E10: CICIDS2017, Monday to Wednesday, the days on which the rule was made",
+        ],
+        [
+            "Does a detector find more of the unknown attacks?",
+            f"Not clearly: {detector:.0%} of their events, as many reviews nearest the threshold "
+            f"{same:.0%} ({gap} points). It is switched off",
+            "E9: CICIDS2017, Thursday and Friday",
+        ],
+    ]
+    return table(["Question", "Result", "Experiment and data"], rows)
+
+
+def render_strategies(docs: dict[str, dict[str, Any]]) -> str:
+    """What each way to maintain the model achieves, and how the years differ."""
+    e6, later = (docs[name]["metrics"] for name in README_BLOCKS["strategies"][0])
+    report, budget = e6["periods"]["report"], f"{e6['budget']:.0%}"
+    names = {
+        "static": "Never retrained",
+        "monthly": "Every month, always deployed",
+        "error_triggered": "On labelled errors",
+        "policy": "Recovery policy",
+    }
+
+    def row(name: str, arm: dict[str, float]) -> list[str]:
+        return [
+            name,
+            f"{arm['roc_auc']:.3f}",
+            f"{arm['recall_at_budget']:.3f}",
+            f"{arm['false_alarm_rate']:.1%}",
+            f"{arm['recall']:.1%}",
+            f"{arm['model_changes']:.0f}",
+        ]
+
+    rows = [row(name, report["arms"][arm]) for arm, name in names.items()]
+    fixed = row("On labelled errors, after the fix", later["arms"]["error_triggered"])
+    pair = ("static", "error_triggered")
+    per_year = [
+        [names[arm], *(f"{year['roc_auc']:.3f}" for year in report["per_year"][arm])]
+        for arm in pair
+    ]
+    monthly = report["against"]["monthly"]["error_triggered"]
+    months = len(report["per_month"]["static"])
+    return "\n".join(
+        [
+            table(
+                [
+                    "Retraining",
+                    "ROC-AUC",
+                    f"Recall at {budget} false alarms",
+                    "Normal events with an alarm",
+                    "Attacks caught",
+                    "Model changes",
+                ],
+                [*rows, [f"_{fixed[0]} (diagnostic)_", *fixed[1:]]],
+            ),
+            "",
+            f"Means of {months} monthly values over {len(e6['seeds'])} seeds, in the last row over "
+            f"{len(later['seeds'])}. Alarms and caught attacks are those at the threshold in use. "
+            "Compared with retraining every month, retraining on labelled errors differs by "
+            f"{_bare(monthly['roc_auc'])} in ROC-AUC and {_bare(monthly['recall_at_budget'])} in "
+            "recall, a tie by the margins of the protocol.",
+            "",
+            table(["ROC-AUC per year", *map(str, report["years"])], per_year),
+        ]
+    )
+
+
+def render_reviews(docs: dict[str, dict[str, Any]]) -> str:
+    """How many reviews found a wrong decision, for both strategies."""
+    e6, later, e8 = (docs[name]["metrics"] for name in README_BLOCKS["reviews"][0])
+    years = f"{later['years'][0]} to {later['years'][-1]}"
+    scenarios = sum(e8["test_scenarios"].values())
+    breaks = e8["after_break"]["all"]["scenarios"]
+    rows = [
+        [f"Recovery policy, {years} (E6)", *_yields(e6["periods"]["report"]["hold"]["variants"])],
+        [
+            f"Default strategy, {years} after the fix (diagnostic)",
+            *_yields(later["hold"]["variants"]),
+        ],
+        [
+            f"Default strategy, {scenarios} scenarios with unused seeds, {breaks} with a break "
+            "(E8)",
+            *_yields(e8["variants"]),
+        ],
+    ]
+    headers = [
+        "Reviews that found a wrong decision",
+        "Segment hold",
+        "As many nearest the threshold",
+    ]
+    return table(headers, rows)
+
+
+def render_groups(docs: dict[str, dict[str, Any]]) -> str:
+    """What one answer per group saves and spoils."""
+    (m,) = (docs[name]["metrics"] for name in README_BLOCKS["groups"][0])
+    before, main = _e10_pair(m)
+    way, reviewers = m["ways"][m["chosen"]], m["sensitivity"]["reviewers"]
+    names = {
+        "events": f"{before['value']:.0%} of the events of a day, each with an answer of its own",
+        "questions": f"One answer per group, one question per {1 / main['value']:,.0f} events",
+    }
+    rows = [
+        [
+            names[kind],
+            _per_day(m, row),
+            f"{row['mean_share_found']:.0%}",
+            f"{row['wrong']['value']:.2%}",
+            f"{reviewers[kind]['wrong']['value']:.1%}",
+        ]
+        for kind, row in (("events", before), ("questions", main))
+    ]
+    wrong = way["wrong"]
+    return "\n".join(
+        [
+            table(
+                [
+                    "Limit on the work of reviewers",
+                    "Answers a day",
+                    "Share of an unknown attack found",
+                    "Events decided wrongly",
+                    f"The same if {m['sensitivity']['wrong_answers']:.0%} of the answers are wrong",
+                ],
+                rows,
+            ),
+            "",
+            f"The share found differs by {_points(main['against_events'])} points. Without a limit "
+            f"the rule needs one question for {way['events_per_question']:.0f} events and decides "
+            f"{wrong['value']:.3%} of them wrongly [{wrong['low']:.2%}, {wrong['high']:.2%}]. The "
+            f"protocol allows {m['most_wrong']:.1%}.",
+        ]
+    )
+
+
+def render_detector(docs: dict[str, dict[str, Any]]) -> str:
+    """What the detector for unknown attacks adds to the classifier."""
+    (m,) = (docs[name]["metrics"] for name in README_BLOCKS["detector"][0])
+    names = {
+        "classifier_alone": "Nothing",
+        "nearest_evenly": "As many reviews nearest the threshold, spread evenly over the day",
+        "nearest_same_time": "As many reviews nearest the threshold, in the same minutes",
+        "detector": "Reviews of what the detector flags",
+    }
+    arms = m["test"]["arms"]
+    rows = [[name, f"{arms[arm]['mean_share_found']:.0%}"] for arm, name in names.items()]
+    gap = _points(m["test"]["against"]["nearest_same_time"])
+    return "\n".join(
+        [
+            table(["Added to the classifier", "Share of an unknown attack found"], rows),
+            "",
+            f"Mean over {len(m['families'])} attacks and {len(m['seeds']['test'])} seeds, "
+            f"{m['events']:,} events. The detector is ahead of the reviews in the same minutes by "
+            f"{gap} points, and that interval includes zero.",
+        ]
+    )
+
+
+# blocks of the README with the results files that each of them needs
+README_BLOCKS: dict[str, tuple[tuple[str, ...], Callable[[dict[str, dict[str, Any]]], str]]] = {
+    "summary": (
+        (
+            "e6_recovery",
+            "e7_injected_breaks",
+            "e8_default_strategy",
+            "e10_review_groups",
+            "e9_unknown_attacks",
+        ),
+        render_summary,
+    ),
+    "strategies": (("e6_recovery", "e8_diagnostic"), render_strategies),
+    "reviews": (("e6_recovery", "e8_diagnostic", "e8_default_strategy"), render_reviews),
+    "groups": (("e10_review_groups",), render_groups),
+    "detector": (("e9_unknown_attacks",), render_detector),
+}
+
+
+def render_readme_block(name: str, results_dir: Path) -> str:
+    """
+    One block of the README with its sources; empty if one of its results files is missing.
+
+    Parameters
+    ----------
+    name : str
+        Key of `README_BLOCKS`.
+    results_dir : Path
+        Directory with results JSON files.
+    """
+    names, compose = README_BLOCKS[name]
+    docs = {source: load_results(source, results_dir) for source in names}
+    if None in docs.values():
+        return ""
+    files = ", ".join(f"`results/{n}.json` (git `{doc['git_sha']}`)" for n, doc in docs.items())
+    return f"{compose(docs)}\n\n_Source: {files}._"
+
+
 def register(name: str, make_target: str, renderer: Renderer) -> None:
     """Register a renderer for a results name."""
     RENDERERS[name] = (make_target, renderer)
@@ -1762,6 +2039,8 @@ def render_block(name: str, results_dir: Path) -> str:
     """
     if name == "headline":
         return render_headline(results_dir)
+    if name in README_BLOCKS:
+        return render_readme_block(name, results_dir)
     _, renderer = RENDERERS.get(name, ("", None))
     doc = load_results(SOURCES.get(name, name), results_dir)
     if doc is None or renderer is None:

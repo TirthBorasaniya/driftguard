@@ -1,11 +1,13 @@
 """Tests for README rendering from results files."""
 
+import json
+import shutil
 import subprocess
 import sys
 
 import pytest
 
-from driftguard.common.render import RENDERERS, render_readme
+from driftguard.common.render import README_BLOCKS, RENDERERS, render_block, render_readme
 from driftguard.common.results import write_results
 from driftguard.common.settings import REPO_ROOT
 
@@ -108,3 +110,57 @@ def test_committed_readme_matches_the_committed_results():
     text = (REPO_ROOT / "README.md").read_text()
     assert "not yet run" not in text.lower()
     assert render_readme(text, REPO_ROOT / "results") == text
+
+
+# ----- blocks of the README -----
+
+
+def _committed(name):
+    return json.loads((REPO_ROOT / "results" / f"{name}.json").read_text())["metrics"]
+
+
+def test_the_summary_says_what_the_results_files_hold():
+    text = render_block("summary", REPO_ROOT / "results")
+    report = _committed("e6_recovery")["periods"]["report"]
+    for arm in ("error_triggered", "static", "monthly"):
+        for value in ("roc_auc", "recall_at_budget"):
+            assert f"{report['arms'][arm][value]:.3f}" in text
+    events = report["hold"]["variants"]["0.05"]["real_years"]["events"]
+    assert f"{events / 1e6:.1f} million events" in text
+    right = _committed("e7_injected_breaks")["causes"]["all"]["first"]["right"]
+    assert f"**{right['value']:.0%}**" in text and f"of {right['n']} injected breaks" in text
+    assert "It is switched off" in text and "the days on which the rule was made" in text
+
+
+def test_the_review_table_names_the_strategy_of_every_row():
+    rows = render_block("reviews", REPO_ROOT / "results").splitlines()[2:5]
+    e6, later, e8 = (_committed(n) for n in ("e6_recovery", "e8_diagnostic", "e8_default_strategy"))
+    variants = (
+        (e6["periods"]["report"]["hold"]["variants"], "real_years"),
+        (later["hold"]["variants"], "real_years"),
+        (e8["variants"], "injected"),
+    )
+    for row, (found, period), who in zip(
+        rows, variants, ("Recovery", "Default", "Default"), strict=True
+    ):
+        shares = [
+            f"{found[name][period]['review_yield']:.0%}" for name in ("0.05", "nearest_threshold")
+        ]
+        assert row.startswith(f"| {who}") and row.endswith(f"| {shares[0]} | {shares[1]} |")
+
+
+def test_the_replay_after_the_fix_is_marked_as_a_diagnostic():
+    text = render_block("strategies", REPO_ROOT / "results")
+    (row,) = (line for line in text.splitlines() if "after the fix" in line)
+    assert "(diagnostic)" in row
+
+
+@pytest.mark.parametrize("block", README_BLOCKS)
+def test_a_block_is_empty_if_one_of_its_results_is_missing(tmp_path, block):
+    names, _ = README_BLOCKS[block]
+    for name in names:
+        shutil.copyfile(REPO_ROOT / "results" / f"{name}.json", tmp_path / f"{name}.json")
+    text = render_block(block, tmp_path)
+    assert text and all(f"`results/{name}.json`" in text for name in names)
+    (tmp_path / f"{names[-1]}.json").unlink()
+    assert render_block(block, tmp_path) == ""
