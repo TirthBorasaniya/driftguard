@@ -142,6 +142,36 @@ drift_events = Table(
     # value of every signal, as JSON
     Column("signals", Text, nullable=False),
 )
+# people who may sign in to the review screen
+accounts = Table(
+    "accounts",
+    metadata,
+    Column("name", String(64), primary_key=True),
+    # what they may do, see `ROLES` in accounts.py
+    Column("role", String(16), nullable=False),
+    # scrypt hash with its salt and its cost
+    Column("password", String(255), nullable=False),
+    Column("created_at", BigInteger, nullable=False),
+)
+# who is signed in, and until when (wall clock)
+sessions = Table(
+    "sessions",
+    metadata,
+    # SHA-256 of the cookie, so that nobody can sign in with what this table holds
+    Column("digest", String(64), primary_key=True),
+    Column("account", String(64), nullable=False),
+    Column("expires_at", BigInteger, nullable=False),
+    Index("ix_sessions_account", "account"),
+)
+# attempts to sign in under a name since the last one that worked
+sign_in_attempts = Table(
+    "sign_in_attempts",
+    metadata,
+    Column("name", String(64), primary_key=True),
+    Column("attempts", Integer, nullable=False),
+    # newest attempt that was checked
+    Column("last_at", BigInteger, nullable=False),
+)
 # newest event time (decisions) or label time (labels) that each partition has delivered
 progress = Table(
     "progress",
