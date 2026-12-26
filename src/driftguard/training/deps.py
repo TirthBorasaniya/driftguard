@@ -7,6 +7,7 @@ from driftguard.common.mlflow_client import MlflowRegistry
 from driftguard.common.settings import Settings
 from driftguard.data.registry import dataset_config, feature_names, stream_features_enabled
 from driftguard.features.offline import OfflineStore
+from driftguard.novelty.package import novelty_config
 from driftguard.recovery.segments import Segmenter
 from driftguard.recovery.strategies import source_policy
 from driftguard.training.flow import RetrainDeps
@@ -144,6 +145,7 @@ def build_recipe_deps(dataset: str, settings: Settings) -> RecipeDeps:
         ),
         features=features,
         segmenter=Segmenter.from_config(dataset_config(dataset).data, features),
+        novelty=novelty_config(settings, dataset),
     )
 
 

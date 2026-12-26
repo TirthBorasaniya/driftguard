@@ -15,6 +15,8 @@ ALIASES = (CHAMPION, CHALLENGER, PREVIOUS)
 MODEL_FILE, FEATURES_FILE, REFERENCE_FILE = "model.onnx", "features.json", "reference.parquet"
 # recall and errors per segment at the threshold; only models of the shared recipe have it
 QUALITY_FILE = "quality.json"
+# unknown-attack detector that was trained with the model: one of its parts, and the rest of it
+NOVELTY_MODEL_FILE, NOVELTY_FILE = "novelty.onnx", "novelty.json"
 
 
 # MLflow error codes for an unknown model and for an alias that is not set

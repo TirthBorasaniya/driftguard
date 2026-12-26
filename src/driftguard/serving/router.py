@@ -15,8 +15,10 @@ from driftguard.common.metrics import (
     SCORING_ERRORS,
     SCORING_LATENCY,
     SCORING_REQUESTS,
+    UNUSUAL_EVENTS,
 )
 from driftguard.common.mlflow_client import CHALLENGER, CHAMPION
+from driftguard.novelty.detector import describe
 from driftguard.serving.model_store import LoadedModel, ModelStore
 
 # ============= Constants =============
@@ -105,11 +107,15 @@ class Router:
         """Drop the cached state after an admin change."""
         self._state = None
 
-    def _score(self, model: LoadedModel, names: tuple[str, ...], matrix: np.ndarray) -> np.ndarray:
+    def _score(
+        self, model: LoadedModel, names: tuple[str, ...], matrix: np.ndarray, o_flags: bool = True
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Scores of a model and what its detector says; without `o_flags` the detector rests."""
         SCORING_REQUESTS.labels(dataset=self.dataset, alias=model.alias).inc()
         started = time.perf_counter()
         try:
             scores = model.score(names, matrix)
+            flags = model.flags(names, matrix) if o_flags else np.zeros(len(scores), dtype=np.int8)
         except Exception:
             SCORING_ERRORS.labels(dataset=self.dataset, alias=model.alias).inc()
             raise
@@ -119,7 +125,8 @@ class Router:
         decisions = scores >= model.threshold
         SCORED_EVENTS.labels(dataset=self.dataset, alias=model.alias).inc(len(scores))
         POSITIVE_DECISIONS.labels(dataset=self.dataset, alias=model.alias).inc(int(decisions.sum()))
-        return scores
+        UNUSUAL_EVENTS.labels(dataset=self.dataset).inc(int((flags > 0).sum()))
+        return scores, flags
 
     def score(self, event_ids: list[str], names: list[str], matrix: np.ndarray) -> dict[str, Any]:
         """
@@ -138,6 +145,8 @@ class Router:
         -------
         response : dict
             `rollout_mode`, `results`, and `latency_ms` (inference time of the answering models).
+            In a result, `unusual` says why the event does not look like normal traffic; it is None
+            for an ordinary event and for a source without a detector.
         """
         started = time.perf_counter()
         state = self.state()
@@ -154,13 +163,14 @@ class Router:
         else:
             canary_mask = np.zeros(len(event_ids), dtype=bool)
         scores = np.empty(len(event_ids), dtype=np.float64)
-        if (~canary_mask).any():
-            scores[~canary_mask] = self._score(champion, key, matrix[~canary_mask])
+        flags = np.zeros(len(event_ids), dtype=np.int8)
+        for model, own in ((champion, ~canary_mask), (challenger, canary_mask)):
+            if own.any():
+                scores[own], flags[own] = self._score(model, key, matrix[own])
         if canary_mask.any():
-            scores[canary_mask] = self._score(challenger, key, matrix[canary_mask])
             assigned = [challenger if m else champion for m in canary_mask]
         results = []
-        for eid, score, model in zip(event_ids, scores, assigned, strict=True):
+        for eid, score, flag, model in zip(event_ids, scores, flags, assigned, strict=True):
             item = {
                 "event_id": eid,
                 "score": float(score),
@@ -168,6 +178,7 @@ class Router:
                 "threshold": model.threshold,
                 "model_alias": model.alias,
                 "model_version": model.version,
+                "unusual": describe(flag),
             }
             results.append(item)
             self.recent.append(
@@ -186,7 +197,7 @@ class Router:
         challenger = self.store.get(CHALLENGER)
         if self.state().mode != "shadow" or challenger is None:
             return None
-        scores = self._score(challenger, tuple(names), matrix)
+        scores, _ = self._score(challenger, tuple(names), matrix, o_flags=False)
         return {
             "model_version": challenger.version,
             "results": [

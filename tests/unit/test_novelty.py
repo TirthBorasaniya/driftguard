@@ -1,12 +1,14 @@
-"""Tests for the unknown-attack detector: its parts and its budget."""
+"""Tests for the unknown-attack detector: its parts, its budget, and its files."""
 
 import copy
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from driftguard.common.config import load_config
-from driftguard.common.settings import REPO_ROOT
+from driftguard.common.mlflow_client import NOVELTY_FILE, NOVELTY_MODEL_FILE
+from driftguard.common.settings import REPO_ROOT, Settings
 from driftguard.novelty.detector import (
     COMBINATION,
     EXTREME,
@@ -16,6 +18,9 @@ from driftguard.novelty.detector import (
     fit_detector,
     mix_rows,
 )
+from driftguard.novelty.package import detector_files, load_detector, novelty_config
+from driftguard.recovery.segments import Segmenter
+from driftguard.training import recipe
 
 pytestmark = pytest.mark.unit
 CONFIG = load_config(REPO_ROOT / "configs" / "novelty.yaml").data
@@ -129,3 +134,57 @@ def test_the_reason_names_every_part_that_flags():
     assert describe(1) == COMBINATION and describe(2) == EXTREME
     assert describe(3) == f"{COMBINATION}, {EXTREME}"
     assert len(describe(3)) <= 64  # the column of the decision log
+
+
+# ----- files of a registered model -----
+
+
+def test_only_the_sources_in_the_config_have_a_detector():
+    settings = Settings(_env_file=None)
+    assert novelty_config(settings, "cicids2017") == CONFIG
+    assert novelty_config(settings, "kyoto") is None
+
+
+def test_the_thresholds_belong_to_the_scores_of_the_stored_model(tmp_path):
+    config, held = small(budget=0.01), normal_traffic(20_000, 1)
+    files = detector_files(normal_traffic(20_000), held, config, {**MODEL, "lightgbm": LIGHTGBM})
+    assert set(files) == {NOVELTY_MODEL_FILE, NOVELTY_FILE}
+    for name, content in files.items():
+        (tmp_path / name).write_bytes(content)
+    loaded = load_detector(tmp_path)
+    for name, score in loaded.scores(held).items():
+        # one event more would break the budget, so the threshold sits right on these scores
+        assert 0.003 < (score >= loaded.thresholds[name]).mean() <= 0.005, name
+
+
+def test_a_model_without_a_detector_has_no_files_of_one(tmp_path):
+    assert load_detector(tmp_path) is None
+
+
+def test_the_detector_learns_from_the_normal_events_of_the_same_hours(monkeypatch):
+    seen = {}
+
+    def record(normal, held, config, model_config):
+        seen.update(normal=normal, held=held)
+        return {NOVELTY_FILE: b"{}"}
+
+    monkeypatch.setattr(recipe, "detector_files", record)
+    n, names = 6000, [f"c{i}" for i in range(6)]
+    frame = pd.DataFrame(normal_traffic(n), columns=names)
+    frame["label"] = (np.arange(n) % 10 == 0).astype(int)
+    frame.loc[frame["label"] == 1, "c3"] = -1.0  # marks every attack
+    frame["event_timestamp"] = pd.date_range("2017-07-03", periods=n, freq="30s", tz="UTC")
+    segments = {"features": [{"name": n} for n in names]}
+    segmenter = Segmenter.from_config(
+        {**segments, "segments": [{"feature": "c0", "edges": [1]}]}, names
+    )
+    policy = load_config(REPO_ROOT / "configs" / "recovery_policy.yaml").data
+    config = {**MODEL, "lightgbm": {**LIGHTGBM, "n_estimators": 5}}
+    trained = recipe.train_recipe(frame, names, segmenter, policy, config, 100, CONFIG)
+    assert (seen["normal"][:, 3] >= 0).all() and (seen["held"][:, 3] >= 0).all()
+    assert len(seen["normal"]) + len(seen["held"]) == (frame["label"] == 0).sum()
+    # one hour in five sets the thresholds, as for the classifier
+    assert len(seen["held"]) == pytest.approx(0.2 * n * 0.9, rel=0.05)
+    assert trained.artifacts()[NOVELTY_FILE] == b"{}"
+    without = recipe.train_recipe(frame, names, segmenter, policy, config, 100)
+    assert NOVELTY_FILE not in without.artifacts()

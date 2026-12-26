@@ -19,6 +19,8 @@ from driftguard.common.mlflow_client import (
     Registry,
     model_name,
 )
+from driftguard.novelty.detector import Detector
+from driftguard.novelty.package import load_detector
 from driftguard.training.export import onnx_scores, onnx_session
 
 # ============= Constants =============
@@ -32,13 +34,18 @@ SERVED_ALIASES = (CHAMPION, CHALLENGER)
 
 @dataclass
 class LoadedModel:
-    """An ONNX session with its version, threshold, and input feature order."""
+    """
+    An ONNX session with its version, threshold, and input feature order.
+
+    `detector` flags events that do not look like normal traffic; sources without one have None.
+    """
 
     alias: str
     version: str
     threshold: float
     features: list[str]
     session: object
+    detector: Detector | None = None
     _index_cache: dict[tuple[str, ...], np.ndarray] = field(default_factory=dict)
 
     def column_index(self, request_features: tuple[str, ...]) -> np.ndarray:
@@ -57,15 +64,24 @@ class LoadedModel:
         """Score a request matrix of shape (n, len(request_features)); returns shape (n,)."""
         return onnx_scores(self.session, matrix[:, self.column_index(request_features)])
 
+    def flags(self, request_features: tuple[str, ...], matrix: np.ndarray) -> np.ndarray:
+        """What the detector says about each event, see `Detector.flags`; zeros without one."""
+        if self.detector is None:
+            return np.zeros(len(matrix), dtype=np.int8)
+        return self.detector.flags(matrix[:, self.column_index(request_features)])
+
 
 def load_model(
     alias: str, version: str, threshold: float, model_dir: Path, warmup_rows: int
 ) -> LoadedModel:
     """Create a session from a downloaded model directory and run a warmup batch."""
     features = json.loads((model_dir / FEATURES_FILE).read_text())
-    session = onnx_session(model_dir / MODEL_FILE)
-    onnx_scores(session, np.zeros((warmup_rows, len(features)), dtype=np.float32))
-    return LoadedModel(alias, version, threshold, features, session)
+    session, detector = onnx_session(model_dir / MODEL_FILE), load_detector(model_dir)
+    loaded = LoadedModel(alias, version, threshold, features, session, detector)
+    names, zeros = tuple(features), np.zeros((warmup_rows, len(features)), dtype=np.float32)
+    loaded.score(names, zeros)
+    loaded.flags(names, zeros)
+    return loaded
 
 
 # ============= Store =============

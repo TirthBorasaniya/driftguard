@@ -14,6 +14,7 @@ from driftguard.common.logging import get_logger
 from driftguard.common.mlflow_client import MODEL_FILE, QUALITY_FILE, Registry, model_name
 from driftguard.data.registry import dataset_config
 from driftguard.features.offline import OfflineStore
+from driftguard.novelty.package import detector_files
 from driftguard.recovery.model import (
     Model,
     both_classes,
@@ -22,6 +23,7 @@ from driftguard.recovery.model import (
     operating_point,
 )
 from driftguard.recovery.parts import BANDS, part_of
+from driftguard.recovery.quality import NORMAL
 from driftguard.recovery.segments import Segmenter
 from driftguard.training.evaluate import evaluate_scores
 from driftguard.training.export import onnx_scores, onnx_session, parity_check, to_onnx_bytes
@@ -49,6 +51,7 @@ def train_recipe(
     policy: dict[str, Any],
     model_config: dict[str, Any],
     reference_max_rows: int,
+    novelty: dict[str, Any] | None = None,
 ) -> TrainedModel | None:
     """
     Train as the evaluation does, and set the threshold on the scores that will be served.
@@ -67,6 +70,9 @@ def train_recipe(
         `configs/model.yaml` content.
     reference_max_rows : int
         Size cap of the reference sample for the drift signals.
+    novelty : dict or None
+        `configs/novelty.yaml` content to train an unknown-attack detector on the normal events of
+        the same hours; None for a source without one.
 
     Returns
     -------
@@ -98,6 +104,12 @@ def train_recipe(
     if len(reference) > reference_max_rows:
         reference = reference.sample(reference_max_rows, random_state=seed)
     reference = reference.reset_index(drop=True)
+    normal = label == NORMAL
+    detector = (
+        {}
+        if novelty is None
+        else detector_files(x[normal & ~held], x[normal & held], novelty, model_config)
+    )
     reference["score"] = predict_scores(model, reference[features].to_numpy(np.float32))
     return TrainedModel(
         features=features,
@@ -114,6 +126,7 @@ def train_recipe(
             "attack": point["attack"].as_dict(),
             "segments": segmenter.names,
         },
+        detector=detector,
     )
 
 
@@ -125,6 +138,7 @@ def first_model(
     hold: dict[str, Any],
     model_config: dict[str, Any],
     reference_max_rows: int,
+    novelty: dict[str, Any] | None = None,
 ) -> tuple[TrainedModel, int, int]:
     """
     The model that serves before anything has been scored, trained on the whole history.
@@ -144,6 +158,8 @@ def first_model(
         Contents of `recovery_policy.yaml`, `segment_hold.yaml`, and `model.yaml`.
     reference_max_rows : int
         Size cap of the reference sample.
+    novelty : dict or None
+        See `train_recipe`.
 
     Returns
     -------
@@ -157,7 +173,9 @@ def first_model(
     """
     frame = frame.assign(event_timestamp=pd.to_datetime(frame["event_time"], unit="ms", utc=True))
     segmenter = Segmenter.from_config(dataset_config(dataset).data, features)
-    trained = train_recipe(frame, features, segmenter, policy, model_config, reference_max_rows)
+    trained = train_recipe(
+        frame, features, segmenter, policy, model_config, reference_max_rows, novelty
+    )
     if trained is None:
         raise ValueError("the history needs normal events and attacks in its held-out blocks")
     time = frame["event_time"].to_numpy(np.int64)
@@ -281,6 +299,8 @@ class RecipeDeps:
     reference_max_rows: int
     features: list[str]
     segmenter: Segmenter
+    # settings of the unknown-attack detector, None for a source without one
+    novelty: dict[str, Any] | None = None
 
 
 def run_recipe(params: dict[str, Any], deps: RecipeDeps) -> dict[str, Any]:
@@ -327,6 +347,7 @@ def run_recipe(params: dict[str, Any], deps: RecipeDeps) -> dict[str, Any]:
         deps.policy,
         deps.model_config,
         deps.reference_max_rows,
+        deps.novelty,
     )
     if trained is None:
         return finish(STATUS_INSUFFICIENT)

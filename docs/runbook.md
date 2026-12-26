@@ -55,6 +55,18 @@ The endpoints need `Authorization: Bearer $ADMIN_TOKEN`. A held event has no fin
 review is answered; the model's opinion is in `model_decision`. At most 5% of a day's events are held,
 so an unanswered queue grows by that share at most.
 
+## Unknown-attack detector
+
+The label-driven strategies train it with every model of the sources in `configs/novelty.yaml` and
+store it in the same version, so a promotion or a rollback changes both. A stack whose champion is older than the detector
+gets one with the next retraining, or at once with a new first model:
+
+```bash
+docker compose run --rm bootstrap python scripts/bootstrap.py --o-force-champion
+```
+
+To switch it off, take the source out of `sources` and register a new model the same way.
+
 ## Decision log
 
 ```bash

@@ -5,11 +5,14 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
+from driftguard.common.config import load_config
 from driftguard.common.mlflow_client import CHALLENGER, CHAMPION, PREVIOUS, model_name
 from driftguard.common.promotions import read_promotions
-from driftguard.common.settings import Settings
+from driftguard.common.settings import REPO_ROOT, Settings
+from driftguard.novelty.detector import EXTREME
+from driftguard.novelty.package import detector_files
 from driftguard.serving.app import create_app
-from driftguard.serving.router import canary_bucket, routes_to_canary
+from driftguard.serving.router import MODE_KEY, canary_bucket, routes_to_canary
 
 from .fakes import FakeRegistry, model_artifacts
 
@@ -17,6 +20,7 @@ pytestmark = pytest.mark.unit
 FEATURES = ["a", "b", "c"]
 NAME = model_name("cicids2017")
 TOKEN = "test-admin-token"
+TAGS = {"threshold": 0.5}
 
 
 @pytest.fixture
@@ -52,6 +56,13 @@ def body(n=4, names=None, extra_feature=False):
 
 def auth():
     return {"Authorization": f"Bearer {TOKEN}"}
+
+
+def scrape(client, name):
+    """Value of a counter of this dataset on the metrics page, 0 while it is missing."""
+    lines = client.get("/metrics").text.splitlines()
+    found = [line for line in lines if line.startswith(f'{name}{{dataset="cicids2017"}}')]
+    return float(found[0].split()[-1]) if found else 0.0
 
 
 def test_score_returns_champion_results_and_selects_columns_by_name(env):
@@ -231,3 +242,55 @@ def test_a_new_threshold_of_the_served_version_takes_effect_without_a_download(e
     assert app.state.store.get(CHAMPION).session is session
     results = client.post("/score", json=body()).json()["results"]
     assert {r["threshold"] for r in results} == {2.0} and not any(r["decision"] for r in results)
+
+
+# ----- unknown-attack detector -----
+
+
+def with_detector(seed=1, budget=0.01):
+    """Artifacts of a tiny model whose detector has seen values around zero only."""
+    rng = np.random.default_rng(seed)
+    normal, held = (rng.normal(size=(3000, len(FEATURES))).astype(np.float32) for _ in range(2))
+    novelty = load_config(REPO_ROOT / "configs" / "novelty.yaml").data
+    novelty["budget"] = budget
+    novelty["combination"] |= {"rows": 2000, "n_estimators": 10}
+    config = load_config(REPO_ROOT / "configs" / "model.yaml").data
+    config["lightgbm"]["n_jobs"] = 1
+    files = detector_files(normal, held, novelty, config)
+    return {**model_artifacts(FEATURES, seed), **files}
+
+
+def test_the_response_says_which_events_are_unusual_and_why(env):
+    client, registry, _, _, app = env
+    request = body(3)
+    request["events"][1]["features"] = [0.1, 1e6, 0.1]
+    assert [r["unusual"] for r in client.post("/score", json=request).json()["results"]] == [
+        None,
+        None,
+        None,
+    ]  # the first model has no detector
+    registry.set_alias(NAME, CHAMPION, registry.register("cicids2017", with_detector(), TAGS))
+    app.state.store.refresh()
+    before = scrape(client, "driftguard_unusual_events_total")
+    unusual = [r["unusual"] for r in client.post("/score", json=request).json()["results"]]
+    assert unusual[0] is None and EXTREME in unusual[1]
+    assert scrape(client, "driftguard_unusual_events_total") == before + 1
+
+
+def test_a_canary_is_judged_by_its_own_detector_and_a_shadow_by_none(env):
+    client, registry, redis, _, app = env
+    registry.set_alias(NAME, CHALLENGER, registry.register("cicids2017", with_detector(), TAGS))
+    app.state.store.refresh()
+    request = body(60)
+    for event in request["events"]:
+        event["features"] = [0.1, 1e6, 0.1]
+    redis.set(MODE_KEY.format(dataset="cicids2017"), "canary")
+    app.state.router.invalidate()
+    for result in client.post("/score", json=request).json()["results"]:
+        assert (result["unusual"] is not None) == (result["model_alias"] == CHALLENGER)
+    redis.set(MODE_KEY.format(dataset="cicids2017"), "shadow")
+    app.state.router.invalidate()
+    before = scrape(client, "driftguard_unusual_events_total")
+    shadow = client.post("/score/shadow", json=request).json()
+    assert set(shadow["results"][0]) == {"event_id", "score"}
+    assert scrape(client, "driftguard_unusual_events_total") == before

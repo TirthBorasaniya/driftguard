@@ -56,3 +56,10 @@ def test_training_and_the_strategy_use_the_settings_of_their_source(settings):
     strategy = build_strategy("error_triggered", settings, threading.Event())
     assert training == strategy.policy
     assert training["false_alarm_budget"] == 0.001
+
+
+def test_a_training_run_knows_whether_its_source_has_a_detector(settings):
+    from driftguard.training.deps import build_recipe_deps
+
+    assert build_recipe_deps("cicids2017", settings).novelty["budget"] == 0.001
+    assert build_recipe_deps("kyoto", settings).novelty is None

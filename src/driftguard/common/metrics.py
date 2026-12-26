@@ -117,6 +117,12 @@ LABELED_SINCE_PROMOTION = Gauge(
     f"{PREFIX}labeled_since_promotion", "Labeled events since the last promotion", ["dataset"]
 )
 
+UNUSUAL_EVENTS = Counter(
+    f"{PREFIX}unusual_events_total",
+    "Scored events that do not look like normal traffic, whether or not a person reviews them",
+    ["dataset"],
+)
+
 # ============= Decision log metrics =============
 
 DECISIONS_RECORDED = Counter(

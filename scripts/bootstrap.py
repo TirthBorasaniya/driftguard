@@ -16,6 +16,7 @@ from driftguard.data.serde import register_subject, registry_client
 from driftguard.decisions.tables import connect, migrate
 from driftguard.features.offline import OfflineStore
 from driftguard.features.store import build_store, definitions, redis_online_store
+from driftguard.novelty.package import novelty_config
 from driftguard.recovery.strategies import DRIFT_SIGNALS, source_policy, strategy_name
 from driftguard.training.deps import model_features, offline_tables
 from driftguard.training.flow import compare_on_holdout, train_and_package
@@ -113,8 +114,9 @@ def bootstrap_champion(dataset: str, source: str, settings, o_force: bool) -> st
             for name in ("recovery_policy", "segment_hold")
         )
         policy = source_policy(policy, dataset)
+        novelty = novelty_config(settings, dataset)
         trained, train_rows, holdout_rows = first_model(
-            frame, dataset, features, policy, hold, model_cfg, reference_rows
+            frame, dataset, features, policy, hold, model_cfg, reference_rows, novelty
         )
         offline = OfflineStore(settings.offline_store_dir)
         store_history(frame, offline, dataset, offline_tables(dataset), policy["training"])

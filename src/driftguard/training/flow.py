@@ -59,6 +59,8 @@ class TrainedModel:
     params: dict[str, Any] = field(default_factory=dict)
     # what the label-driven strategies know about the model; None for the drift-signal strategy
     quality: dict[str, Any] | None = None
+    # files of the unknown-attack detector; none for a source without one
+    detector: dict[str, bytes] = field(default_factory=dict)
 
     def artifacts(self) -> dict[str, bytes]:
         """Files stored under the registered version's `model/` directory."""
@@ -68,6 +70,7 @@ class TrainedModel:
             MODEL_FILE: self.onnx_bytes,
             FEATURES_FILE: features_json(self.features),
             REFERENCE_FILE: buffer.getvalue(),
+            **self.detector,
         }
         if self.quality is not None:
             files[QUALITY_FILE] = json.dumps(self.quality).encode()
