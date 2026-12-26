@@ -1,5 +1,6 @@
 """Sends days with a synthetic break through the running stack and watches it recover."""
 
+import itertools
 import time
 import uuid
 from collections.abc import Callable
@@ -14,7 +15,12 @@ from driftguard.common.kafka import producer_config
 from driftguard.common.metrics import scrape_metric
 from driftguard.common.mlflow_client import CHALLENGER, CHAMPION, ModelRef
 from driftguard.common.settings import Settings, get_settings
-from driftguard.data.synthetic import synthetic_break, synthetic_burst, synthetic_strengths
+from driftguard.data.synthetic import (
+    WEAKEST,
+    synthetic_break,
+    synthetic_burst,
+    synthetic_strengths,
+)
 from driftguard.producer.labels import FLOW, PlanConfig
 from driftguard.producer.replay import iter_messages
 
@@ -32,8 +38,11 @@ LOAD_S = 180.0
 DECIDE_S = 300.0
 # labels follow a few hours after their events
 PLAN = PlanConfig(label_delay_min=100, label_delay_max=400, seed=3)
-# attacks that are tried before the burst, one after the other, and the strengths of each
-ATTACKS, STRENGTHS = 8, np.linspace(0.25, 1.0, 25)
+# the search for an attack that a model passes narrowly: attacks that are tried, rounds for each of
+# them, and strengths in a round
+ATTACKS, ROUNDS, STRENGTHS = 8, 3, 10
+# minutes of the last morning at which the search and the burst begin; a round takes one minute
+SEARCH, BURST = 180, 210
 # events that follow the burst
 AFTERWARDS = 40
 TCP = 6
@@ -56,6 +65,62 @@ def o_first_model(champion: ModelRef | None) -> bool:
     """
     # only the bootstrap stores where the history of a model came from
     return champion is not None and champion.tags.get("source") == "synthetic"
+
+
+def passed_narrowly(
+    attacks: pd.DataFrame,
+    tried: Callable[[pd.Series, np.ndarray], pd.DataFrame],
+    lowest: float,
+    highest: float,
+) -> pd.Series:
+    """
+    Weaken an attack until its score lies well between the limits for a review and for an alarm.
+
+    How sure a model is of an attack depends on what it has learned. So an attack is tried from full
+    strength down to one at which it looks normal, and then between the two strengths where the
+    score crosses the middle of the range. The next attack is tried only if the scores of this one
+    jump over the range or stay on one side of it.
+
+    Parameters
+    ----------
+    attacks : pd.DataFrame
+        Rows of `synthetic_flows`, in the order in which they are tried.
+    tried : callable
+        `tried(attack, strengths)` shows the attack to the model at these strengths, the weakest
+        first, and returns the events with their `score`.
+    lowest, highest : float
+        Scores from which on an event goes to review, and from which on it raises an alarm.
+
+    Returns
+    -------
+    event : pd.Series
+        The version of an attack whose score is at most a quarter of the range from its middle.
+
+    Raises
+    ------
+    RuntimeError
+        If no attack has such a version. The message says what the model made of all of them.
+    """
+    middle, scores = (lowest + highest) / 2, []
+    for _, attack in attacks.iterrows():
+        strengths = np.linspace(WEAKEST, 1.0, STRENGTHS)
+        for _ in range(ROUNDS):
+            versions = tried(attack, strengths)
+            score = versions["score"].to_numpy(np.float64)
+            scores.extend(score)
+            off = np.abs(score - middle) / (highest - lowest)
+            if off.min() < 0.25:
+                return versions.iloc[int(off.argmin())].drop("score")
+            above = score > middle
+            if above[0] or not above.any():
+                break
+            first = int(above.argmax())
+            strengths = np.linspace(strengths[first - 1], strengths[first], STRENGTHS)
+    alarms, below = (np.array(scores) >= highest).sum(), (np.array(scores) < lowest).sum()
+    raise RuntimeError(
+        f"the model lets none of the attacks pass narrowly: of {len(scores)} versions {alarms} "
+        f"raise an alarm, and {below} score below the limit for a review"
+    )
 
 
 class LiveBreak:
@@ -342,7 +407,7 @@ class LiveBreak:
         self._until_judged(self.end_ms)
         self._answer_reviews()
         event = self._passed_narrowly(rest[rest["label"] == 1].head(ATTACKS), tag)
-        copies = synthetic_burst(event, size, self._morning(210), 40 * MINUTE_MS // size, tag)
+        copies = synthetic_burst(event, size, self._morning(BURST), 40 * MINUTE_MS // size, tag)
         self._send_flows(copies)
         self._send_flows(self._timed(rest.head(AFTERWARDS), 255, 300))
         own = set(copies["event_id"])
@@ -352,33 +417,22 @@ class LiveBreak:
         return max(groups, key=lambda group: group["waiting"])
 
     def _passed_narrowly(self, attacks: pd.DataFrame, tag: str) -> pd.Series:
-        """
-        An attack whose score lies well between the limit for a review and the one for an alarm.
+        """See `passed_narrowly`; every version of an attack goes through the stack."""
+        model, rounds = self._get("/status")["model"], itertools.count()
 
-        How sure a model is of an attack depends on its training. So one attack is tried at many
-        strengths, and another one only if the scores of the first jump over that range. They have a
-        protocol and a port that exist, so that a person can read them.
-        """
-        model = self._get("/status")["model"]
-        lowest, width = model["review_threshold"], model["threshold"] - model["review_threshold"]
-        best, off = None, 0.5
-        attacks = attacks.assign(protocol=np.float32(TCP), dst_port=np.float32(80))
-        for number, (_, attack) in enumerate(attacks.iterrows()):
-            start_ms, step_ms = self._morning(180 + 3 * number), 2 * MINUTE_MS // len(STRENGTHS)
-            part = synthetic_strengths(attack, STRENGTHS, start_ms, step_ms, f"{tag}-{number}")
+        def tried(attack: pd.Series, strengths: np.ndarray) -> pd.DataFrame:
+            number = next(rounds)
+            start_ms, step_ms = self._morning(SEARCH + number), MINUTE_MS // 2 // len(strengths)
+            part = synthetic_strengths(attack, strengths, start_ms, step_ms, f"{tag}-{number}")
             self.label_of |= dict.fromkeys(part["event_id"], 1)
             self._send_flows(part)
             scores = [self._decision(event_id)["score"] for event_id in part["event_id"]]
-            # the distance from the middle, as a share of the width
-            distance = np.abs((np.array(scores) - lowest) / width - 0.5)
-            if distance.min() < off:
-                best, off = part.iloc[int(distance.argmin())], float(distance.min())
             self._answer_reviews()
-            if off < 0.25:
-                break
-        if best is None:
-            raise RuntimeError("the model lets none of the attacks pass narrowly")
-        return best
+            return part.assign(score=scores)
+
+        # a protocol and a port that exist, so that a person can read them
+        attacks = attacks.assign(protocol=np.float32(TCP), dst_port=np.float32(80))
+        return passed_narrowly(attacks, tried, model["review_threshold"], model["threshold"])
 
     def _morning(self, minute: int) -> int:
         return self.end_ms + minute * MINUTE_MS

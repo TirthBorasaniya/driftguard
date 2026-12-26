@@ -5,12 +5,22 @@ from collections import Counter
 
 import httpx
 import numpy as np
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from driftguard.benchmark import recovery_eval as e6
-from driftguard.benchmark.live_break import FIRST_DAY_MS, STRENGTHS, LiveBreak, o_first_model
+from driftguard.benchmark.live_break import (
+    ATTACKS,
+    BURST,
+    FIRST_DAY_MS,
+    ROUNDS,
+    STRENGTHS,
+    LiveBreak,
+    o_first_model,
+    passed_narrowly,
+)
 from driftguard.common.clock import DAY_MS
 from driftguard.common.config import load_config
 from driftguard.common.mlflow_client import CHAMPION, ModelRef, model_name
@@ -19,10 +29,15 @@ from driftguard.common.settings import REPO_ROOT, Settings
 from driftguard.consumer.validation import FlowValidator
 from driftguard.data.registry import dataset_config, feature_names
 from driftguard.data.synthetic import (
+    LONG_PAUSE,
+    PAUSES,
+    UNKNOWN_FAMILY,
+    WEAKEST,
     synthetic_break,
     synthetic_burst,
     synthetic_flows,
     synthetic_strengths,
+    synthetic_unknown,
 )
 from driftguard.decisions.api import create_app
 from driftguard.decisions.tables import decisions, reviews
@@ -32,6 +47,7 @@ from driftguard.recovery.controller import PROMOTE, RETRAIN
 from driftguard.recovery.questions import Questions
 from driftguard.recovery.strategies import source_policy
 from driftguard.streamfeatures.offline import replay_features
+from driftguard.training.train import train_model
 from tests.unit.live import DATASET, Killed, LiveStack, history, stream_records
 from tests.unit.streams import FEATURES, TREES, day_ms, kyoto_like, shrink
 
@@ -381,7 +397,7 @@ def test_the_scenario_needs_a_model_that_does_not_know_its_break(tags, o_first):
 
 
 def test_an_attack_loses_everything_but_its_protocol_and_port_with_its_strength():
-    dataset, strengths = "cicids2017", np.array([0.25, 0.5, 1.0])
+    dataset, strengths = "cicids2017", np.array([WEAKEST, 0.5, 1.0])
     event = synthetic_flows(dataset, 1, attack_rate=1.0, seed=3).iloc[0]
     tried = synthetic_strengths(event, strengths, FIRST_DAY_MS, 1000, "-test")
     kept, sizes = ["protocol", "dst_port"], dataset_config(dataset)["reviews"]["groups"]["columns"]
@@ -394,6 +410,21 @@ def test_an_attack_loses_everything_but_its_protocol_and_port_with_its_strength(
     names, validator = feature_names(dataset), FlowValidator(dataset)
     for row in tried.to_dict("records"):
         validator.validate(flow_record(row, dataset, names))
+
+
+def test_the_pauses_of_an_unknown_attack_go_from_usual_ones_to_very_long_ones():
+    dataset, strengths = "cicids2017", np.linspace(WEAKEST, 1.0, 5)
+    event = synthetic_flows(dataset, 1, attack_rate=1.0, seed=3).iloc[0]
+    known, unknown = (
+        synthetic_strengths(event, strengths, FIRST_DAY_MS, 1000, "-test", o_unknown=o_unknown)
+        for o_unknown in (False, True)
+    )
+    np.testing.assert_allclose(unknown[PAUSES].iloc[0], known[PAUSES].iloc[0], rtol=1e-6)
+    np.testing.assert_allclose(unknown[PAUSES].iloc[-1], LONG_PAUSE, rtol=1e-6)
+    assert unknown[PAUSES].apply(lambda pause: pause.is_monotonic_increasing).all()
+    assert unknown["label_family"].eq(UNKNOWN_FAMILY).all()
+    changed = [*PAUSES, "label_family"]
+    pd.testing.assert_frame_equal(unknown.drop(columns=changed), known.drop(columns=changed))
 
 
 def test_the_copies_of_a_burst_are_near_identical_and_come_from_many_hosts():
@@ -412,40 +443,124 @@ def test_the_copies_of_a_burst_are_near_identical_and_come_from_many_hosts():
         validator.validate(flow_record(row, dataset, names))
 
 
-def test_the_search_for_the_burst_goes_on_until_a_score_lies_well_between_the_limits():
-    """Regression: a well trained model raised an alarm on every attack that was tried."""
-    n, tried, scores = len(STRENGTHS), [], {}
-    jumps, rises, alarms = np.repeat([0.1, 0.9], [n - 9, 9]), np.linspace(0, 1, n), np.ones(n)
+def steep(strengths):
+    """Scores of a model that is sure of an attack from about a third of its strength on."""
+    return 1 / (1 + np.exp(-300 * (strengths - 0.36)))
+
+
+def test_the_search_looks_between_two_strengths_when_the_scores_jump_over_the_limits():
+    rounds = []
+
+    def tried(attack, strengths):
+        rounds.append(strengths)
+        return pd.DataFrame({"strength": strengths, "score": steep(strengths)})
+
+    event = passed_narrowly(pd.DataFrame({"attack": [1, 2]}), tried, 0.2, 0.4)
+    assert abs(steep(event["strength"]) - 0.3) < 0.05 and "score" not in event
+    assert 1 < len(rounds) <= ROUNDS and (rounds[0][0], rounds[0][-1]) == (WEAKEST, 1.0)
+    for before, after in zip(rounds, rounds[1:], strict=False):
+        # a round lies between the two neighbours of the one before whose scores jumped
+        first = int(np.flatnonzero(before == after[0])[0])
+        assert before[first + 1] == after[-1] and len(after) == STRENGTHS
+        assert steep(after[0]) < 0.2 and steep(after[-1]) > 0.4
+
+
+def test_the_search_takes_the_next_attack_when_one_has_no_version_between_the_limits():
+    n = STRENGTHS
+    curves = {
+        "caught": lambda strengths: np.full(n, 0.9),
+        "missed": lambda strengths: np.full(n, 0.1),
+        "at the edge": lambda strengths: np.full(n, 0.39),
+        "jumps": lambda strengths: np.where(strengths > 0.5, 0.9, 0.1),
+        "rises": lambda strengths: strengths / 2,
+    }
+    seen = []
+
+    def tried(attack, strengths):
+        seen.append(attack["curve"])
+        return pd.DataFrame({"score": curves[attack["curve"]](strengths)}).assign(**attack)
+
+    attacks = pd.DataFrame({"curve": list(curves)})
+    assert passed_narrowly(attacks, tried, 0.2, 0.4)["curve"] == "rises"
+    assert seen == ["caught", "missed", "at the edge", *["jumps"] * ROUNDS, "rises"]
+    # the message tells an attack that the model catches from one that it misses
+    for curve, what in (("caught", f"{n} raise an alarm, and 0 "), ("missed", f"0 .*, and {n} ")):
+        with pytest.raises(RuntimeError, match=f"of {n} versions {what}"):
+            passed_narrowly(attacks[attacks["curve"] == curve], tried, 0.2, 0.4)
+
+
+def test_the_search_finds_a_version_for_a_model_that_has_learned_the_attack():
+    """
+    Regression: a model that was trained after the integration test had learned its unknown attack
+    from the labels. It raised an alarm on every event of it, and the test took that for a miss.
+    """
+    dataset = "cicids2017"
+    names = feature_names(dataset)
+    frame = synthetic_unknown(synthetic_flows(dataset, 8000, attack_rate=0.1, seed=7), share=0.1)
+    x, label = frame[names].to_numpy(np.float32), frame["label"].to_numpy()
+    model, _ = train_model(x, label, TREES, 1)
+
+    def score(events):
+        return model.predict_proba(events[names].to_numpy(np.float32))[:, 1]
+
+    limits = np.quantile(score(frame[label == 0]), [0.99, 0.999])
+    unknown = synthetic_unknown(synthetic_flows(dataset, 400, attack_rate=0.0, seed=8), share=1.0)
+    assert (score(unknown.iloc[200:]) > limits[1]).all()
+
+    def tried(attack, strengths):
+        part = synthetic_strengths(attack, strengths, FIRST_DAY_MS, 1000, "-x", o_unknown=True)
+        return part.assign(score=score(part))
+
+    for seed in range(5):
+        attacks = synthetic_flows(dataset, ATTACKS, attack_rate=1.0, seed=seed)
+        event = passed_narrowly(attacks, tried, *limits)
+        copies = score(synthetic_burst(event, 60, FIRST_DAY_MS, 1000, "-y"))
+        assert ((copies >= limits[0]) & (copies < limits[1])).all()
+
+
+def test_the_driver_sends_the_versions_of_an_attack_through_the_stack_before_the_burst():
+    sent, scores, answers = [], {}, []
+    attacks = synthetic_flows("cicids2017", ATTACKS, 1.0, seed=3)
 
     def answer(request):
-        body = {
-            "/status": {
-                "newest_event_ms": None,
-                "model": {"threshold": 0.4, "review_threshold": 0.2},
-            },
-            "/groups": {"groups": []},
-        }
-        event_id = request.url.path.rsplit("/", 1)[1]
-        return httpx.Response(200, json=body.get(request.url.path) or {"score": scores[event_id]})
+        path, event_id = request.url.path, request.url.path.rsplit("/", 1)[1]
+        if path == "/status":
+            model = {"threshold": 0.4, "review_threshold": 0.2}
+            return httpx.Response(200, json={"newest_event_ms": None, "model": model})
+        if path == "/groups":
+            answers.append(len(sent))
+            return httpx.Response(200, json={"groups": []})
+        return httpx.Response(200, json={"score": scores[event_id]})
 
-    def driver(*curves):
-        tried.clear()
+    def driver(curve):
+        for seen in (sent, scores, answers):
+            seen.clear()
 
         def send(messages):
-            ids = [event_id for _, event_id, _ in messages]
-            scores.update(zip(ids, curves[len(tried)], strict=True))
-            tried.append(ids)
+            records = [record for _, _, record in messages]
+            # the driver starts with the first attack and stays with it while its scores jump
+            attack = attacks.iloc[len(sent) // ROUNDS]
+            strengths = np.array([record["active_min"] for record in records])
+            strengths /= attack["active_min"]
+            scores.update(zip([r["event_id"] for r in records], curve(strengths), strict=True))
+            sent.append(records)
 
+        settings = Settings(_env_file=None)
         return LiveBreak("cicids2017", settings=settings, api=api, send=send, tag="test")
 
-    settings, attacks = Settings(_env_file=None), synthetic_flows("cicids2017", 3, 1.0, seed=3)
     with httpx.Client(transport=httpx.MockTransport(answer), base_url="http://reviews") as api:
-        chosen = driver(jumps, rises, rises)._passed_narrowly(attacks, "-test")
-        assert len(tried) == 2 and chosen["event_id"] in tried[1]
+        chosen = driver(steep)._passed_narrowly(attacks, "-test")
         assert abs(scores[chosen["event_id"]] - 0.3) < 0.05
+        # a round of questions is answered before the next one is asked
+        assert answers == list(range(1, len(sent) + 1))
+        assert {(r["protocol"], r["dst_port"]) for part in sent for r in part} == {(6.0, 80.0)}
+        # the longest search ends before the burst begins
+        longest = driver(lambda strengths: np.where(strengths > 0.5, 0.9, 0.1))
         with pytest.raises(RuntimeError, match="narrowly"):
-            driver(alarms, jumps, alarms)._passed_narrowly(attacks, "-test")
-        assert len(tried) == 3
+            longest._passed_narrowly(attacks, "-test")
+    times = [record["event_time"] for part in sent for record in part]
+    assert len(sent) == ATTACKS * ROUNDS and times == sorted(set(times))
+    assert longest.end_ms < times[0] and times[-1] < longest._morning(BURST)
 
 
 def test_the_scenario_ends_at_the_first_day_that_nobody_judges():

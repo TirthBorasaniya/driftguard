@@ -16,7 +16,11 @@ SYNTHETIC_FILE = "synthetic.csv"
 NEW_PROTOCOL = 17.0
 # what marks an attack that no classifier has seen: pauses within a flow, in microseconds
 PAUSES = [f"{state}_{value}" for state in ("idle", "active") for value in ("mean", "std", "max")]
+LONG_PAUSE = 1e7
 UNKNOWN_FAMILY = "synthetic_unknown"
+# the values of an attack are two to four times as high as normal ones; at this strength it looks
+# like normal traffic again
+WEAKEST = 0.25
 
 
 # ============= Generation =============
@@ -155,26 +159,32 @@ def synthetic_break(
 
 
 def synthetic_strengths(
-    event: pd.Series, strengths: np.ndarray, start_ms: int, step_ms: int, id_tag: str = ""
+    event: pd.Series,
+    strengths: np.ndarray,
+    start_ms: int,
+    step_ms: int,
+    id_tag: str = "",
+    o_unknown: bool = False,
 ) -> pd.DataFrame:
     """
     One attack at several strengths, from another host each time.
 
-    The attacks of `synthetic_flows` are normal flows whose values are two to four times as high, so
-    a strength of a quarter makes one look normal again. For the demo and for tests, never for
-    reported results.
+    For the demo and for tests, never for reported results.
 
     Parameters
     ----------
     event : pd.Series
         Row of `synthetic_flows` for a dataset that carries addresses and has a rule for groups.
     strengths : np.ndarray
-        Factors between 0 and 1 for all values of the event but its protocol and its port, shape
+        Factors from `WEAKEST` to 1 for all values of the event but its protocol and its port, shape
         (n,), n at most 256.
     start_ms, step_ms : int
         Event time of the first flow, and the time between two of them.
     id_tag : str
         See `synthetic_flows`.
+    o_unknown : bool
+        Turn the event into an attack of the kind of `synthetic_unknown`. Its pauses grow from usual
+        ones at `WEAKEST` to `LONG_PAUSE` at 1.
 
     Returns
     -------
@@ -189,8 +199,12 @@ def synthetic_strengths(
     frame["row_index"], frame["event_time"] = row_index, start_ms + row_index * step_ms
     frame["src_ip"] = [f"10.3.0.{i}" for i in row_index]
     names = [name for name in feature_names(dataset) if name not in ("protocol", "dst_port")]
-    values = frame[names].to_numpy(np.float64) * np.asarray(strengths)[:, None]
-    frame[names] = values.astype("float32")
+    strengths = np.asarray(strengths)[:, None]
+    frame[names] = (frame[names].to_numpy(np.float64) * strengths).astype("float32")
+    if o_unknown:
+        share = (strengths - WEAKEST) / (1 - WEAKEST)
+        pauses = frame[PAUSES].to_numpy(np.float64) ** (1 - share) * LONG_PAUSE**share
+        frame[PAUSES], frame["label_family"] = pauses.astype("float32"), UNKNOWN_FAMILY
     sizes = Questions(dataset_config(dataset)["reviews"]["groups"]).columns
     frame[sizes] = np.ceil(frame[sizes])
     return frame
@@ -260,6 +274,6 @@ def synthetic_unknown(frame: pd.DataFrame, share: float = 0.3, seed: int = 0) ->
     chosen = np.random.default_rng(seed).random(len(frame)) < share
     chosen[: len(frame) // 2] = False
     changed = frame.copy()
-    changed.loc[chosen, PAUSES] = np.float32(1e7)
+    changed.loc[chosen, PAUSES] = np.float32(LONG_PAUSE)
     changed.loc[chosen, ["label", "label_family"]] = 1, UNKNOWN_FAMILY
     return changed
