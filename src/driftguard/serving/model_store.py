@@ -38,6 +38,7 @@ class LoadedModel:
     An ONNX session with its version, threshold, and input feature order.
 
     `detector` flags events that do not look like normal traffic; sources without one have None.
+    `review_threshold` is the score from which an event without an alarm goes to review, or None.
     """
 
     alias: str
@@ -46,6 +47,7 @@ class LoadedModel:
     features: list[str]
     session: object
     detector: Detector | None = None
+    review_threshold: float | None = None
     _index_cache: dict[tuple[str, ...], np.ndarray] = field(default_factory=dict)
 
     def column_index(self, request_features: tuple[str, ...]) -> np.ndarray:
@@ -78,6 +80,7 @@ def load_model(
     model_dir: Path,
     warmup_rows: int,
     o_detector: bool = True,
+    review_threshold: float | None = None,
 ) -> LoadedModel:
     """
     Create a session from a downloaded model directory and run a warmup batch.
@@ -87,7 +90,7 @@ def load_model(
     features = json.loads((model_dir / FEATURES_FILE).read_text())
     session = onnx_session(model_dir / MODEL_FILE)
     detector = load_detector(model_dir) if o_detector else None
-    loaded = LoadedModel(alias, version, threshold, features, session, detector)
+    loaded = LoadedModel(alias, version, threshold, features, session, detector, review_threshold)
     names, zeros = tuple(features), np.zeros((warmup_rows, len(features)), dtype=np.float32)
     loaded.score(names, zeros)
     loaded.flags(names, zeros)
@@ -115,15 +118,23 @@ class ModelStore:
         Rows in the warmup batch.
     o_detector : bool
         Use the unknown-attack detectors that are stored with the models.
+    o_near_threshold : bool
+        Use the limits that are stored with the models for reviews near the threshold.
     """
 
     def __init__(
-        self, registry: Registry, dataset: str, warmup_rows: int = 256, o_detector: bool = True
+        self,
+        registry: Registry,
+        dataset: str,
+        warmup_rows: int = 256,
+        o_detector: bool = True,
+        o_near_threshold: bool = True,
     ):
         self.registry = registry
         self.dataset = dataset
         self.warmup_rows = warmup_rows
         self.o_detector = o_detector
+        self.o_near_threshold = o_near_threshold
         self._models: dict[str, LoadedModel] = {}
         self._lock = threading.Lock()
 
@@ -176,6 +187,7 @@ class ModelStore:
                     model_dir,
                     self.warmup_rows,
                     self.o_detector,
+                    ref.review_threshold if self.o_near_threshold else None,
                 )
             with self._lock:
                 self._models[alias] = loaded

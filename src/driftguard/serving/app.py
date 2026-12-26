@@ -12,6 +12,7 @@ from driftguard.common.config import load_config
 from driftguard.common.logging import configure_logging, get_logger
 from driftguard.common.settings import Settings, get_settings
 from driftguard.novelty.package import novelty_config
+from driftguard.recovery.strategies import source_policy
 from driftguard.serving import admin
 from driftguard.serving.model_store import AliasWatcher, ModelStore
 from driftguard.serving.router import MODES, NoChampionError, Router
@@ -86,6 +87,8 @@ def create_app(
     """
     settings = settings or get_settings()
     rollout_cfg = load_config(settings.config_path("rollout.yaml")).data
+    policy = load_config(settings.config_path("recovery_policy.yaml")).data
+    policy = source_policy(policy, settings.dataset)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -103,8 +106,9 @@ def create_app(
             registry,
             settings.dataset,
             int(rollout_cfg["warmup_rows"]),
-            # the switch in configs/novelty.yaml also counts for models that brought a detector
+            # both switches also count for models that were trained while they were on
             o_detector=novelty_config(settings, settings.dataset) is not None,
+            o_near_threshold=policy["review_budget"] is not None,
         )
         app.state.store = store
         app.state.registry = registry

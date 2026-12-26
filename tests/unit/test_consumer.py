@@ -17,6 +17,7 @@ from driftguard.data.registry import feature_names
 from driftguard.data.synthetic import synthetic_flows
 from driftguard.producer.replay import flow_record
 from driftguard.recovery.held import ReviewRouter
+from driftguard.recovery.parts import NEAR_THRESHOLD
 
 pytestmark = pytest.mark.unit
 FEATURES = feature_names("cicids2017")
@@ -264,33 +265,40 @@ def test_shadow_scores_attached_in_shadow_mode():
     assert all(p["model_version"] == "3" for p in emitted)
 
 
-def test_only_unusual_events_that_the_model_passes_go_to_review():
-    """An alarm is seen anyway; for the others the reason of the detector travels along."""
+def test_unusual_events_and_those_near_the_threshold_go_to_review_unless_they_alarm():
+    """An alarm is seen anyway; for the others the reason travels along, the detector's first."""
+    # score, limit of the reviews, decision, what the detector says, and why a person looks
+    cases = [
+        (0.29, 0.3, 0, None, None),
+        (0.3, 0.3, 0, None, NEAR_THRESHOLD),
+        (0.3, None, 0, None, None),
+        (0.3, 0.3, 0, "extreme values", "extreme values"),
+        (0.1, 0.3, 0, "extreme values", "extreme values"),
+        (0.5, 0.3, 1, None, None),
+        (0.5, 0.3, 1, "extreme values", None),
+    ]
+    records = _records(len(cases))
+    case_of = dict(zip((record["event_id"] for record in records), cases, strict=True))
 
-    records = _records(12)
-
-    class Unusual(FakeScorer):
-        numbers = {record["event_id"]: i for i, record in enumerate(records)}
-
+    class Cases(FakeScorer):
         def score(self, chunk, names):
             response = super().score(chunk, names)
             for result in response.results:
-                number = self.numbers[result["event_id"]] % 3
-                result["unusual"] = None if number == 0 else "extreme values"
-                result["decision"] = int(number == 1)
+                score, limit, decision, unusual, _ = case_of[result["event_id"]]
+                result |= {"score": score, "review_threshold": limit}
+                result |= {"decision": decision, "unusual": unusual}
             return response
 
     redis = fakeredis.FakeRedis(decode_responses=True)
     dlq_sent, emitted, frames = [], [], []
-    proc = _processor(redis, Unusual(), dlq_sent, emitted, frames)
+    proc = _processor(redis, Cases(), dlq_sent, emitted, frames)
     proc.reviews = ReviewRouter(redis, "cicids2017", cap=1.0)
     proc.process(_messages(records))
-    seen = {(p["unusual"], p["decision"], p["review"], p["review_reason"]) for p in emitted}
-    assert seen == {
-        (None, 0, False, None),
-        ("extreme values", 1, False, None),
-        ("extreme values", 0, True, "extreme values"),
-    }
+    assert len(emitted) == len(cases)
+    for prediction in emitted:
+        *_, reason = case_of[prediction["event_id"]]
+        assert prediction["review_reason"] == reason
+        assert prediction["review"] == (reason is not None)
 
 
 def test_consumer_package_has_no_training_imports():

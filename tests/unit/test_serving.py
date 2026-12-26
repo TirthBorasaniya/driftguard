@@ -23,6 +23,7 @@ FEATURES = ["a", "b", "c"]
 NAME = model_name("cicids2017")
 TOKEN = "test-admin-token"
 TAGS = {"threshold": 0.5}
+LIMITS = {**TAGS, "review_threshold": 0.2}
 
 
 @contextmanager
@@ -321,3 +322,31 @@ def test_a_stored_detector_rests_while_its_source_is_switched_off(tmp_path):
         app.state.store.refresh()
         results = client.post("/score", json=request).json()["results"]
         assert results[0]["model_version"] == "2" and [r["unusual"] for r in results] == [None] * 2
+
+
+# ----- reviews near the threshold -----
+
+
+def test_the_response_says_from_which_score_an_event_goes_to_review(env):
+    """The limit belongs to the model that answers; one from before there were limits has none."""
+    client, registry, redis, _, app = env
+    limited = registry.register("cicids2017", model_artifacts(FEATURES, 2), LIMITS)
+    registry.set_alias(NAME, CHALLENGER, limited)
+    app.state.store.refresh()
+    redis.set(MODE_KEY.format(dataset="cicids2017"), "canary")
+    app.state.router.invalidate()
+    results = client.post("/score", json=body(60)).json()["results"]
+    seen = {(result["model_alias"], result["review_threshold"]) for result in results}
+    assert seen == {(CHAMPION, None), (CHALLENGER, 0.2)}
+
+
+def test_a_stored_review_limit_rests_while_its_source_has_no_such_reviews(
+    tmp_path, repo_root, monkeypatch
+):
+    monkeypatch.setattr("driftguard.recovery.strategies.dataset_config", lambda dataset: {})
+    with serving(tmp_path, repo_root / "configs") as (client, registry, _, _, app):
+        limited = registry.register("cicids2017", model_artifacts(FEATURES, 1), LIMITS)
+        registry.set_alias(NAME, CHAMPION, limited)
+        app.state.store.refresh()
+        results = client.post("/score", json=body()).json()["results"]
+        assert {(r["model_version"], r["review_threshold"]) for r in results} == {("2", None)}

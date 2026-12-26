@@ -230,7 +230,7 @@ def test_held_parts_and_unusual_events_share_the_cap_of_the_day(batch):
             events = (column[i : i + batch] for column in (*columns, unusual))
             routed.append(ReviewRouter(redis, "kyoto", 0.05).select(*events))
         review, held = (np.concatenate(column) for column in zip(*routed, strict=True))
-        expected = select_for_review(part[first], left, 0.05, unusual=unusual[first])
+        expected = select_for_review(part[first], left, 0.05, single=unusual[first])
         np.testing.assert_array_equal(review[first], expected)
         by_hold = sent_by_holds(part[first], expected, left)
         np.testing.assert_array_equal(held[first], by_hold)

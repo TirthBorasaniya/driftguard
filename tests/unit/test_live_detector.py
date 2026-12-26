@@ -23,32 +23,42 @@ DATASET, START_MS = "cicids2017", day_ms("2017-08-01")
 N = 4000
 
 
-@pytest.fixture(scope="module")
-def served(tmp_path_factory):
-    """A day of ordinary traffic in which an attack of an unknown kind starts at noon."""
-    policy, hold, model, novelty = live_configs(DATASET, o_detector=True)
-    folder = tmp_path_factory.mktemp("detector")
+def serve_a_day(folder, configs, change=lambda frame: frame):
+    """
+    A stack with its first model after one day of ordinary traffic.
+
+    `configs` is what `live_configs` returns, and `change` puts something into the day.
+    """
+    policy, hold, model, novelty = configs
     stack = LiveStack(folder, "error_triggered", policy, hold, model, 1, DATASET, novelty=novelty)
     span = {"start_time_ms": START_MS - 30 * DAY_MS, "step_ms": 30 * DAY_MS // 6000}
     past = synthetic_flows(DATASET, 6000, attack_rate=0.1, seed=7, **span)
     stack.bootstrap(replay_features(past, stack.behaviour(), 500), np.ones(len(past), bool))
-    frame = synthetic_flows(DATASET, N, 0.05, 3, START_MS, DAY_MS // N, id_tag="-day")
-    frame = synthetic_unknown(frame)
-    attack = (frame["label_family"] == UNKNOWN_FAMILY).to_numpy()
+    frame = change(synthetic_flows(DATASET, N, 0.05, 3, START_MS, DAY_MS // N, id_tag="-day"))
     names = stack.processor.features
     stack.score([flow_record(row, DATASET, names) for row in frame.to_dict("records")])
     stack.write()
-    return stack, frame, attack
+    return stack, frame
 
 
-def _rows(stack, table):
+@pytest.fixture(scope="module")
+def served(tmp_path_factory):
+    """An attack of an unknown kind starts at noon, and only the detector asks for reviews."""
+    configs = live_configs(DATASET, o_detector=True)
+    configs[0]["review_budget"] = None
+    stack, frame = serve_a_day(tmp_path_factory.mktemp("detector"), configs, synthetic_unknown)
+    return stack, frame, (frame["label_family"] == UNKNOWN_FAMILY).to_numpy()
+
+
+def stored(stack, table):
+    """Rows of a table of the decision log by their event id."""
     with stack.engine.connect() as connection:
         return {row.event_id: row for row in connection.execute(select(table))}
 
 
 def test_an_unknown_attack_reaches_the_review_queue_with_its_reason(served):
     stack, frame, attack = served
-    log, queue = _rows(stack, decisions), _rows(stack, reviews)
+    log, queue = stored(stack, decisions), stored(stack, reviews)
     assert len(log) == N
     unknown = frame.loc[attack, "event_id"].tolist()
     assert all(EXTREME in log[event_id].unusual for event_id in unknown)
@@ -72,9 +82,9 @@ def test_the_live_services_send_what_the_offline_comparison_sends(served):
     expected = in_order(
         frame["event_time"].to_numpy(np.int64), flagged & passed, float(stack.hold["cap"])
     )
-    queue = _rows(stack, reviews)
+    queue = stored(stack, reviews)
     np.testing.assert_array_equal(frame["event_id"].isin(queue).to_numpy(), expected)
-    log = _rows(stack, decisions)
+    log = stored(stack, decisions)
     unusual = [log[event_id].unusual is not None for event_id in frame["event_id"]]
     np.testing.assert_array_equal(unusual, flagged)
 

@@ -35,7 +35,7 @@ from driftguard.consumer.sinks import FeatureSink, feature_frame
 from driftguard.consumer.validation import FlowValidator, ValidationError
 from driftguard.data.registry import dataset_config, feature_names
 from driftguard.recovery.held import ReviewRouter
-from driftguard.recovery.parts import HELD_PART
+from driftguard.recovery.parts import HELD_PART, own_reason
 from driftguard.recovery.segments import Segmenter
 
 # ============= Constants =============
@@ -321,12 +321,12 @@ class BatchProcessor:
         score, threshold = (
             np.array([float(r[k]) for r in results]) for k in ("score", "threshold")
         )
-        # an alarm is seen anyway; the detector is there for what the model lets pass
-        unusual = np.array([bool(r.get("unusual")) and not r["decision"] for r in results])
-        review, held = self.reviews.select(event_time, segment, score, threshold, unusual)
+        own = [own_reason(result) for result in results]
+        single = np.array([reason is not None for reason in own])
+        review, held = self.reviews.select(event_time, segment, score, threshold, single)
         reasons: list[str | None] = []
-        for result, sent, by_hold in zip(results, review, held, strict=True):
-            reasons.append((HELD_PART if by_hold else result["unusual"]) if sent else None)
+        for reason, sent, by_hold in zip(own, review, held, strict=True):
+            reasons.append((HELD_PART if by_hold else reason) if sent else None)
         return segment, reasons
 
 
@@ -418,7 +418,7 @@ class ConsumerService:
         self._assigned: list = []
 
     def _review_cap(self) -> float | None:
-        """Share of a day that may go to review; None when unusual events cannot go there."""
+        """Share of a day that may go to review; None when single events cannot go there."""
         if not self.settings.decision_log_url.get_secret_value():
             return None  # the review queue is in the decision log
         if self.settings.stream_features_mode == "off":

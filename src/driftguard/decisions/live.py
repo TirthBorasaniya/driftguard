@@ -159,7 +159,8 @@ class LiveLog(SqlDecisionLog):
         """
         Answers about held parts that no step has used, in the order of their events.
 
-        Unusual events are no sample of their part, so answers about them say nothing about it.
+        An event that is reviewed for a reason of its own is no sample of its part, so the answer
+        about it says nothing about the part.
         """
         query = (
             select(

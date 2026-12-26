@@ -344,7 +344,7 @@ def test_held_parts_and_unusual_events_share_one_cap(batch):
 def test_unusual_events_need_no_hold():
     unusual = np.zeros(1000, dtype=bool)
     unusual[500:700] = True
-    review = select_for_review(np.full(1000, MAIL), {}, 0.05, unusual=unusual)
+    review = select_for_review(np.full(1000, MAIL), {}, 0.05, single=unusual)
     # a quota of 25 has built up by then, and it grows by one for every 20 events
     assert review.sum() == 35 and not review[~unusual].any()
     assert not sent_by_holds(np.full(1000, MAIL), review, {}).any()

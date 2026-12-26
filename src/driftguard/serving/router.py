@@ -146,7 +146,8 @@ class Router:
         response : dict
             `rollout_mode`, `results`, and `latency_ms` (inference time of the answering models).
             In a result, `unusual` says why the event does not look like normal traffic; it is None
-            for an ordinary event and for a source without a detector.
+            for an ordinary event and for a source without a detector. `review_threshold` is the
+            score from which an event without an alarm goes to review, or None.
         """
         started = time.perf_counter()
         state = self.state()
@@ -176,6 +177,7 @@ class Router:
                 "score": float(score),
                 "decision": int(score >= model.threshold),
                 "threshold": model.threshold,
+                "review_threshold": model.review_threshold,
                 "model_alias": model.alias,
                 "model_version": model.version,
                 "unusual": describe(flag),

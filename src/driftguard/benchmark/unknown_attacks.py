@@ -269,7 +269,7 @@ def in_order(event_time: np.ndarray, flagged: np.ndarray, cap: float) -> np.ndar
     for number in np.unique(day):
         own = day == number
         part = np.zeros(int(own.sum()), dtype=np.int64)
-        review[own] = select_for_review(part, {}, cap, unusual=flagged[own])
+        review[own] = select_for_review(part, {}, cap, single=flagged[own])
     return review
 
 

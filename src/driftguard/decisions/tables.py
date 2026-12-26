@@ -65,7 +65,7 @@ reviews = Table(
     Column("event_id", String(128), primary_key=True),
     Column("source", String(32), nullable=False),
     Column("event_time", BigInteger, nullable=False),
-    # a segment hold sent it, or the reason of the unknown-attack detector
+    # a segment hold sent it, or a reason of its own (`own_reason` in recovery/parts.py)
     Column("reason", String(64), nullable=False, server_default=HELD_PART),
     # what the reviewer decided, who it was, and when (wall clock); empty while the review is open
     Column("verdict", Integer),
