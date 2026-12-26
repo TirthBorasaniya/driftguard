@@ -2,10 +2,29 @@
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 Decision = Literal["normal", "attack"]
 Verdict = Literal["normal", "attack", "unsure"]
+Role = Literal["reviewer", "viewer"]
+
+# ============= Session =============
+
+
+class SignIn(BaseModel):
+    """Name and password of an account."""
+
+    name: str = Field(min_length=1, max_length=64)
+    password: SecretStr = Field(min_length=1, max_length=1024)
+
+
+class SignedIn(BaseModel):
+    """Who is signed in, and for how long."""
+
+    name: str
+    role: Role = Field(description="a reviewer answers questions, a viewer only reads")
+    expires_at: int = Field(description="wall-clock time in epoch ms")
+
 
 # ============= Groups =============
 
@@ -94,6 +113,9 @@ class GroupDetail(Group):
 
     common: list[Range]
     hosts: dict[str, int] = Field(description="different hosts of each kind, counted up to 20")
+    asks_again_at: int | None = Field(
+        description="growth after which it asks again; None where every event asks for itself"
+    )
     questions: list[Question]
     answers: list[GivenAnswer]
     examples: list[Example]
@@ -105,7 +127,12 @@ class Answer(BaseModel):
 
     verdict: Verdict
     question: int = Field(ge=1, description="newest question that the reviewer saw")
-    reviewer: str = Field(min_length=1, max_length=64)
+    reviewer: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description="who decided; for scripts, since somebody who has signed in answers by name",
+    )
     change: bool = Field(default=False, description="replace the last answer of the group")
 
 

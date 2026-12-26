@@ -1,23 +1,33 @@
 """Review API: questions for people, their answers, final decisions, and the state of the system."""
 
+import math
 import time
 from contextlib import asynccontextmanager
-from typing import Any
+from dataclasses import dataclass
+from typing import Annotated, Any
+from urllib.parse import urlsplit
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from redis.exceptions import RedisError
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from driftguard.common.auth import token_check
-from driftguard.common.clock import DAY_MS, day_start
+from driftguard.common.clock import DAY_MS, MINUTE_MS, day_start
 from driftguard.common.config import load_config
 from driftguard.common.logging import configure_logging, get_logger
 from driftguard.common.metrics import REVIEWS_ANSWERED
 from driftguard.common.settings import Settings, get_settings
 from driftguard.data.registry import dataset_config, feature_names
 from driftguard.decisions import shapes
+from driftguard.decisions.accounts import (
+    REVIEWER,
+    SESSION_MS,
+    Accounts,
+    LockedError,
+    RefusedError,
+)
 from driftguard.decisions.live import LiveLog
 from driftguard.decisions.reviews import AnsweredError, OutdatedError, ReviewQueue
 from driftguard.decisions.tables import connect
@@ -33,6 +43,31 @@ NAMES = {0: "normal", 1: "attack"}
 MAX_LISTED, MAX_DECISIONS = 500, 5000
 # a hold that started before a group explains it; older ones are not looked for
 LOOK_BACK_MS = 60 * DAY_MS
+COOKIE = "driftguard_session"
+# the page loads nothing from elsewhere, no other page can frame it, and no response is cached
+HEADERS = {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": (
+        "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    ),
+    "Referrer-Policy": "same-origin",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+# ============= Access =============
+
+
+@dataclass(frozen=True)
+class Caller:
+    """Who sends a request: somebody who has signed in, or a script, which has no name."""
+
+    name: str | None
+    role: str
+
+
+def _now_ms() -> int:
+    return int(time.time() * 1000)
 
 
 # ============= Shapes =============
@@ -148,8 +183,10 @@ def create_app(
         wait = {"socket_timeout": 1.0, "socket_connect_timeout": 1.0}
         redis_client = Redis.from_url(settings.redis_url, decode_responses=True, **wait)
     cap = float(load_config(settings.config_path("segment_hold.yaml"))["cap"])
+    asks_again_at = dataset_config(dataset)["reviews"].get("groups", {}).get("ask_again_at")
     segments = Segmenter.from_config(dataset_config(dataset).data, feature_names(dataset)).names
     queue, log = ReviewQueue(engine, dataset), LiveLog(engine, dataset, segments)
+    people = Accounts(engine)
     for verdict in VERDICTS:
         # present from the start; `increase()` does not see the first count of a new series
         REVIEWS_ANSWERED.labels(dataset=dataset, verdict=verdict)
@@ -159,8 +196,40 @@ def create_app(
         configure_logging("reviews", settings.log_level)
         yield
 
-    app = FastAPI(title="DriftGuard reviews", version="3.0.0", lifespan=lifespan)
-    protected = [Depends(token_check(settings.admin_token.get_secret_value()))]
+    # FastAPI's documentation pages load scripts from elsewhere, which would run beside the cookie
+    pages = {"docs_url": None, "redoc_url": None}
+    app = FastAPI(title="DriftGuard reviews", version="4.0.0", lifespan=lifespan, **pages)
+    require_token = token_check(settings.admin_token.get_secret_value())
+
+    @app.middleware("http")
+    async def protect(request: Request, call_next) -> Response:
+        """Add the headers that keep other pages and caches out."""
+        response = await call_next(request)
+        for name, value in HEADERS.items():
+            response.headers.setdefault(name, value)
+        return response
+
+    def reader(request: Request, authorization: Annotated[str | None, Header()] = None) -> Caller:
+        """Somebody who has signed in, or a script with the admin token."""
+        if authorization is not None:
+            require_token(authorization)
+            return Caller(None, REVIEWER)
+        session = people.session(request.cookies.get(COOKIE, ""), _now_ms())
+        if session is None:
+            raise HTTPException(401, "sign in first")
+        return Caller(session.name, session.role)
+
+    def reviewer(request: Request, caller: Annotated[Caller, Depends(reader)]) -> Caller:
+        """A caller that may answer questions."""
+        # browsers send the cookie along from every page of this host, whatever its port is
+        origin = request.headers.get("origin")
+        if caller.name and origin and urlsplit(origin).netloc != request.headers.get("host"):
+            raise HTTPException(403, "this request comes from another page")
+        if caller.role != REVIEWER:
+            raise HTTPException(403, "only a reviewer answers questions")
+        return caller
+
+    protected = [Depends(reader)]
 
     @app.get("/healthz")
     def healthz() -> dict:
@@ -182,6 +251,49 @@ def create_app(
         """Prometheus metrics."""
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
+    # ----- session -----
+
+    @app.post("/session")
+    def sign_in(body: shapes.SignIn, request: Request, response: Response) -> shapes.SignedIn:
+        """Sign in; the session is a cookie that no script can read."""
+        try:
+            token, session = people.sign_in(body.name, body.password.get_secret_value(), _now_ms())
+        except RefusedError as exc:
+            logger.warning("sign_in_refused")
+            raise HTTPException(401, "wrong name or password") from exc
+        except LockedError as exc:
+            logger.warning("sign_in_locked")
+            minutes = math.ceil(exc.wait_ms / MINUTE_MS)
+            raise HTTPException(
+                429,
+                f"too many wrong passwords; try again in {minutes} min",
+                headers={"Retry-After": str(math.ceil(exc.wait_ms / 1000))},
+            ) from exc
+        response.set_cookie(
+            COOKIE,
+            token,
+            max_age=SESSION_MS // 1000,
+            httponly=True,
+            samesite="strict",
+            secure=request.url.scheme == "https",
+        )
+        logger.info("signed_in", account=session.name, role=session.role)
+        return shapes.SignedIn(**vars(session))
+
+    @app.get("/session")
+    def session(request: Request) -> shapes.SignedIn:
+        """Who is signed in."""
+        found = people.session(request.cookies.get(COOKIE, ""), _now_ms())
+        if found is None:
+            raise HTTPException(401, "sign in first")
+        return shapes.SignedIn(**vars(found))
+
+    @app.delete("/session", status_code=204)
+    def sign_out(request: Request, response: Response) -> None:
+        """Sign out; it is no error if the session has ended already."""
+        people.sign_out(request.cookies.get(COOKIE, ""))
+        response.delete_cookie(COOKIE, httponly=True, samesite="strict")
+
     # ----- questions -----
 
     @app.get("/groups", dependencies=protected)
@@ -202,16 +314,21 @@ def create_app(
         # what is usual comes from the training of one model and says nothing about another one
         serving = state.get("keeper", {}).get("model", {}).get("version")
         about = state.get("about", {}) if serving == row["model_version"] else {}
-        return shapes.GroupDetail(**_detail(row, about, taken))
+        return shapes.GroupDetail(**_detail(row, about, taken), asks_again_at=asks_again_at)
 
-    @app.post("/groups/{group_id}/answer", dependencies=protected)
-    def answer(group_id: str, body: shapes.Answer) -> shapes.Answered:
+    @app.post("/groups/{group_id}/answer")
+    def answer(
+        group_id: str, body: shapes.Answer, caller: Annotated[Caller, Depends(reviewer)]
+    ) -> shapes.Answered:
         """Decide a group; a question keeps its first answer unless `change` is set."""
-        verdict, now_ms = VERDICTS[body.verdict], int(time.time() * 1000)
+        name = caller.name or body.reviewer
+        if name is None:
+            raise HTTPException(422, "`reviewer` has to say who decided")
+        if body.reviewer not in (None, name):
+            raise HTTPException(422, "whoever has signed in answers under that name")
+        verdict = VERDICTS[body.verdict]
         try:
-            decided = queue.answer(
-                group_id, verdict, body.question, body.reviewer, now_ms, body.change
-            )
+            decided = queue.answer(group_id, verdict, body.question, name, _now_ms(), body.change)
         except KeyError as exc:
             raise HTTPException(404, "no such group") from exc
         except OutdatedError as exc:

@@ -1,4 +1,4 @@
-"""Tests for the review API: access, questions, answers, decisions, and the status."""
+"""Tests for the review API: access, sessions, questions, answers, decisions, and the status."""
 
 import json
 import runpy
@@ -14,7 +14,9 @@ from sqlalchemy.pool import StaticPool
 
 from driftguard.common.clock import DAY_MS
 from driftguard.common.settings import REPO_ROOT, Settings, get_settings
-from driftguard.decisions.api import create_app
+from driftguard.decisions import accounts
+from driftguard.decisions.accounts import MOST_ATTEMPTS, REVIEWER, VIEWER, Accounts
+from driftguard.decisions.api import COOKIE, create_app
 from driftguard.decisions.live import LiveLog
 from driftguard.decisions.tables import migrate
 from driftguard.recovery.held import DAY_KEY
@@ -25,6 +27,7 @@ pytestmark = pytest.mark.unit
 TOKEN = "a-long-review-token"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 BODY = {"verdict": "normal", "question": 1, "reviewer": "ana"}
+PASSWORD = "correct horse battery"
 
 
 def details(count, source):
@@ -58,34 +61,149 @@ def redis():
     return fakeredis.FakeRedis(decode_responses=True)
 
 
+@pytest.fixture(autouse=True)
+def people(log, monkeypatch):
+    """A reviewer and a viewer; their passwords are hashed with little work."""
+    monkeypatch.setitem(accounts.COST, "n", 2**4)
+    people = Accounts(log.engine)
+    people.put("ana", REVIEWER, PASSWORD, 0)
+    people.put("vic", VIEWER, PASSWORD, 0)
+    return people
+
+
 @pytest.fixture
 def client(log, redis):
+    """A script with the admin token."""
     settings = Settings(_env_file=None, ADMIN_TOKEN=TOKEN, DATASET="kyoto")
     with TestClient(create_app(settings, log.engine, redis), headers=AUTH) as client:
         yield client
 
 
+@pytest.fixture
+def browser(client):
+    """The page in a browser, where nobody has signed in yet."""
+    with TestClient(client.app) as browser:
+        yield browser
+
+
+def sign_in(browser, name="ana", password=PASSWORD):
+    return browser.post("/session", json={"name": name, "password": password})
+
+
 # ----- access -----
 
 
-def test_every_endpoint_about_traffic_needs_the_token(client):
-    open_paths = {"/healthz", "/readyz", "/metrics"}
+def test_every_endpoint_about_traffic_needs_the_token_or_a_session(client, browser):
+    open_paths = {"/healthz", "/readyz", "/metrics", "/session"}
     paths = {path: list(methods) for path, methods in client.app.openapi()["paths"].items()}
-    assert open_paths < set(paths) and len(paths) == 10
-    for path, (method,) in paths.items():
+    assert open_paths < set(paths) and len(paths) == 11
+    for path in set(paths) - open_paths:
+        (method,) = paths[path]
         url = path.format(group_id="e1", event_id="e1")
         body = {"json": BODY} if method == "post" else {}
         for headers in ({"Authorization": ""}, {"Authorization": "Bearer something-else"}):
-            status = client.request(method, url, headers=headers, **body).status_code
-            assert status == (200 if path in open_paths else 401), path
+            assert client.request(method, url, headers=headers, **body).status_code == 401, path
+        assert browser.request(method, url, **body).status_code == 401, path
+        browser.cookies.set(COOKIE, "a-token-that-nobody-has")
+        assert browser.request(method, url, **body).status_code == 401, path
+    assert {browser.get(path).status_code for path in open_paths - {"/session"}} == {200}
 
 
 def test_the_web_page_can_take_its_types_from_every_endpoint(client):
     schema = client.app.openapi()
     for path, methods in schema["paths"].items():
         for method in methods.values():
+            if "204" in method["responses"]:
+                continue
             answer = method["responses"]["200"]["content"]["application/json"]["schema"]
             assert "$ref" in answer or path in {"/healthz", "/readyz", "/metrics"}, path
+
+
+def test_no_response_can_be_framed_or_cached(client):
+    for path in ("/session", "/groups", "/groups/none", "/nothing"):
+        headers = client.get(path).headers
+        assert "frame-ancestors 'none'" in headers["content-security-policy"]
+        assert headers["cache-control"] == "no-store"
+        assert headers["x-content-type-options"] == "nosniff"
+    # these pages would load scripts from another server
+    assert client.get("/docs").status_code == client.get("/redoc").status_code == 404
+
+
+# ----- signing in -----
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_a_session_is_a_cookie_that_no_script_reads_and_no_other_site_sends(client, scheme):
+    with TestClient(client.app, base_url=f"{scheme}://testserver") as browser:
+        assert browser.get("/session").status_code == 401
+        signed_in = sign_in(browser, "Ana")
+        flags = {flag.strip().lower() for flag in signed_in.headers["set-cookie"].split(";")}
+        assert {"httponly", "samesite=strict", "path=/", "max-age=43200"} <= flags
+        assert ("secure" in flags) == (scheme == "https")
+        who = browser.get("/session").json()
+        assert who == signed_in.json() and (who["name"], who["role"]) == ("ana", REVIEWER)
+        assert browser.get("/groups").status_code == 200
+        token = browser.cookies[COOKIE]
+        assert browser.delete("/session").status_code == 204 and COOKIE not in browser.cookies
+        browser.cookies.set(COOKIE, token)  # the session has ended on the server as well
+        assert browser.get("/groups").status_code == 401
+
+
+def test_a_reviewer_answers_under_the_own_name(browser):
+    sign_in(browser)
+    body = {"verdict": "attack", "question": 1}
+    assert browser.post("/groups/e5/answer", json=body | {"reviewer": "ben"}).status_code == 422
+    assert browser.post("/groups/e5/answer", json=body).json() == {"decided": 3}
+    assert browser.get("/decisions/e5").json()["reviewer"] == "ana"
+
+
+def test_a_viewer_reads_everything_and_answers_nothing(browser):
+    sign_in(browser, "vic")
+    for path in ("/groups", "/groups/e5", "/decisions", "/decisions/e5", "/actions", "/status"):
+        assert browser.get(path).status_code == 200, path
+    refused = browser.post("/groups/e5/answer", json={"verdict": "attack", "question": 1})
+    assert refused.status_code == 403 and "only a reviewer" in refused.json()["detail"]
+    assert browser.get("/decisions/e5").json()["decided_by"] == "in review"
+
+
+def test_another_page_of_this_host_cannot_answer_with_the_cookie(browser):
+    """Grafana, for example, has the same host and another port."""
+    sign_in(browser)
+    body = {"verdict": "attack", "question": 1}
+    for origin in ("http://testserver:3000", "http://elsewhere.example", "null"):
+        refused = browser.post("/groups/e5/answer", json=body, headers={"Origin": origin})
+        assert refused.status_code == 403, origin
+    own = {"Origin": "http://testserver"}
+    assert browser.post("/groups/e5/answer", json=body, headers=own).json() == {"decided": 3}
+
+
+def test_wrong_passwords_are_refused_and_then_lock_the_name(browser):
+    for name in ("ana", "nobody"):
+        for _ in range(MOST_ATTEMPTS):
+            refused = sign_in(browser, name, "not the password")
+            assert (refused.status_code, refused.json()["detail"]) == (
+                401,
+                "wrong name or password",
+            )
+        locked = sign_in(browser, name)
+        assert locked.status_code == 429 and locked.json()["detail"].endswith("in 15 min")
+        assert 800 < int(locked.headers["retry-after"]) <= 900
+    assert COOKIE not in browser.cookies
+    assert sign_in(browser, "vic").status_code == 200  # the lock is for one name
+
+
+def test_people_can_sign_in_while_scripts_have_no_sound_token(log, redis):
+    settings = Settings(_env_file=None, ADMIN_TOKEN="changeme", DATASET="kyoto")
+    with TestClient(create_app(settings, log.engine, redis)) as browser:
+        script = {"Authorization": "Bearer changeme"}
+        assert browser.get("/groups", headers=script).status_code == 503
+        assert sign_in(browser).status_code == 200 and browser.get("/groups").status_code == 200
+
+
+def test_a_script_has_to_say_who_decided(client):
+    body = {"verdict": "normal", "question": 1}
+    refused = client.post("/groups/e5/answer", json=body)
+    assert refused.status_code == 422 and "who decided" in refused.json()["detail"]
 
 
 # ----- questions and answers -----
@@ -238,6 +356,15 @@ def test_a_source_with_groups_reports_its_room_in_questions(log, redis):
     with TestClient(create_app(settings, log.engine, redis), headers=AUTH) as client:
         questions = client.get("/status").json()["questions"]
     assert questions == {"waiting": 0, "asked": 8, "room": 42}
+
+
+@pytest.mark.parametrize(("dataset", "growth"), [("cicids2017", 10), ("kyoto", None)])
+def test_a_group_says_when_it_asks_again(log, redis, dataset, growth):
+    source = LiveLog(log.engine, dataset, SEGMENTS)
+    source.store([near(8, review_group="e8")], [], {})
+    settings = Settings(_env_file=None, ADMIN_TOKEN=TOKEN, DATASET=dataset)
+    with TestClient(create_app(settings, log.engine, redis), headers=AUTH) as client:
+        assert client.get("/groups/e8").json()["asks_again_at"] == growth
 
 
 def test_the_status_does_not_need_the_counters(client, redis, monkeypatch):
