@@ -392,9 +392,10 @@ class LiveStack:
         return self.chaos
 
     def answer_reviews(self, label_of):
-        """Reviewers who are always right decide everything in the queue."""
-        for item in self.queue.waiting(limit=10_000):
-            self.queue.answer(item["event_id"], label_of[item["event_id"]], "test", 1)
+        """Reviewers who are right about the newest event of a group answer every question."""
+        for group in self.queue.waiting(limit=10_000):
+            verdict = label_of[group["newest_event"]]
+            self.queue.answer(group["id"], verdict, group["question"], "test", 1)
 
 
 def history(stream):

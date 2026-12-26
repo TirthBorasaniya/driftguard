@@ -6,9 +6,9 @@ from typing import Any, Protocol
 
 import numpy as np
 from sqlalchemy import Connection, Engine, Table, case, select
-from sqlalchemy.dialects import postgresql, sqlite
 
-from driftguard.decisions.tables import decisions, labels, progress, reviews
+from driftguard.decisions.reviews import send_to_review
+from driftguard.decisions.tables import decisions, insert, labels, progress, take_turn
 
 # ============= Records =============
 
@@ -126,12 +126,6 @@ class DecisionLog(Protocol):
 # ============= SQL store =============
 
 
-def insert(connection: Connection, table: Table):
-    """The database's own INSERT, which can handle a row that exists already."""
-    dialects = {"sqlite": sqlite.insert, "postgresql": postgresql.insert}
-    return dialects[connection.dialect.name](table)
-
-
 class SqlDecisionLog:
     """
     Decision log in SQLite or Postgres.
@@ -177,8 +171,7 @@ class SqlDecisionLog:
         ----------
         predictions : list of dict
             Records of `predictions.v1`. An event with `review` set joins the review queue together
-            with its decision and its `review_reason`, so a repeated event never enters it a second
-            time.
+            with its decision, so a repeated event never enters it a second time.
         label_records : list of dict
             Records of the label topic.
         positions : mapping
@@ -198,19 +191,12 @@ class SqlDecisionLog:
             first.setdefault(prediction["event_id"], prediction)
         rows = [{"source": self.source} | {c: p[c] for c in columns} for p in first.values()]
         with self.engine.begin() as connection:
-            added = self._insert(connection, decisions, rows)
+            change = {"change": take_turn(connection, self.source)}
+            added = self._insert(connection, decisions, [row | change for row in rows])
             self.repeats += len(predictions) - len(first)
-            held = [
-                {
-                    "event_id": p["event_id"],
-                    "source": self.source,
-                    "event_time": p["event_time"],
-                    "reason": p["review_reason"],
-                }
-                for p in first.values()
-                if p["review"] and p["event_id"] in added
-            ]
-            self._insert(connection, reviews, held)
+            held = [p for p in first.values() if p["review"] and p["event_id"] in added]
+            if held:
+                send_to_review(connection, self.source, held)
             self._insert(
                 connection,
                 labels,
@@ -249,7 +235,8 @@ class SqlDecisionLog:
             for key, event_time, score, decision, segment in columns
         ]
         with self.engine.begin() as connection:
-            return len(self._insert(connection, decisions, rows))
+            change = {"change": take_turn(connection, self.source)}
+            return len(self._insert(connection, decisions, [row | change for row in rows]))
 
     def add_labels(self, keys: np.ndarray, label: np.ndarray, label_time: np.ndarray) -> int:
         """Store labels with the time each one arrived; returns how many were new."""

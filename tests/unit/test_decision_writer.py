@@ -41,6 +41,10 @@ def _prediction(number, at_ms=0, **changes):
         "review": False,
         "unusual": None,
         "review_reason": HELD_PART if changes.get("review") else None,
+        "review_group": f"e{number}",
+        "review_question": 1,
+        "review_details": None,
+        "review_threshold": None,
         **changes,
     }
 
@@ -191,8 +195,11 @@ def test_records_that_cannot_be_read_or_belong_to_another_source_are_skipped(log
             raise ValueError("bad magic byte")
         return dict(value)
 
-    newer = ("segment", "review", "unusual", "review_reason")
-    old = {k: v for k, v in _prediction(3).items() if k not in newer}
+    old = {
+        name: value
+        for name, value in _prediction(3).items()
+        if name not in ("segment", "unusual") and not name.startswith("review")
+    }
     poll = [
         _message("predictions", b"poison"),
         _message("predictions", _prediction(1, dataset="cicids2017")),

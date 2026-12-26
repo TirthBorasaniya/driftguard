@@ -98,7 +98,19 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     @app.get("/reviews", dependencies=protected)
     def reviews(limit: int = Query(50, ge=1, le=MAX_LISTED)) -> dict:
         """Events that wait for a person, oldest first."""
-        waiting = [named(row, "model_decision") for row in queue.waiting(limit)]
+        waiting = [
+            named(
+                {
+                    "event_id": group["id"],
+                    "event_time": group["first_ms"],
+                    "model_decision": group["decision"],
+                    "score": group["high_score"],
+                    **{c: group[c] for c in ("reason", "segment", "threshold", "model_version")},
+                },
+                "model_decision",
+            )
+            for group in queue.waiting(limit)
+        ]
         return {"dataset": dataset, "open": queue.count(), "reviews": waiting}
 
     @app.post("/reviews/{event_id}", dependencies=protected)
@@ -106,7 +118,8 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
         """Decide one event; the first answer stays."""
         try:
             now_ms = int(time.time() * 1000)
-            queue.answer(event_id, VERDICTS[body.verdict], body.reviewer, now_ms)
+            question = queue.group(event_id)["question"]
+            queue.answer(event_id, VERDICTS[body.verdict], question, body.reviewer, now_ms)
         except KeyError as exc:
             raise HTTPException(404, "this event is not in the review queue") from exc
         except AnsweredError as exc:

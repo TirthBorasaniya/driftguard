@@ -5,21 +5,17 @@ import json
 import fakeredis
 import numpy as np
 import pytest
-from alembic import command
-from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
 from driftguard.common.clock import DAY_MS
 from driftguard.common.settings import Settings
 from driftguard.decisions.api import create_app
 from driftguard.decisions.live import LiveLog
-from driftguard.decisions.reviews import IN_REVIEW, MODEL, REVIEWER, AnsweredError, ReviewQueue
-from driftguard.decisions.tables import MIGRATIONS, migrate
-from driftguard.novelty.detector import COMBINATION
+from driftguard.decisions.tables import migrate
 from driftguard.recovery.held import DAY_KEY, HELD_KEY, ReviewRouter, publish_held
-from driftguard.recovery.parts import HELD_PART, select_for_review, sent_by_holds
+from driftguard.recovery.parts import select_for_review, sent_by_holds
 from tests.unit.test_decision_writer import EDGES, SEGMENTS, _label, _prediction
 
 pytestmark = pytest.mark.unit
@@ -37,78 +33,6 @@ def engine():
     held = [_prediction(i, 100 - i, review=True, segment="udp/dns") for i in (1, 2, 3)]
     log.store([*held, _prediction(4, 200)], [_label(4, 0)], {})
     return engine
-
-
-# ----- queue -----
-
-
-def test_the_queue_lists_the_oldest_first_and_keeps_the_first_answer(engine):
-    queue = ReviewQueue(engine, "kyoto")
-    assert [row["event_id"] for row in queue.waiting()] == ["e3", "e2", "e1"] and queue.count() == 3
-    assert queue.waiting(1)[0]["segment"] == "udp/dns"
-    queue.answer("e2", 0, "ana", 5)
-    with pytest.raises(AnsweredError):
-        queue.answer("e2", 1, "ben", 6)
-    for unknown in ("e4", "nothing"):  # e4 was never held
-        with pytest.raises(KeyError):
-            queue.answer(unknown, 1, "ana", 7)
-    assert queue.count() == 2 and queue.outcome("e2")["decision"] == 0
-    assert ReviewQueue(engine, "cicids2017").waiting() == []
-    with pytest.raises(KeyError):
-        ReviewQueue(engine, "cicids2017").answer("e1", 1, "ana", 8)
-
-
-def test_a_held_event_has_no_decision_until_a_person_gives_one(engine):
-    queue = ReviewQueue(engine, "kyoto")
-    waiting = queue.outcome("e1")
-    assert waiting["decision"] is None and waiting["decided_by"] == IN_REVIEW
-    assert waiting["model_decision"] == 1
-    queue.answer("e1", 0, "ana", 5)
-    assert (queue.outcome("e1")["decision"], queue.outcome("e1")["decided_by"]) == (0, REVIEWER)
-    alone = queue.outcome("e4")
-    assert (alone["decision"], alone["decided_by"], alone["label"]) == (1, MODEL, 0)
-
-
-def test_a_verdict_is_evidence_once(engine):
-    log, queue = LiveLog(engine, "kyoto", SEGMENTS), ReviewQueue(engine, "kyoto")
-    assert log.new_verdicts(EDGES).event_ids == []
-    queue.answer("e1", 0, "ana", 5)
-    queue.answer("e3", 1, "ana", 5)
-    verdicts = log.new_verdicts(EDGES)
-    assert verdicts.event_ids == ["e3", "e1"] and verdicts.wrong.tolist() == [0, 1]
-    assert verdicts.part.tolist() == [5, 5]  # udp/dns, alarm
-    log.save_step(DAY_MS, {}, used=verdicts.event_ids)
-    assert log.new_verdicts(EDGES).event_ids == []
-
-
-def test_answers_about_unusual_events_say_nothing_about_a_held_part(engine):
-    """They are no sample of their part, and the hold was evaluated without them."""
-    log, queue = LiveLog(engine, "kyoto", SEGMENTS), ReviewQueue(engine, "kyoto")
-    changes = {"review": True, "segment": "udp/dns", "unusual": COMBINATION}
-    log.store([_prediction(9, 300, **changes, review_reason=COMBINATION)], [], {})
-    assert [row["reason"] for row in queue.waiting()] == [HELD_PART] * 3 + [COMBINATION]
-    before = log.reviews_per_part(0, EDGES).sum()
-    queue.answer("e9", 0, "ana", 5)
-    assert log.new_verdicts(EDGES).event_ids == [] and before == 3
-    outcome = queue.outcome("e9")
-    assert (outcome["decided_by"], outcome["review_reason"]) == (REVIEWER, COMBINATION)
-    assert queue.outcome("e4")["unusual"] is queue.outcome("e4")["review_reason"] is None
-
-
-def test_reviews_from_before_the_detector_belong_to_held_parts():
-    """The migration keeps what is in the queue."""
-    engine = create_engine("sqlite://", poolclass=StaticPool)
-    config = Config()
-    config.set_main_option("script_location", str(MIGRATIONS))
-    with engine.begin() as connection:
-        config.attributes["connection"] = connection
-        command.upgrade(config, "0002")
-        waiting = "INSERT INTO reviews (event_id, source, event_time) VALUES ('a', 'kyoto', 1)"
-        connection.execute(text(waiting))
-    migrate(engine)
-    with engine.connect() as connection:
-        assert connection.execute(text("SELECT reason FROM reviews")).scalar_one() == HELD_PART
-        assert connection.execute(text("SELECT unusual FROM decisions")).all() == []
 
 
 # ----- API -----

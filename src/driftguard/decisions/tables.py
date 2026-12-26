@@ -1,12 +1,14 @@
 """Tables of the decision log and the migration runner."""
 
 from pathlib import Path
+from zlib import crc32
 
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import (
     BigInteger,
     Column,
+    Connection,
     Double,
     Engine,
     Index,
@@ -16,8 +18,11 @@ from sqlalchemy import (
     Table,
     Text,
     create_engine,
+    func,
+    select,
     text,
 )
+from sqlalchemy.dialects import postgresql, sqlite
 
 from driftguard.recovery.parts import HELD_PART
 
@@ -48,7 +53,10 @@ decisions = Table(
     Column("shadow_score", Double),
     # why the event does not look like normal traffic; empty for an ordinary one
     Column("unusual", String(64)),
+    # number of the newest transaction that changed what is decided about the event
+    Column("change", BigInteger, nullable=False, server_default="0"),
     Index("ix_decisions_source_event_time", "source", "event_time"),
+    Index("ix_decisions_source_change", "source", "change", "event_id"),
 )
 labels = Table(
     "labels",
@@ -67,13 +75,72 @@ reviews = Table(
     Column("event_time", BigInteger, nullable=False),
     # a segment hold sent it, or a reason of its own (`own_reason` in recovery/parts.py)
     Column("reason", String(64), nullable=False, server_default=HELD_PART),
-    # what the reviewer decided, who it was, and when (wall clock); empty while the review is open
-    Column("verdict", Integer),
-    Column("reviewer", String(64)),
-    Column("answered_at", BigInteger),
+    # its group of near-identical events, and the question of the group that covers it
+    Column("group_id", String(128), nullable=False),
+    Column("question", Integer, nullable=False, server_default="1"),
+    # what a reviewer sees of it, as JSON
+    Column("details", Text),
+    # number of the answer that decided it; empty while it waits
+    Column("answer", Integer),
     # day on which the segment hold used the verdict; it uses those on held parts only
     Column("used_ms", BigInteger),
-    Index("ix_reviews_source_verdict", "source", "verdict", "event_time"),
+    Index("ix_reviews_group", "group_id", "answer"),
+    Index("ix_reviews_source_event_time", "source", "event_time"),
+)
+# groups of near-identical events in review; an event that is like no other is a group of its own
+review_groups = Table(
+    "review_groups",
+    metadata,
+    # id of the first event
+    Column("id", String(128), primary_key=True),
+    Column("source", String(32), nullable=False),
+    # what its events have in common, besides their sizes
+    Column("reason", String(64), nullable=False),
+    Column("segment", String(128), nullable=False),
+    Column("model_version", String(64), nullable=False),
+    Column("decision", Integer, nullable=False),
+    Column("threshold", Double, nullable=False),
+    # score from which an event without an alarm goes to review; empty for a model without one
+    Column("review_threshold", Double),
+    # events that went to review, and how many of them wait for an answer
+    Column("events", Integer, nullable=False),
+    Column("waiting", Integer, nullable=False),
+    Column("question", Integer, nullable=False),
+    Column("first_ms", BigInteger, nullable=False),
+    Column("last_ms", BigInteger, nullable=False),
+    Column("newest_event", String(128), nullable=False),
+    Column("low_score", Double, nullable=False),
+    Column("high_score", Double, nullable=False),
+    # lowest and highest value of what a reviewer sees, and the hosts, as JSON
+    Column("common", Text, nullable=False),
+    Index("ix_review_groups_source_waiting", "source", "waiting", "first_ms"),
+)
+# every answer; a changed one is a new row, and the newest that covers a question counts
+review_answers = Table(
+    "review_answers",
+    metadata,
+    Column("group_id", String(128), primary_key=True),
+    Column("number", Integer, primary_key=True),
+    # newest question that it covers
+    Column("question", Integer, nullable=False),
+    # 1 for an attack, 0 for normal traffic, empty when the reviewer was not sure
+    Column("verdict", Integer),
+    # who answered, and when (wall clock)
+    Column("reviewer", String(64), nullable=False),
+    Column("answered_at", BigInteger, nullable=False),
+    # events of the group that were in review by then
+    Column("seen", Integer, nullable=False),
+)
+# windows in which the drift signals passed their limits
+drift_events = Table(
+    "drift_events",
+    metadata,
+    Column("source", String(32), primary_key=True),
+    Column("window_id", String(64), primary_key=True),
+    Column("detected_at", BigInteger, nullable=False),
+    Column("severity", String(16), nullable=False),
+    # value of every signal, as JSON
+    Column("signals", Text, nullable=False),
 )
 # newest event time (decisions) or label time (labels) that each partition has delivered
 progress = Table(
@@ -111,6 +178,28 @@ actions = Table(
 def connect(url: str) -> Engine:
     """Engine for a decision log URL; a dropped connection is replaced before it is used."""
     return create_engine(url, pool_pre_ping=True)
+
+
+def insert(connection: Connection, table: Table):
+    """The database's own INSERT, which can handle a row that exists already."""
+    dialects = {"sqlite": sqlite.insert, "postgresql": postgresql.insert}
+    return dialects[connection.dialect.name](table)
+
+
+def take_turn(connection: Connection, source: str) -> int:
+    """
+    Wait until no other transaction changes this source, and return the number of this one.
+
+    Readers follow the decisions by these numbers. Without turns, a transaction could become visible
+    after one with a higher number, and a reader that had already passed that one would miss it. An
+    answer and new events of the same group cannot miss each other either. On Postgres the lock ends
+    with the transaction; SQLite has one writer anyway.
+    """
+    if connection.dialect.name == "postgresql":
+        lock = {"key": crc32(source.encode())}
+        connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), lock)
+    newest = select(func.max(decisions.c.change)).where(decisions.c.source == source)
+    return (connection.execute(newest).scalar_one() or 0) + 1
 
 
 def migrate(engine: Engine) -> None:

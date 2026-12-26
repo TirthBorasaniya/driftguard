@@ -92,7 +92,11 @@ class DecisionWriter:
                 record["segment"] = record.get("segment") or UNKNOWN
                 record["review"] = bool(record.get("review"))
                 record["review_reason"] = record.get("review_reason") or HELD_PART
-                record.setdefault("unusual", None)
+                # an event without a group asks for itself
+                record["review_group"] = record.get("review_group") or record["event_id"]
+                record["review_question"] = record.get("review_question") or 1
+                for name in ("unusual", "review_details", "review_threshold"):
+                    record.setdefault(name, None)
             rows.append((stream, message.partition(), record))
         return rows
 

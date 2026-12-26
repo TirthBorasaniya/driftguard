@@ -9,12 +9,14 @@ import numpy as np
 from sqlalchemy import case, func, select, update
 
 from driftguard.common.clock import DAY_MS, day_start
-from driftguard.decisions.log import SqlDecisionLog, insert
+from driftguard.decisions.log import SqlDecisionLog
 from driftguard.decisions.tables import (
     actions,
     decisions,
+    insert,
     labels,
     progress,
+    review_answers,
     reviews,
     strategy_state,
 )
@@ -160,20 +162,24 @@ class LiveLog(SqlDecisionLog):
         Answers about held parts that no step has used, in the order of their events.
 
         An event that is reviewed for a reason of its own is no sample of its part, so the answer
-        about it says nothing about the part.
+        about it says nothing about the part. An answer about a group counts for each of its events.
         """
+        given = (review_answers.c.group_id == reviews.c.group_id) & (
+            review_answers.c.number == reviews.c.answer
+        )
         query = (
             select(
                 reviews.c.event_id,
                 decisions.c.segment,
                 self._band(edges).label("band"),
-                (reviews.c.verdict != decisions.c.decision).label("wrong"),
+                (review_answers.c.verdict != decisions.c.decision).label("wrong"),
             )
             .join(decisions, decisions.c.event_id == reviews.c.event_id)
+            .join(review_answers, given)
             .where(
                 reviews.c.source == self.source,
                 reviews.c.reason == HELD_PART,
-                reviews.c.verdict.is_not(None),
+                review_answers.c.verdict.is_not(None),
                 reviews.c.used_ms.is_(None),
                 decisions.c.segment.in_(self.segments),
             )

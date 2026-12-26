@@ -68,7 +68,7 @@ def test_an_unknown_attack_reaches_the_review_queue_with_its_reason(served):
     assert len(passed) > 200 and len(sent) > 0.8 * 0.05 * N
     assert queue[sent[0]].reason == log[sent[0]].unusual != HELD_PART
     listed = stack.queue.waiting(limit=5)
-    assert all(row["reason"] == log[row["event_id"]].unusual for row in listed)
+    assert all(group["reason"] == log[group["id"]].unusual for group in listed)
     assert len(queue) <= 0.05 * N
 
 
