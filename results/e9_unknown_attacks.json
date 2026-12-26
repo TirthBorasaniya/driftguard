@@ -1,0 +1,750 @@
+{
+  "schema_version": 1,
+  "run_id": "2026-12-26T02-43-57Z_e9_unknown_attacks",
+  "git_sha": "4af56e2",
+  "git_dirty": false,
+  "timestamp_utc": "2026-12-26T02:43:57Z",
+  "config_path": "configs/eval/e9.yaml",
+  "config_sha256": "0a985008fef37780507e0b934e71bb655f7c1ce862040709ba3aad8870d9c3a2",
+  "environment": {
+    "python": "3.11.17",
+    "platform": "darwin",
+    "packages": {
+      "lightgbm": "4.6.0",
+      "numpy": "1.26.4",
+      "pandas": "2.2.3",
+      "scikit-learn": "1.6.1",
+      "onnxruntime": "1.31.0",
+      "onnxmltools": "1.16.0",
+      "mlflow": "2.22.5",
+      "prefect": "3.4.25",
+      "feast": "0.49.0",
+      "great-expectations": "1.24.0",
+      "evidently": "0.4.40",
+      "river": "0.23.0",
+      "confluent-kafka": "2.16.0",
+      "redis": "4.6.0",
+      "fastapi": "0.143.1"
+    },
+    "hardware": "Apple M4, 10 logical CPUs, 16 GB"
+  },
+  "metrics": {
+    "days": {
+      "tuning": [
+        {
+          "train": [
+            "monday",
+            "tuesday"
+          ],
+          "test": "wednesday"
+        },
+        {
+          "train": [
+            "monday",
+            "wednesday"
+          ],
+          "test": "tuesday"
+        }
+      ],
+      "test": [
+        "thursday",
+        "friday"
+      ]
+    },
+    "seeds": {
+      "tuning": [
+        1,
+        2,
+        3
+      ],
+      "test": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "budgets": {
+      "classifier": 0.001,
+      "detector": 0.001,
+      "cap": 0.05
+    },
+    "detector_config": {
+      "version": 1,
+      "sources": [
+        "cicids2017"
+      ],
+      "budget": 0.001,
+      "combination": {
+        "rows": 200000,
+        "keep": [
+          0.5,
+          0.95
+        ],
+        "n_estimators": 300,
+        "learning_rate": 0.15
+      },
+      "extreme": {
+        "steps_per_decade": 8,
+        "decades": 5,
+        "largest": 10
+      }
+    },
+    "choice": {
+      "budget": 0.001,
+      "detectors": {
+        "both_parts": {
+          "families": {
+            "DoS Slowloris": 0.9841064178975555,
+            "DoS Slowhttptest": 0.9136015325670499,
+            "DoS Hulk": 0.9232968170229953,
+            "DoS GoldenEye": 0.9776221311836483,
+            "Heartbleed": 1.0,
+            "FTP-Patator": 1.0,
+            "SSH-Patator": 0.5915794213666553
+          },
+          "mean": 0.912886617148272,
+          "normal_flagged": 0.0020345810509838007
+        },
+        "combination": {
+          "families": {
+            "DoS Slowloris": 0.9885117042411679,
+            "DoS Slowhttptest": 0.9264367816091954,
+            "DoS Hulk": 0.9544555788340022,
+            "DoS GoldenEye": 0.9846262279194749,
+            "Heartbleed": 0.030303030303030304,
+            "FTP-Patator": 1.0,
+            "SSH-Patator": 0.7142857142857143
+          },
+          "mean": 0.7998027195989408,
+          "normal_flagged": 0.00253453632837752
+        },
+        "extreme": {
+          "families": {
+            "DoS Slowloris": 0.010883648613630474,
+            "DoS Slowhttptest": 0.0,
+            "DoS Hulk": 0.5840674457934725,
+            "DoS GoldenEye": 0.1391568653363288,
+            "Heartbleed": 1.0,
+            "FTP-Patator": 0.0,
+            "SSH-Patator": 0.0
+          },
+          "mean": 0.24772970853477597,
+          "normal_flagged": 0.0011987400051297987
+        },
+        "isolation_forest": {
+          "families": {
+            "DoS Slowloris": 0.0,
+            "DoS Slowhttptest": 0.026053639846743294,
+            "DoS Hulk": 0.0006668012890089272,
+            "DoS GoldenEye": 0.07162680058147218,
+            "Heartbleed": 1.0,
+            "FTP-Patator": 0.0,
+            "SSH-Patator": 0.0
+          },
+          "mean": 0.15690674881674635,
+          "normal_flagged": 0.0011491812015100946
+        }
+      },
+      "chosen": "both_parts"
+    },
+    "families": {
+      "Web Attack - Brute Force": {
+        "day": "2017-07-06",
+        "events": 73
+      },
+      "Web Attack - XSS": {
+        "day": "2017-07-06",
+        "events": 18
+      },
+      "Web Attack - SQL Injection": {
+        "day": "2017-07-06",
+        "events": 13
+      },
+      "Infiltration - Portscan": {
+        "day": "2017-07-06",
+        "events": 71767
+      },
+      "Infiltration": {
+        "day": "2017-07-06",
+        "events": 36
+      },
+      "Botnet": {
+        "day": "2017-07-07",
+        "events": 736
+      },
+      "Portscan": {
+        "day": "2017-07-07",
+        "events": 159066
+      },
+      "DDoS": {
+        "day": "2017-07-07",
+        "events": 95144
+      }
+    },
+    "attempted": 6064,
+    "events": 909632,
+    "flagged": {
+      "both_parts": {
+        "families": {
+          "Web Attack - Brute Force": 0.0,
+          "Web Attack - XSS": 0.0,
+          "Web Attack - SQL Injection": 0.0,
+          "Infiltration - Portscan": 0.8141931528418354,
+          "Infiltration": 0.4833333333333333,
+          "Botnet": 0.051902173913043484,
+          "Portscan": 0.7483157934442307,
+          "DDoS": 0.9997729756999917
+        },
+        "mean": 0.3871896786540543,
+        "normal_flagged": 0.004962589840735892
+      },
+      "combination": {
+        "families": {
+          "Web Attack - Brute Force": 0.0,
+          "Web Attack - XSS": 0.0,
+          "Web Attack - SQL Injection": 0.0,
+          "Infiltration - Portscan": 0.8839801022754191,
+          "Infiltration": 0.3555555555555555,
+          "Botnet": 0.0076086956521739125,
+          "Portscan": 0.8308727195000818,
+          "DDoS": 0.9998969982342555
+        },
+        "mean": 0.38473925890218574,
+        "normal_flagged": 0.005329148712969144
+      },
+      "extreme": {
+        "families": {
+          "Web Attack - Brute Force": 0.0,
+          "Web Attack - XSS": 0.0,
+          "Web Attack - SQL Injection": 0.0,
+          "Infiltration - Portscan": 0.0009196427327323143,
+          "Infiltration": 0.3333333333333333,
+          "Botnet": 0.059782608695652176,
+          "Portscan": 0.07334062590371293,
+          "DDoS": 0.41538089632556974
+        },
+        "mean": 0.11034463837387505,
+        "normal_flagged": 0.0017044814162974777
+      },
+      "isolation_forest": {
+        "families": {
+          "Web Attack - Brute Force": 0.0,
+          "Web Attack - XSS": 0.0,
+          "Web Attack - SQL Injection": 0.0,
+          "Infiltration - Portscan": 5.573592319589783e-06,
+          "Infiltration": 0.3388888888888889,
+          "Botnet": 0.04619565217391304,
+          "Portscan": 0.0,
+          "DDoS": 0.0019948709324812916
+        },
+        "mean": 0.04838562319845035,
+        "normal_flagged": 0.0012571200679711817
+      }
+    },
+    "test": {
+      "arms": {
+        "classifier_alone": {
+          "mean_share_found": 0.51042354448608,
+          "families": {
+            "Web Attack - Brute Force": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "Web Attack - XSS": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "Web Attack - SQL Injection": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "Infiltration - Portscan": {
+              "found": 0.003681357727089052,
+              "lowest": 0.003316287430155921,
+              "highest": 0.004166260258893363,
+              "first_find_minutes": 67.68086666666666,
+              "seeds_without_a_find": 0
+            },
+            "Infiltration": {
+              "found": 0.02777777777777778,
+              "lowest": 0.027777777777777776,
+              "highest": 0.027777777777777776,
+              "first_find_minutes": 34.5651,
+              "seeds_without_a_find": 0
+            },
+            "Botnet": {
+              "found": 0.050815217391304346,
+              "lowest": 0.04076086956521739,
+              "highest": 0.057065217391304345,
+              "first_find_minutes": 24.078033333333334,
+              "seeds_without_a_find": 0
+            },
+            "Portscan": {
+              "found": 0.001114002992468535,
+              "lowest": 0.0008801378044333798,
+              "highest": 0.0012699131178253052,
+              "first_find_minutes": 18.556333333333335,
+              "seeds_without_a_find": 0
+            },
+            "DDoS": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            }
+          },
+          "reviews": 0.0,
+          "review_share": 0.0,
+          "reviewed": {
+            "attacks": 0.0,
+            "attempted": 0.0,
+            "other_normal": 0.0
+          },
+          "quiet_review_share": 0.0
+        },
+        "detector": {
+          "mean_share_found": 0.6119508900807081,
+          "families": {
+            "Web Attack - Brute Force": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "Web Attack - XSS": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "Web Attack - SQL Injection": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "Infiltration - Portscan": {
+              "found": 0.2143938021653406,
+              "lowest": 0.2123817353379687,
+              "highest": 0.21578162665291847,
+              "first_find_minutes": 0.0004,
+              "seeds_without_a_find": 0
+            },
+            "Infiltration": {
+              "found": 0.4666666666666666,
+              "lowest": 0.3888888888888889,
+              "highest": 0.5555555555555556,
+              "first_find_minutes": 9.50975,
+              "seeds_without_a_find": 0
+            },
+            "Botnet": {
+              "found": 0.09864130434782607,
+              "lowest": 0.08831521739130435,
+              "highest": 0.10461956521739131,
+              "first_find_minutes": 20.9257,
+              "seeds_without_a_find": 0
+            },
+            "Portscan": {
+              "found": 0.11590534746583181,
+              "lowest": 0.08384569926948562,
+              "highest": 0.12431317817761181,
+              "first_find_minutes": 5e-05,
+              "seeds_without_a_find": 0
+            },
+            "DDoS": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            }
+          },
+          "reviews": 34636.6,
+          "review_share": 0.038077596214732994,
+          "reviewed": {
+            "attacks": 33432.6,
+            "attempted": 1.8,
+            "other_normal": 1202.2
+          },
+          "quiet_review_share": 0.0008891601928049435
+        },
+        "nearest_same_time": {
+          "mean_share_found": 0.5898030596347679,
+          "families": {
+            "Web Attack - Brute Force": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "Web Attack - XSS": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "Web Attack - SQL Injection": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "Infiltration - Portscan": {
+              "found": 0.13831705379909986,
+              "lowest": 0.06840191174216562,
+              "highest": 0.19658060111193168,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "Infiltration": {
+              "found": 0.4,
+              "lowest": 0.1111111111111111,
+              "highest": 0.6944444444444444,
+              "first_find_minutes": 11.5099,
+              "seeds_without_a_find": 0
+            },
+            "Botnet": {
+              "found": 0.06630434782608696,
+              "lowest": 0.05570652173913043,
+              "highest": 0.07201086956521739,
+              "first_find_minutes": 24.078033333333334,
+              "seeds_without_a_find": 0
+            },
+            "Portscan": {
+              "found": 0.11380307545295662,
+              "lowest": 0.0813247331296443,
+              "highest": 0.12258433606176053,
+              "first_find_minutes": 0.13898333333333332,
+              "seeds_without_a_find": 0
+            },
+            "DDoS": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            }
+          },
+          "reviews": 34636.6,
+          "review_share": 0.038077596214732994,
+          "reviewed": {
+            "attacks": 27612.2,
+            "attempted": 108.8,
+            "other_normal": 6915.6
+          },
+          "quiet_review_share": 0.0008891601928049435
+        },
+        "nearest_evenly": {
+          "mean_share_found": 0.5662961542214086,
+          "families": {
+            "Web Attack - Brute Force": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "Web Attack - XSS": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "Web Attack - SQL Injection": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "Infiltration - Portscan": {
+              "found": 0.05523708668329456,
+              "lowest": 0.03020887037217663,
+              "highest": 0.06245210194100353,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "Infiltration": {
+              "found": 0.3555555555555556,
+              "lowest": 0.16666666666666666,
+              "highest": 0.5277777777777778,
+              "first_find_minutes": 9.50975,
+              "seeds_without_a_find": 0
+            },
+            "Botnet": {
+              "found": 0.07744565217391304,
+              "lowest": 0.06929347826086957,
+              "highest": 0.09918478260869565,
+              "first_find_minutes": 24.078033333333334,
+              "seeds_without_a_find": 0
+            },
+            "Portscan": {
+              "found": 0.04213093935850527,
+              "lowest": 0.030666515785900194,
+              "highest": 0.045666578652886224,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            },
+            "DDoS": {
+              "found": 1.0,
+              "lowest": 1.0,
+              "highest": 1.0,
+              "first_find_minutes": 0.0,
+              "seeds_without_a_find": 0
+            }
+          },
+          "reviews": 34636.6,
+          "review_share": 0.038077596214732994,
+          "reviewed": {
+            "attacks": 10255.8,
+            "attempted": 2357.0,
+            "other_normal": 22023.8
+          },
+          "quiet_review_share": 0.04148876744199439
+        }
+      },
+      "against": {
+        "classifier_alone": {
+          "difference": 0.1015273455946282,
+          "low": 0.07276871833052595,
+          "high": 0.13575377439219563,
+          "without_one_family": {
+            "difference": 0.05333283940973381,
+            "family": "Infiltration"
+          }
+        },
+        "nearest_same_time": {
+          "difference": 0.022147830445940216,
+          "low": -0.015401168091565925,
+          "high": 0.06419758488670081,
+          "without_one_family": {
+            "difference": 0.014443699314468709,
+            "family": "Infiltration - Portscan"
+          }
+        },
+        "nearest_evenly": {
+          "difference": 0.04565473585929959,
+          "low": 0.010367177515155826,
+          "high": 0.08286048753049127,
+          "without_one_family": {
+            "difference": 0.02944016734176438,
+            "family": "Infiltration - Portscan"
+          }
+        }
+      },
+      "benefit": {
+        "detector": {
+          "events": 909632.0,
+          "errors": 0.0,
+          "errors_avoided": 33432.600000000006,
+          "reviews": 34636.59999999999,
+          "review_share": 0.03807759621473298,
+          "review_yield": 0.9652390823579686,
+          "net_per_1000_events": 29.138464785759524,
+          "low": 7.627226564647786,
+          "high": 49.088491636796306
+        },
+        "nearest_same_time": {
+          "events": 909632.0,
+          "errors": 0.0,
+          "errors_avoided": 27612.199999999997,
+          "reviews": 34636.59999999999,
+          "review_share": 0.03807759621473298,
+          "review_yield": 0.7971971844811558,
+          "net_per_1000_events": 22.739833251248854,
+          "low": 4.093885519451709,
+          "high": 41.47816154585742
+        },
+        "nearest_evenly": {
+          "events": 909632.0,
+          "errors": 0.0,
+          "errors_avoided": 10255.800000000001,
+          "reviews": 34636.6,
+          "review_share": 0.03807759621473299,
+          "review_yield": 0.29609719198766626,
+          "net_per_1000_events": 3.6591500738760305,
+          "low": -3.715387256692385,
+          "high": 10.424667447144254
+        }
+      },
+      "false_alarm_rate": 0.0017682910969889806,
+      "quiet_false_alarm_rate": 0.001591734956549782,
+      "quiet_events": 173647
+    },
+    "criteria": {
+      "finds_more": false,
+      "not_one_attack": true,
+      "worth_the_reviews": true,
+      "helps": false
+    },
+    "sensitivity": [
+      {
+        "detector": "both_parts",
+        "classifier_budget": 0.001,
+        "detector_budget": 0.001,
+        "cap": 0.05,
+        "mean_share_found": {
+          "classifier_alone": 0.51042354448608,
+          "detector": 0.6119508900807081,
+          "nearest_same_time": 0.5898030596347679,
+          "nearest_evenly": 0.5662961542214086
+        },
+        "review_share": 0.038077596214732994
+      },
+      {
+        "detector": "both_parts",
+        "classifier_budget": 0.01,
+        "detector_budget": 0.001,
+        "cap": 0.05,
+        "mean_share_found": {
+          "classifier_alone": 0.6990654122130315,
+          "detector": 0.7692041684716948,
+          "nearest_same_time": 0.7571682047755968,
+          "nearest_evenly": 0.7135409499254819
+        },
+        "review_share": 0.02862124463519313
+      },
+      {
+        "detector": "both_parts",
+        "classifier_budget": 0.001,
+        "detector_budget": 0.0005,
+        "cap": 0.05,
+        "mean_share_found": {
+          "classifier_alone": 0.51042354448608,
+          "detector": 0.6011734201694836,
+          "nearest_same_time": 0.5842108739926001,
+          "nearest_evenly": 0.5656744864676424
+        },
+        "review_share": 0.035661014564131434
+      },
+      {
+        "detector": "both_parts",
+        "classifier_budget": 0.001,
+        "detector_budget": 0.002,
+        "cap": 0.05,
+        "mean_share_found": {
+          "classifier_alone": 0.51042354448608,
+          "detector": 0.6203521747133208,
+          "nearest_same_time": 0.6027707367169921,
+          "nearest_evenly": 0.5667547325682577
+        },
+        "review_share": 0.03990932596918314
+      },
+      {
+        "detector": "both_parts",
+        "classifier_budget": 0.001,
+        "detector_budget": 0.005,
+        "cap": 0.05,
+        "mean_share_found": {
+          "classifier_alone": 0.51042354448608,
+          "detector": 0.6236304046439923,
+          "nearest_same_time": 0.6036369847723119,
+          "nearest_evenly": 0.5669760936869176
+        },
+        "review_share": 0.04072965770773236
+      },
+      {
+        "detector": "both_parts",
+        "classifier_budget": 0.001,
+        "detector_budget": 0.001,
+        "cap": 0.02,
+        "mean_share_found": {
+          "classifier_alone": 0.51042354448608,
+          "detector": 0.5876163150310643,
+          "nearest_same_time": 0.5586896019989713,
+          "nearest_evenly": 0.546902669378991
+        },
+        "review_share": 0.016119265812988108
+      },
+      {
+        "detector": "both_parts",
+        "classifier_budget": 0.001,
+        "detector_budget": 0.001,
+        "cap": 0.1,
+        "mean_share_found": {
+          "classifier_alone": 0.51042354448608,
+          "detector": 0.65325892406634,
+          "nearest_same_time": 0.6345287876881159,
+          "nearest_evenly": 0.5827374683438853
+        },
+        "review_share": 0.07259946879617253
+      },
+      {
+        "detector": "combination",
+        "classifier_budget": 0.001,
+        "detector_budget": 0.001,
+        "cap": 0.05,
+        "mean_share_found": {
+          "classifier_alone": 0.51042354448608,
+          "detector": 0.5897884146053988,
+          "nearest_same_time": 0.5977583294001441,
+          "nearest_evenly": 0.566608913975153
+        },
+        "review_share": 0.03934558150988531
+      },
+      {
+        "detector": "extreme",
+        "classifier_budget": 0.001,
+        "detector_budget": 0.001,
+        "cap": 0.05,
+        "mean_share_found": {
+          "classifier_alone": 0.51042354448608,
+          "detector": 0.5683173053994133,
+          "nearest_same_time": 0.5300247729848419,
+          "nearest_evenly": 0.5199772609113202
+        },
+        "review_share": 0.01400214592274678
+      },
+      {
+        "detector": "isolation_forest",
+        "classifier_budget": 0.001,
+        "detector_budget": 0.001,
+        "cap": 0.05,
+        "mean_share_found": {
+          "classifier_alone": 0.51042354448608,
+          "detector": 0.558050297948405,
+          "nearest_same_time": 0.5225685185295904,
+          "nearest_evenly": 0.5142192407454955
+        },
+        "review_share": 0.0008401199605994512
+      }
+    ],
+    "latency": {
+      "events": 256,
+      "calls": 500,
+      "classifier_alone": {
+        "p50_ms": 0.1472915173508227,
+        "p99_ms": 0.17931026639416814
+      },
+      "detector": {
+        "p50_ms": 2.013479417655617,
+        "p99_ms": 2.1094721427652985
+      }
+    },
+    "configs": {
+      "model": "53d025de338ba67092717b0b3c4fb63f4ab50a29e96e5fff18b6e893a4c1f119",
+      "detector": "b7d55120c972deba1ac81148622860bdc032390d6b9d077a465c3a23f0671c88",
+      "hold": "dd3d32c2102944cd8270da7392a7a5cc593ce4b40423678a577a9cea6116f821"
+    }
+  },
+  "notes": "Thursday and Friday had been seen before the detector existed: the first classifier was judged on them. The detector was developed and chosen on Monday to Wednesday. Reviewers are assumed to be right. Attacks without an effect on their target count as normal events."
+}

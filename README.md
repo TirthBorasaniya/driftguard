@@ -17,6 +17,7 @@ drift), and Kyoto 2006+ (AnoShift subsets), which shifts naturally over ten year
 | Guarantee | Measured result | Evidence |
 |---|---|---|
 | Default retraining strategy with segment hold on unused injected breaks | 360 injected breaks with unused seeds: 63.0 [55.2, 71.4] wrong decisions per 1,000 events in the 30 days after a break; compared with no hold -7.4 [-8.3, -6.6], fewer; compared with the recovery policy -1.7 [-3.3, +0.0], no clear difference; 10.3 days to a useful action on harmful breaks (30 if none) | `results/e8_default_strategy.json` |
+| Unknown attacks found with a detector that learned normal traffic only | 8 attacks on days that had been seen before: 61% of their events found on average, classifier alone 51%; compared with the same reviews nearest the threshold +2.2 [-1.5, +6.4] points at the same time and +4.6 [+1.0, +8.3] spread evenly; not every criterion met | `results/e9_unknown_attacks.json` |
 | Recovery policy versus monthly retraining | Kyoto 2011 to 2015: ROC-AUC -0.0017 [-0.0030, +0.0025], tie; recall at 1% false alarms -0.0044 [-0.0123, +0.0025], tie; 28 model changes instead of 60 | `results/e6_recovery.json` |
 | Recovery policy versus error-triggered retraining | Kyoto 2011 to 2015: ROC-AUC -0.0024 [-0.0058, -0.0002], worse, within margin; recall at 1% false alarms -0.0068 [-0.0160, -0.0017], worse, within margin; 28 model changes instead of 63 | `results/e6_recovery.json` |
 | Named cause of a break and time to a useful action, injected breaks | Cause of 86% of 360 breaks named rightly; mean days to a useful action on the 264 harmful ones (30 if none): 10.7 with the segment hold, 19.1 without | `results/e7_injected_breaks.json` |
@@ -652,15 +653,104 @@ _Source: `results/e8_diagnostic.json`, run `2026-12-25T21-12-41Z_e8_diagnostic`,
 
 ### E9 Unknown attacks (CICIDS2017)
 
-The classifier knows only the attacks of its training days. Beside it runs a detector that has learned
-normal traffic only: it flags events with an unusual combination of values or with extreme ones, and
-sends them to the review queue under the cap that the segment hold uses. The test asks how many
-events of unknown attacks both find together, compared with the classifier alone and with the same
-number of reviews on the events nearest its threshold. Thursday and Friday had been seen before, so
-they are not an untouched test; the detector was developed on the other days. Rules and success
+The classifier knows only the attacks of its training days. In this test a detector runs beside it that
+has learned normal traffic only: it flags events with an unusual combination of values or with extreme
+ones, and sends them to the review queue under the cap that the segment hold uses. The test asks how
+many events of unknown attacks both find together, compared with the classifier alone and with the
+same number of reviews on the events nearest its threshold. Thursday and Friday had been seen before,
+so they are not an untouched test; the detector was developed on the other days. Rules and success
 criteria are in `docs/unknown-attacks.md`. Reproduce with `make eval-e9`.
 
+The detector does not pass. It finds 61% of the events of an unknown attack on average and the
+classifier alone 51%, but the same number of reviews nearest the threshold, spent in the same minutes,
+finds 59%, and that difference is not clear. The detector is ahead of reviews spread evenly over the
+day, it stays ahead without the attack that helps it most, and its reviews are worth their cost. All
+three conditions had to hold.
+
+Four of the eight attacks, the web attacks and the DDoS, set off the classifier although it has never
+seen them. The detector flags most events of the two port scans, but the cap leaves room for only 12%
+and 21% of them. It misses 90% of the botnet, whose traffic looks normal to both models, and about
+half of the infiltration.
+
 <!-- results:e9_unknown_attacks:start -->
+**Thursday and Friday had been seen before the detector existed**; it was developed without them. 909,632 events with 8 attacks of families that the classifier has never seen, mean over 5 seeds. The classifier may flag 0.1% of normal events, the detector 0.1%, and at most 5% of a day goes to review. Share of the events of each attack that raise an alarm or go to review:
+
+| Attack (events) | Classifier alone | Same reviews nearest the threshold, same time | Same reviews nearest the threshold, spread evenly | With detector |
+|---|---|---|---|---|
+| Web Attack - Brute Force (73) | 100% | 100% | 100% | 100% |
+| Web Attack - XSS (18) | 100% | 100% | 100% | 100% |
+| Web Attack - SQL Injection (13) | 100% | 100% | 100% | 100% |
+| Infiltration - Portscan (71,767) | 0% | 14% | 6% | 21% |
+| Infiltration (36) | 3% | 40% | 36% | 47% |
+| Botnet (736) | 5% | 7% | 8% | 10% |
+| Portscan (159,066) | 0% | 11% | 4% | 12% |
+| DDoS (95,144) | 100% | 100% | 100% | 100% |
+| **Mean over the attacks** | **51%** | **59%** | **57%** | **61%** |
+
+Difference of the means in percentage points with a 95% interval over blocks of time and seeds, and what is left of it without one attack:
+
+|  | Difference | Smallest without one attack |
+|---|---|---|
+| Detector minus classifier alone | +10.2 [+7.3, +13.6] | +5.3 (without Infiltration) |
+| Detector minus same reviews nearest the threshold, same time | +2.2 [-1.5, +6.4] | +1.4 (without Infiltration - Portscan) |
+| Detector minus same reviews nearest the threshold, spread evenly | +4.6 [+1.0, +8.3] | +2.9 (without Infiltration - Portscan) |
+
+What the reviews hit, and what they are worth when 5 of them cost as much as one missed attack:
+
+|  | Reviews (share of events) | Attacks / attempted / other normal among them | Net missed attacks avoided per 1,000 events | Share of events reviewed while no attack runs |
+|---|---|---|---|---|
+| Same reviews nearest the threshold, same time | 34,637 (3.81%) | 27,612 / 109 / 6,916 | +22.74 [+4.09, +41.48] | 0.09% |
+| Same reviews nearest the threshold, spread evenly | 34,637 (3.81%) | 10,256 / 2,357 / 22,024 | +3.66 [-3.72, +10.42] | 4.15% |
+| With detector | 34,637 (3.81%) | 33,433 / 2 / 1,202 | +29.14 [+7.63, +49.09] | 0.09% |
+
+The classifier raises an alarm on 0.18% of the normal events of these days.
+
+The detector
+
+- finds more than both kinds of reviews nearest the threshold: **no**
+- still does without the attack that helps it most: yes
+- its reviews are worth their cost: yes
+
+Minutes from the first event of an attack to the first one that is found:
+
+| Attack | Classifier alone | Same reviews nearest the threshold, same time | Same reviews nearest the threshold, spread evenly | With detector |
+|---|---|---|---|---|
+| Web Attack - Brute Force | 0.0 | 0.0 | 0.0 | 0.0 |
+| Web Attack - XSS | 0.0 | 0.0 | 0.0 | 0.0 |
+| Web Attack - SQL Injection | 0.0 | 0.0 | 0.0 | 0.0 |
+| Infiltration - Portscan | 67.7 | 0.0 | 0.0 | 0.0 |
+| Infiltration | 34.6 | 11.5 | 9.5 | 9.5 |
+| Botnet | 24.1 | 24.1 | 24.1 | 20.9 |
+| Portscan | 18.6 | 0.1 | 0.0 | 0.0 |
+| DDoS | 0.0 | 0.0 | 0.0 | 0.0 |
+
+Mean share found with other settings; each row changes one of them:
+
+| Detector | Classifier may flag | Detector may flag | Cap | Classifier alone | Same reviews nearest the threshold, same time | Same reviews nearest the threshold, spread evenly | With detector | Events reviewed |
+|---|---|---|---|---|---|---|---|---|
+| Both parts (chosen) | 0.1% | 0.10% | 5% | 51% | 59% | 57% | 61% | 3.81% |
+| Both parts (chosen) | 1.0% | 0.10% | 5% | 70% | 76% | 71% | 77% | 2.86% |
+| Both parts (chosen) | 0.1% | 0.05% | 5% | 51% | 58% | 57% | 60% | 3.57% |
+| Both parts (chosen) | 0.1% | 0.20% | 5% | 51% | 60% | 57% | 62% | 3.99% |
+| Both parts (chosen) | 0.1% | 0.50% | 5% | 51% | 60% | 57% | 62% | 4.07% |
+| Both parts (chosen) | 0.1% | 0.10% | 2% | 51% | 56% | 55% | 59% | 1.61% |
+| Both parts (chosen) | 0.1% | 0.10% | 10% | 51% | 63% | 58% | 65% | 7.26% |
+| Unusual combination only | 0.1% | 0.10% | 5% | 51% | 60% | 57% | 59% | 3.93% |
+| Extreme values only | 0.1% | 0.10% | 5% | 51% | 53% | 52% | 57% | 1.40% |
+| Isolation forest | 0.1% | 0.10% | 5% | 51% | 52% | 51% | 56% | 0.08% |
+
+Choice of the detector on Tuesday and Wednesday, each unknown to models trained on the other days: share of the attack events flagged at 0.1% of normal events. The last column has the same for the test days and had no part in the choice:
+
+| Detector | Mean | DoS Slowloris | DoS Slowhttptest | DoS Hulk | DoS GoldenEye | Heartbleed | FTP-Patator | SSH-Patator | Normal events flagged | Mean on Thursday and Friday |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Both parts (chosen) | 91% | 98% | 91% | 92% | 98% | 100% | 100% | 59% | 0.20% | 39% |
+| Unusual combination only | 80% | 99% | 93% | 95% | 98% | 3% | 100% | 71% | 0.25% | 38% |
+| Extreme values only | 25% | 1% | 0% | 58% | 14% | 100% | 0% | 0% | 0.12% | 11% |
+| Isolation forest | 16% | 0% | 3% | 0% | 7% | 100% | 0% | 0% | 0.11% | 5% |
+
+Scoring 256 events on one thread takes 0.1 ms (p99 0.2 ms) with the classifier alone and 2.0 ms (p99 2.1 ms) with the detector.
+
+_Source: `results/e9_unknown_attacks.json`, run `2026-12-26T02-43-57Z_e9_unknown_attacks`, git `4af56e2`, hardware: Apple M4, 10 logical CPUs, 16 GB._
 <!-- results:e9_unknown_attacks:end -->
 
 ## Design decisions

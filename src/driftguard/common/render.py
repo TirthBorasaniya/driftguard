@@ -1207,7 +1207,7 @@ E9_ARMS = {
     "detector": "With detector",
 }
 E9_DETECTORS = {
-    "both_parts": "Both parts (in use)",
+    "both_parts": "Both parts (chosen)",
     "combination": "Unusual combination only",
     "extreme": "Extreme values only",
     "isolation_forest": "Isolation forest",
