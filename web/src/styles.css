@@ -1,0 +1,650 @@
+/* Colours by their role. Every pair of text and ground has a contrast of at least 4.5. */
+:root {
+  color-scheme: light dark;
+  --ground: #ffffff;
+  --panel: #f4f6f9;
+  --chosen: #e6effc;
+  --ink: #1b2330;
+  --soft: #525d6f;
+  --line: #d5dbe4;
+  --edge: #7f8b9d;
+  --accent: #1d5bb8;
+  --good: #17704a;
+  --bad: #a83a12;
+  --reason: #8a5200;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #10151d;
+    --panel: #171e29;
+    --chosen: #1b2f4d;
+    --ink: #e4e9f1;
+    --soft: #a3aebf;
+    --line: #2c3646;
+    --edge: #7887a0;
+    --accent: #8ab6ff;
+    --good: #62d3a0;
+    --bad: #ff9c78;
+    --reason: #f2b866;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font:
+    0.9rem / 1.5 system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+}
+
+h1,
+h2,
+h3,
+p,
+ol,
+dl,
+dd,
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+
+h1 {
+  font-size: 1rem;
+}
+
+ol {
+  list-style: none;
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* the heading takes the focus for screen readers; it is nothing to press */
+h2:focus {
+  outline: none;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--ground);
+  cursor: pointer;
+}
+
+button:hover:enabled {
+  border-color: var(--accent);
+  background: var(--chosen);
+}
+
+button:disabled {
+  cursor: default;
+}
+
+/* the key that does the same; where it can, it is no part of what a screen reader says */
+[data-key]::after {
+  content: attr(data-key);
+  margin-left: 0.5rem;
+}
+
+@supports (content: "seen" / "said") {
+  [data-key]::after {
+    content: attr(data-key) / "";
+  }
+}
+
+kbd,
+[data-key]::after {
+  padding: 0 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--soft);
+  font:
+    0.8em ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+code {
+  font:
+    0.9em ui-monospace,
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+.quiet {
+  color: var(--soft);
+}
+
+.notice a {
+  margin-left: 0.5rem;
+}
+
+.notice:not(:empty),
+.problem:not(:empty) {
+  padding: 0.4rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.problem {
+  color: var(--bad);
+}
+
+/* ----- signing in ----- */
+
+.alone {
+  max-width: 21rem;
+  margin: 14vh auto 0;
+  padding: 0 1rem;
+}
+
+.alone h1 {
+  margin-bottom: 0.25rem;
+  font-size: 1.35rem;
+}
+
+.alone form {
+  display: grid;
+  gap: 0.9rem;
+  margin-top: 1.25rem;
+}
+
+.alone label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.alone input {
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--ground);
+}
+
+.alone .problem {
+  padding: 0;
+  border: 0;
+}
+
+.alone button {
+  padding: 0.55rem;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--ground);
+  font-weight: 600;
+}
+
+.alone button:hover:enabled {
+  background: var(--accent);
+  filter: brightness(1.12);
+}
+
+/* ----- screen ----- */
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.screen > header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.screen > header > * {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* a long name gives way, so that the button behind it stays on the screen */
+.screen > header p {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--soft);
+  text-overflow: ellipsis;
+}
+
+.status {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.status > div {
+  padding: 0.5rem 1rem;
+  border-left: 1px solid var(--line);
+}
+
+.status > div:first-child {
+  border-left: 0;
+}
+
+.status h2,
+.queue h2,
+.question h3,
+caption {
+  color: var(--soft);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 600;
+}
+
+.state svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.good {
+  color: var(--good);
+}
+
+.bad {
+  color: var(--bad);
+}
+
+.screen > main {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 19rem minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* ----- list ----- */
+
+.queue {
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+}
+
+.queue h2 {
+  padding: 0.6rem 1rem 0;
+}
+
+.queue > p {
+  padding: 0 1rem;
+  color: var(--soft);
+  font-size: 0.8rem;
+}
+
+.queue ol {
+  margin-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.queue li a {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 0.5rem;
+  padding: 0.55rem 1rem;
+  border-bottom: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+
+.queue li a:focus-visible {
+  outline-offset: -2px;
+}
+
+.queue li a:hover {
+  background: var(--panel);
+}
+
+.queue li a[aria-current="true"] {
+  background: var(--chosen);
+  box-shadow: inset 4px 0 0 var(--accent);
+}
+
+.queue .amount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue li span:not(.amount) {
+  grid-column: 1 / -1;
+}
+
+.queue .reason {
+  color: var(--reason);
+}
+
+/* ----- question ----- */
+
+.question {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.question article {
+  flex: 1;
+  padding: 0.9rem 1.25rem 1.25rem;
+}
+
+.question h2 {
+  font-size: 1.15rem;
+}
+
+.question article > p {
+  max-width: 95ch;
+  margin-top: 0.15rem;
+}
+
+.back {
+  display: none;
+}
+
+.nothing {
+  margin: 18vh auto 0;
+  color: var(--soft);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(23rem, 100%), 1fr));
+  gap: 1.1rem 2rem;
+  margin-top: 1rem;
+}
+
+.columns section + .scroll {
+  margin-top: 1.1rem;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+.scroll > .quiet {
+  margin-top: 0.3rem;
+  font-size: 0.8rem;
+}
+
+/* so that three hosts fit next to each other on a phone */
+td code {
+  overflow-wrap: anywhere;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+caption {
+  padding-bottom: 0.15rem;
+  text-align: left;
+}
+
+th,
+td {
+  padding: 0.25rem 0.75rem 0.25rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+thead th {
+  color: var(--soft);
+  font-size: 0.8rem;
+}
+
+tbody th {
+  font-weight: 400;
+}
+
+.loud {
+  color: var(--reason);
+  font-weight: 600;
+}
+
+.history li {
+  display: grid;
+  grid-template-columns: 3.6rem 1fr;
+  gap: 0.5rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.history time {
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.given {
+  display: block;
+}
+
+.answer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.7rem 1.25rem;
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.answer fieldset {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 0;
+}
+
+.answer legend {
+  float: left;
+  margin-right: 0.5rem;
+  padding: 0;
+  font-weight: 600;
+}
+
+.answer fieldset button {
+  padding: 0.45rem 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* only an answer that takes long looks as if it did */
+.answer fieldset:disabled button {
+  opacity: 0.6;
+  transition: opacity 0s 0.3s;
+}
+
+.answer p {
+  flex: 1 1 18rem;
+  color: var(--soft);
+}
+
+/* ----- keys ----- */
+
+dialog {
+  width: min(22rem, calc(100vw - 2rem));
+  padding: 1.1rem 1.25rem;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--ground);
+  color: var(--ink);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+dialog h2 {
+  font-size: 1.05rem;
+}
+
+dialog dl > div {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.2rem 0;
+}
+
+dialog dt {
+  width: 2.2rem;
+}
+
+.choice {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0.9rem 0;
+}
+
+/* ----- small screens: the list or the question, and room for a finger ----- */
+
+@media (max-width: 899px) {
+  .screen {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .screen > main {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .queue {
+    border-right: 0;
+  }
+
+  .opened .queue,
+  .opened .status,
+  .screen:not(.opened) .question {
+    display: none;
+  }
+
+  .status {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    order: 1;
+    border-top: 1px solid var(--line);
+  }
+
+  .status > div {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .status > div:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .question {
+    flex: 1;
+    overflow: visible;
+  }
+
+  .back {
+    display: block;
+    align-self: start;
+    margin: 0.75rem 1rem 0;
+  }
+
+  .question article {
+    padding: 0.75rem 1rem 1rem;
+  }
+
+  button,
+  .queue li a {
+    min-height: 2.75rem;
+  }
+
+  .answer {
+    padding: 0.7rem 1rem;
+  }
+}
+
+/* a phone that is held upright */
+@media (max-width: 599px) {
+  .answer fieldset {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .answer legend {
+    flex: 1 1 100%;
+  }
+
+  .answer fieldset button {
+    flex: 1 1 5rem;
+    padding: 0.45rem 0.5rem;
+  }
+
+  .answer p {
+    flex-basis: 100%;
+  }
+}
+
+/* the header holds one line; ? shows the keys as well */
+@media (max-width: 479px) {
+  .keys {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
+  .screen > header span {
+    display: none;
+  }
+}
+
+/* nobody presses keys on a touch screen */
+@media (hover: none) and (pointer: coarse) {
+  .keys {
+    display: none;
+  }
+
+  [data-key]::after {
+    content: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition:
+      background 0.12s,
+      border-color 0.12s;
+  }
+}

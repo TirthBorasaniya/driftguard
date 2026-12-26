@@ -29,6 +29,27 @@ jobs:
       - name: README tables match results
         run: uv run python scripts/render_results.py --check
 
+  review-screen:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.0"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install packages without running their scripts
+        run: npm ci --ignore-scripts
+      - name: Lint and types
+        run: npm run check
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
+
   k8s-manifests:
     runs-on: ubuntu-latest
     steps:
