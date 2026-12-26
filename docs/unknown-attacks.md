@@ -154,7 +154,7 @@ None.
 
 ## Outcome
 
-E9 ran once, on 25 December 2026 (`results/e9_unknown_attacks.json`, tables in the README).
+E9 ran once, on 25 December 2026 (`results/e9_unknown_attacks.json`, tables in `docs/results.md`).
 
 1. **It finds more: failed.** The interval of the difference lies above zero against the reviews that
    are spread evenly, but not against those in the same minutes.

@@ -47,6 +47,68 @@ break another. This document explains why each component exists and which guaran
 | MLflow | Registry with aliases, tags, and run history | Reversible model changes |
 | Prometheus and Grafana | Metrics, alerts, dashboards, and the canary guardrail queries | Observability |
 
+## How each part works
+
+**Data layer.** Flows carry deterministic `uuid5` event ids, event time, and the allowlisted
+features, and no label. Labels arrive on a separate topic after a delay of 2,000 to 10,000 events,
+which is how intrusion labels arrive in practice. Identifier columns (flow id, IPs, source port,
+timestamp) never reach the model, and for Kyoto the IDS, malware, and shellcode detector columns
+are excluded because the labels derive from them. Both rules are unit-tested.
+
+**Scoring consumer.** Avro decode, schema-level validation, Redis idempotency claims, Feast writes,
+batched scoring (up to 256 events per call, 2 s timeout, 3 jittered retries), and the prediction log.
+Failures go to `flows.dlq` with `error_type`, `error_msg`, `source_topic`, and `source_offset`. A
+claim is a short lease that becomes a 48 h done key only after the prediction is flushed, so a
+consumer killed mid-batch loses nothing. If it dies between the flush and the done key, that batch is
+scored a second time.
+
+**Stream features.** For CICIDS2017 the consumer computes per-source and per-destination
+connection counts over 10 s and 60 s event-time windows, unique destination ports and hosts
+(HyperLogLog), mean forward bytes, and SYN-flow share, using salted hashes of IPs as keys. Rows are
+pushed online through a Feast `PushSource` and appended offline, so training reads exactly the
+served values.
+
+**Retraining strategy.** Once per finished day of event time the orchestrator reads the labelled
+decisions of the serving model. When the false-alarm rate or the miss rate of a window with at least
+200 labelled events per class is clearly past its limit, it retrains and stores which traffic type
+(protocol and service, for example) accounts for the change. The Prefect flow takes the newest
+labelled events of the last 365 days, validates them against physical data-quality bounds, trains
+LightGBM on four of five hours, sets the threshold on the others at a false-alarm budget of 1%, and
+registers the ONNX model. A source can replace these settings: CICIDS2017 has a budget of 0.1% and
+holds out blocks of ten minutes (D-043). An operator pause or a failing Great Expectations window stops
+retraining.
+
+**Trial and promotion.** The candidate answers the same events in shadow, and both scores are in the
+log. It serves if it gains on ROC-AUC, on recall at the budget, or on the wrong decisions at the
+thresholds in use, and loses on none of them, by paired bootstrap intervals. The replaced model stays
+in shadow for 14 days and returns if it wins. The strategy saves its state with every step, so a
+restart continues a trial and never repeats a promotion. `make rollback DATASET=cicids2017` rolls
+back on demand, and the strategy goes on from there.
+
+**Segment hold and reviews.** Beside the strategy, the hold watches parts of the traffic: a traffic
+type within a score band. A part that suddenly surges is reviewed on trial, also without labels; a part
+in which labels show most of the wrong decisions is held at once. Held events are marked in their
+prediction and wait in the review queue, at most 5% of a day, while the rest is scored as usual. Good
+verdicts or a new model end the hold.
+
+**Drift signals.** PSI with reference-quantile bins, an Evidently drift share, score PSI, KSWIN
+on scores, and ADWIN on the delayed-label error. A versioned policy (`configs/drift_policy.yaml`)
+flags a window when any signal crosses its threshold and emits a drift event after two consecutive
+flagged windows, 2,000 labels since the last promotion, and a three-window cooldown. The events are
+recorded and shown.
+
+### Choosing a strategy
+
+`strategy` in `configs/retrain.yaml`, or `RETRAIN_STRATEGY`, selects one of three:
+
+- `error_triggered` (default) retrains as soon as labelled errors pass a limit.
+- `recovery` waits until an excursion is confirmed, first tries a new threshold, and asks a person when
+  evidence is missing. It is meant for sources where a training run or a label is expensive.
+- `drift_signals` retrains on drift events and needs no decision log. A challenger must gain 0.01
+  PR-AUC on 3,000 labelled shadow events and pass a canary stage: 10% of the traffic by a hash of the
+  event id, checked against p99 latency, error rate, and positive-rate guardrails. Kubernetes runs this
+  one, because its chart has no Postgres.
+
 ## Training-serving consistency
 
 The consumer writes each event's features to the Feast online store and appends the same rows to
@@ -205,3 +267,30 @@ resources. A KEDA ScaledObject scales the consumer deployment from 1 to 6 replic
 count) on lag with a threshold of 5,000. Serving runs two replicas with a PodDisruptionBudget and a
 CPU HPA. ServiceMonitors, a PrometheusRule, and a dashboards ConfigMap come from the same files as
 the Compose stack. The chart has no Postgres, so it sets `RETRAIN_STRATEGY=drift_signals`.
+
+## Known limits of single parts
+
+- The initial champion is the only model that serves without passing a trial, because there is no incumbent
+  to compare it with.
+- Idempotency keys expire after 48 h, so a replay older than that can be scored again.
+- Window state in Redis expires on wall-clock TTLs, so a replay much slower than real time can expire window
+  members early.
+- With `drift_signals`, shadow pairs are held in the rollout controller's memory; a restart during shadow
+  evaluation restarts the collection. The label-driven strategies read them from the log.
+- Kyoto features are discretized by AnoShift, so PSI bins collapse onto those levels; the 2006 subset is
+  dominated by attacks.
+- Without labels, the segment hold sees only traffic that is new or grows fast. It cannot see a change
+  inside a large segment, for example attacks that start to look like the normal traffic of that segment.
+- A flood of near-identical events costs a few questions, but many different events near the threshold can
+  still use up the questions of a day (D-049).
+- Evidently costs about 0.6 s per window at the default sample size, which bounds how fast the monitor can
+  close windows on large streams.
+- The training flow validates with physical data-quality bounds (finite, non-null, within physical limits).
+  Fitted percentile bounds would reject drifted windows, so they are only a reported signal and never gate
+  retraining (D-022).
+- KSWIN tests one score in 100 because per-event tests fire in nearly every stationary window; it needs
+  about 50,000 events before its first test (D-020).
+- ADWIN and KSWIN detections stay flagged for the debounce span, so a single detection can emit a drift
+  event (D-023).
+- Stream features cost about 18 Redis commands per event so that they do not depend on how Kafka splits
+  polls (D-011).

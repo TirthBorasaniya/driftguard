@@ -134,7 +134,7 @@ Status: accepted (2026-10-15)
 Context: with 400 trees, seen attackers score within about 3e-6 of 1.0, so the threshold that reaches recall 0.95 sits in a saturated tail. A seen family (SSH-Patator) with a median of 5e-6 below 1.0 fell just past it and had recall 0.000, while a 100-tree model recovered it. The stored threshold was brittle to score shifts far smaller than any real drift. The analysis used E1 output with per-family recall on the test days, so the choice is not independent of the test data.
 Decision: choose `n_estimators` by a rule evaluated on validation only: the largest of {50, 100, 150, 200, 300, 400} (learning rate 0.05) whose blocked-validation threshold has at least 1e-3 of headroom below 1.0. That is 100 (headroom 5.5e-3; 150 trees gives 4.9e-4). Training also records `threshold_headroom` and logs a warning below 1e-3.
 Alternatives: keep 400 trees and report the brittle operating point (rejected: the per-family recall would reflect float saturation, not the model), calibrate scores after training (rejected: a monotone mapping keeps the ranking, so the same attacks fall below the threshold), choose the count from test-day recall (rejected: tuning on the evaluation).
-Consequences: validation ranking is unchanged (PR-AUC about 1.0). The README lists the use of test-day output as a limitation.
+Consequences: validation ranking is unchanged (PR-AUC about 1.0). `docs/results.md` names the use of test-day output next to E1.
 
 ## D-020: KSWIN on a subsampled score stream (policy version 4)
 Status: accepted (2026-10-15)

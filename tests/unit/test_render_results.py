@@ -1,4 +1,4 @@
-"""Tests for README rendering from results files."""
+"""Tests for the tables of the docs, which come from the results files."""
 
 import json
 import shutil
@@ -80,7 +80,6 @@ def test_check_passes_when_no_results_are_present(tmp_path):
         sys.executable,
         str(REPO_ROOT / "scripts" / "render_results.py"),
         "--check",
-        "--readme",
         str(readme),
         "--results-dir",
         str(results),
@@ -98,7 +97,6 @@ def test_check_fails_on_a_stale_table(tmp_path):
         sys.executable,
         str(REPO_ROOT / "scripts" / "render_results.py"),
         "--check",
-        "--readme",
         str(readme),
         "--results-dir",
         str(results),
@@ -106,10 +104,17 @@ def test_check_fails_on_a_stale_table(tmp_path):
     assert subprocess.run(command, capture_output=True, text=True, check=False).returncode == 1
 
 
-def test_committed_readme_matches_the_committed_results():
-    text = (REPO_ROOT / "README.md").read_text()
+@pytest.mark.parametrize("name", ["README.md", "docs/results.md"])
+def test_the_committed_documents_match_the_committed_results(name):
+    text = (REPO_ROOT / name).read_text()
     assert "not yet run" not in text.lower()
     assert render_readme(text, REPO_ROOT / "results") == text
+
+
+def test_a_document_that_does_not_exist_is_no_silent_success(tmp_path):
+    command = [sys.executable, str(REPO_ROOT / "scripts" / "render_results.py"), "--check"]
+    done = subprocess.run([*command, str(tmp_path / "gone.md")], capture_output=True, text=True)
+    assert done.returncode != 0
 
 
 # ----- blocks of the README -----
