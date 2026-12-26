@@ -9,11 +9,12 @@ break another. This document explains why each component exists and which guaran
    label to `labels.<dataset>.v1` after a delay measured in events. Flows carry no label.
 2. The **scoring consumer** (group `driftguard-scoring`, manual commits, cooperative-sticky
    assignment) decodes, validates, claims idempotency keys, computes stream features, writes Feast
-   rows, calls the serving router, marks events of held parts for review, and produces
-   `predictions.v1`. It commits offsets only after the predictions are flushed.
+   rows, calls the serving router, marks events of held parts and unusual events for review, and
+   produces `predictions.v1`. It commits offsets only after the predictions are flushed.
 3. The **serving router** scores batches with ONNX Runtime. In shadow mode the challenger scores
    the same batch through `/score/shadow`; in canary mode a SHA-256 hash of the event id sends a
-   fixed share to the challenger.
+   fixed share to the challenger. The detector of the answering model says for each event whether it
+   looks like normal traffic, and if not, why.
 4. The **decision writer**, a thread of the consumer service with a consumer group of its own, copies
    predictions and labels into Postgres and commits its offsets after the transaction.
 5. The **orchestrator** runs the retraining strategy. For every finished day of event time it reads the
@@ -22,7 +23,8 @@ break another. This document explains why each component exists and which guaran
    of the traffic that go to review.
 6. The **training flow** builds the newest labelled window, validates it, trains, sets the threshold on
    the scores of the exported model, and registers the version. It decides nothing.
-7. The **review API** lists held events, takes the verdicts, and reports the final decision of an event.
+7. The **review API** lists the events that wait for a person, takes the verdicts, and reports the final
+   decision of an event.
 8. The **monitor** reads flows, predictions, and labels, closes windows, computes drift signals, and
    emits `drift.events`. They are recorded; with the `drift_signals` strategy they also start a
    retraining, and the rollout controller then runs a PR-AUC gate and the canary stage.
@@ -39,7 +41,7 @@ break another. This document explains why each component exists and which guaran
 | Serving router | Alias-based model loading, shadow and canary routing, admin API | Gated promotion, one-command rollback |
 | Monitor | Windowed signals and a versioned policy | Drift detection with known delay and false-alarm rate |
 | Orchestrator | Retraining strategy, trials, segment hold | No model serves without winning a trial |
-| Review API | One place for people to decide held events | One verdict per event |
+| Review API | One place for people to decide what the model should not | One verdict per event |
 | Prefect server and worker | Runs training outside the scoring path with a concurrency limit | Bounded retraining |
 | MLflow | Registry with aliases, tags, and run history | Reversible model changes |
 | Prometheus and Grafana | Metrics, alerts, dashboards, and the canary guardrail queries | Observability |
@@ -132,6 +134,18 @@ A strategy talks to its surroundings through a few calls (read labelled decision
 deploy). `benchmark.replay` implements them for a recorded stream and `orchestrator.strategy` for the
 live services, so E6 to E8 measure the code that runs. See D-028 to D-040 and
 `docs/evaluation-protocol.md`.
+
+## Unknown-attack detector
+
+`driftguard.novelty` learns from normal events only. `detector` has both parts and their thresholds,
+and `package` turns them into two files of the registered model version: `novelty.onnx` and
+`novelty.json`. Training, promotion, and rollback therefore treat classifier and detector as one.
+
+The router answers `unusual` with a reason or nothing. The consumer sends such an event to review if
+the classifier passes it and the daily cap has room. `recovery.parts.select_for_review` decides this
+for held parts and unusual events together, and E9 calls the same function. A held part comes first:
+its reviews are a sample of the part and the evidence on which the hold ends. Verdicts on unusual events
+are no such sample, so the hold does not see them. See D-044, D-045, and `docs/unknown-attacks.md`.
 
 ## Kubernetes
 

@@ -5,10 +5,11 @@ in real time, stores one decision per event, and compares it with the label that
 soon as the labelled errors pass a limit it says which traffic type is behind them and trains a new
 model, which serves only after it beats the current one on the same live events in shadow mode, at
 the threshold it would use. Meanwhile the suspicious part of the traffic goes to a review queue and
-the rest is scored as usual. Every model change is reversible with one command. It runs on two
-datasets that exercise two kinds of drift: CICIDS2017 (DistriNet
-improved release), where new attack families appear on later days (abrupt drift), and Kyoto 2006+
-(AnoShift subsets), which shifts naturally over ten years (gradual drift).
+the rest is scored as usual. A detector that has learned normal traffic only sends events to the same
+queue that look like nothing it knows, so an attack without any label can be found too. Every model
+change is reversible with one command. It runs on two datasets that exercise two kinds of drift:
+CICIDS2017 (DistriNet improved release), where new attack families appear on later days (abrupt
+drift), and Kyoto 2006+ (AnoShift subsets), which shifts naturally over ten years (gradual drift).
 
 <!-- results:headline:start -->
 ## Headline results
@@ -31,9 +32,9 @@ flowchart LR
   end
   K --> C[Scoring consumer]
   C -->|online features| FS[(Redis / Feast online)]
-  C -->|predictions.v1, held events marked| K
+  C -->|predictions.v1, events for review marked| K
   C -->|malformed| DLQ[(flows.dlq)]
-  C -->|POST /score| S[Serving router: champion, challenger shadow, canary]
+  C -->|POST /score| S[Serving router: champion, challenger shadow, canary, unknown-attack detector]
   K -->|predictions, labels| W[Decision writer]
   W --> D[(Postgres: decisions, labels, reviews)]
   D --> O[Orchestrator: retraining strategy, segment hold]
@@ -60,10 +61,10 @@ flowchart LR
 | `postgres` | Decision log, review queue, state of the retraining strategy | not published |
 | `producer` | Replay with event-time order, delayed labels, duplicate injection | n/a |
 | `consumer` | Validation, dedup, stream features, scoring call, routing to review; fills the decision log | 9101 |
-| `serving` | ONNX Runtime router: champion, challenger shadow, canary split | 8001 |
+| `serving` | ONNX Runtime router: champion, challenger shadow, canary split; unknown-attack detector | 8001 |
 | `monitor` | Windowed drift signals and their policy | 9102 |
 | `orchestrator` | Retraining strategy and segment hold | 9103 |
-| `reviews` | Review API: held events, verdicts, final decisions | 8002 |
+| `reviews` | Review API: events that wait for a person, verdicts, final decisions | 8002 |
 | `prefect-server`, `prefect-worker` | Retraining runs | 4200 |
 | `mlflow` | Tracking and the model registry with aliases | 5000 |
 | `prometheus`, `grafana` | Metrics, alerts, dashboards as code | 9090, 3000 |
@@ -128,7 +129,9 @@ decisions of the serving model. When the false-alarm rate or the miss rate of a 
 (protocol and service, for example) accounts for the change. The Prefect flow takes the newest
 labelled events of the last 365 days, validates them against physical data-quality bounds, trains
 LightGBM on four of five hours, sets the threshold on the others at a false-alarm budget of 1%, and
-registers the ONNX model. An operator pause or a failing Great Expectations window stops retraining.
+registers the ONNX model. A source can replace these settings: CICIDS2017 has a budget of 0.1% and
+holds out blocks of ten minutes (D-043). An operator pause or a failing Great Expectations window stops
+retraining.
 
 **Trial and promotion.** The candidate answers the same events in shadow, and both scores are in the
 log. It serves if it gains on ROC-AUC, on recall at the budget, or on the wrong decisions at the
@@ -143,6 +146,14 @@ in which labels show most of the wrong decisions is held at once. Held events ar
 prediction and wait in the review queue, at most 5% of a day, while the rest is scored as usual.
 `make reviews` lists them and `make review EVENT=<id> VERDICT=normal` answers one. Good verdicts or a
 new model end the hold.
+
+**Unknown attacks.** The classifier can only know the attacks in its labels. On CICIDS2017 every model
+therefore comes with a detector that is trained on the normal events of the same hours. One part is a
+second LightGBM model that tells normal events from mixed ones, whose columns come from different
+events; it notices values that are ordinary one by one but do not belong together. The other part
+notices values that normal traffic hardly ever reaches. Together they may flag 0.1% of normal events.
+A flagged event that the classifier passes goes to the review queue with the reason, under the same cap
+as the held parts (D-044, D-045).
 
 **Drift signals.** PSI with reference-quantile bins, an Evidently drift share, score PSI, KSWIN
 on scores, and ADWIN on the delayed-label error. A versioned policy (`configs/drift_policy.yaml`)
@@ -659,8 +670,9 @@ asynchronous retraining through a Prefect deployment (D-007), leased idempotency
 alias-based serving and rollback (D-005), Redis for window state instead of a JVM stream processor
 (D-014), a partitioned-parquet offline store behind the Feast `PushSource` (D-006), one stored
 decision per event (D-031, D-039), retraining on labelled errors with an explanation per traffic type
-(D-028, D-038), a trial that compares ranking and served decisions (D-030, D-037), and a segment hold
-that sends the suspicious part of the traffic to review (D-033, D-040).
+(D-028, D-038), a trial that compares ranking and served decisions (D-030, D-037), a segment hold
+that sends the suspicious part of the traffic to review (D-033, D-040), and a detector for unknown
+attacks that learns from normal traffic (D-044, D-045).
 
 ## Limitations
 
@@ -693,6 +705,12 @@ that sends the suspicious part of the traffic to review (D-033, D-040).
   that segment. Such a change is found only when labels arrive.
 - The segment hold is tuned and judged with reviewers who are always right and answer by the next
   day. E7 and E8 also report it for reviewers who are wrong 10% of the time or need 3 days.
+- The unknown-attack detector says that an event is unusual, not that it is an attack. New normal
+  traffic is unusual as well, until a model has learned from it. Kyoto has no detector, because its
+  normal traffic changes too much between training and the years after it.
+- One attack with thousands of events can use up the review cap of a day, so another one that follows
+  on the same day finds little room.
+- Verdicts are not used as labels. An unknown attack reaches the classifier only when its labels arrive.
 - Reviewers share one token, and the name they give is not verified. The review queue has an API and a
   command line, no web page yet.
 - Kafka runs a single broker with replication factor 1, and the kind cluster is a single node.
