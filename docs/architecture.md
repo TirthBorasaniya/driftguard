@@ -9,8 +9,8 @@ break another. This document explains why each component exists and which guaran
    label to `labels.<dataset>.v1` after a delay measured in events. Flows carry no label.
 2. The **scoring consumer** (group `driftguard-scoring`, manual commits, cooperative-sticky
    assignment) decodes, validates, claims idempotency keys, computes stream features, writes Feast
-   rows, calls the serving router, marks events of held parts for review, and produces
-   `predictions.v1`. It commits offsets only after the predictions are flushed.
+   rows, calls the serving router, marks events of held parts and events just below the threshold for
+   review, and produces `predictions.v1`. It commits offsets only after the predictions are flushed.
 3. The **serving router** scores batches with ONNX Runtime. In shadow mode the challenger scores
    the same batch through `/score/shadow`; in canary mode a SHA-256 hash of the event id sends a
    fixed share to the challenger.
@@ -134,6 +134,15 @@ deploy). `benchmark.replay` implements them for a recorded stream and `orchestra
 live services, so E6 to E8 measure the code that runs. See D-028 to D-040 and
 `docs/evaluation-protocol.md`.
 
+## Reviews near the threshold
+
+For a source with a `review_budget` the training recipe sets a second limit on the scores that also set
+the alarm threshold, and stores both with the model version. The router returns the limit with every
+score, and the consumer sends an event that lies between both to review. `recovery.parts` decides this
+for held parts and single events together, so one daily cap covers both. A held part comes first: its
+reviews are a sample of the part and the evidence on which the hold ends. Verdicts on single events are
+no such sample, so the hold does not see them. See D-045 and D-047.
+
 ## Unknown-attack detector
 
 It is switched off for every source: `sources` in `configs/novelty.yaml` is empty (D-046). Models are
@@ -145,11 +154,9 @@ there.
 and `package` turns them into two files of the registered model version: `novelty.onnx` and
 `novelty.json`. Training, promotion, and rollback therefore treat classifier and detector as one.
 
-The router answers `unusual` with a reason or nothing. The consumer sends such an event to review if
-the classifier passes it and the daily cap has room. `recovery.parts.select_for_review` decides this
-for held parts and unusual events together, and E9 calls the same function. A held part comes first:
-its reviews are a sample of the part and the evidence on which the hold ends. Verdicts on unusual events
-are no such sample, so the hold does not see them. See D-044 to D-046 and `docs/unknown-attacks.md`.
+The router answers `unusual` with a reason or nothing. The consumer sends such an event to review like
+one near the threshold, if the classifier passes it and the daily cap has room. E9 calls the function
+that decides this in the live stack. See D-044 to D-046 and `docs/unknown-attacks.md`.
 
 ## Kubernetes
 

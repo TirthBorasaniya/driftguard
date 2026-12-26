@@ -163,3 +163,6 @@ E9 ran once, on 25 December 2026 (`results/e9_unknown_attacks.json`, tables in t
 
 So the detector is switched off (DECISIONS D-046). Its code and this result stay as an experiment.
 These days have now judged the detector as well, so another version of it needs other data.
+
+Reviews just below the threshold are in use instead (D-047). This protocol planned such reviews only as
+comparisons for the detector and set no criterion for them, so their test is still to come.

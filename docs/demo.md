@@ -3,7 +3,8 @@
 `make demo` plays twelve days on the running stack, in a few minutes. It needs a first model that was
 trained on synthetic traffic, which `make bootstrap-synthetic` registers on a new stack.
 
-1. For four days the traffic looks like the history, and the model is right about most of it.
+1. For four days the traffic looks like the history, and the model is right about most of it. A few
+   events a day go to review because their score is just below the threshold.
 2. On day 0 new normal traffic arrives over UDP. Apart from the protocol it looks like the attacks, so
    the model raises an alarm on more than half of the normal traffic.
 3. On the next day the hold suspects the new traffic without any label and sends the first events to
@@ -11,7 +12,8 @@ trained on synthetic traffic, which `make bootstrap-synthetic` registers on a ne
 4. As soon as labels confirm the false alarms, the strategy names the traffic type behind them and asks
    for a training run.
 5. The candidate answers in shadow. When it wins its trial it serves, the hold ends, and the false
-   alarms fall. A second round follows if the first model has seen too little of the new traffic.
+   alarms fall. A second round follows if the first model has seen too little of the new traffic. Until
+   then much of that traffic scores just below the threshold, so the reviews reach their cap of 5% a day.
 
 ```bash
 make up && make demo

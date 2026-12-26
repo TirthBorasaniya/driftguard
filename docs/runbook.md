@@ -53,9 +53,22 @@ error tables; `error_triggered` and `recovery` refuse it, and the orchestrator l
 
 The endpoints need `Authorization: Bearer $ADMIN_TOKEN`. An event in the queue has no final decision
 until its review is answered; the model's opinion is in `model_decision`. Every review has a reason:
-`held part` when a segment hold sent it, `unusual combination` or `extreme values` when the
-unknown-attack detector is on and the event does not look like normal traffic. At most 5% of a day's
-events go to review for all reasons together, so an unanswered queue grows by that share at most.
+`held part` when a segment hold sent it, `near the threshold` when the model passed it only narrowly,
+`unusual combination` or `extreme values` when the unknown-attack detector is on and the event does not
+look like normal traffic. At most 5% of a day's events go to review for all reasons together, so an
+unanswered queue grows by that share at most.
+
+## Reviews near the threshold
+
+`review_budget` in the `policy` block of a source (`configs/data/<dataset>.yaml`) is the share of
+normal events that may raise an alarm or wait for a review. Without it, or with `null`, no event goes to
+review for its score.
+
+- To switch these reviews off, change the setting and restart `serving`. This counts for the present
+  champion as well.
+- To switch them on, do the same. Only a model that stores the limit sends events, and one that was
+  trained before has none. The next retraining brings such a model, a new first model at once:
+  `docker compose run --rm bootstrap python scripts/bootstrap.py --o-force-champion`.
 
 ## Unknown-attack detector
 

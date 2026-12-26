@@ -5,10 +5,11 @@ in real time, stores one decision per event, and compares it with the label that
 soon as the labelled errors pass a limit it says which traffic type is behind them and trains a new
 model, which serves only after it beats the current one on the same live events in shadow mode, at
 the threshold it would use. Meanwhile the suspicious part of the traffic goes to a review queue and
-the rest is scored as usual. Every model change is reversible with one command. It runs on two
-datasets that exercise two kinds of drift: CICIDS2017 (DistriNet improved release), where new attack
-families appear on later days (abrupt drift), and Kyoto 2006+ (AnoShift subsets), which shifts
-naturally over ten years (gradual drift).
+the rest is scored as usual. On CICIDS2017 the events that the model passes only narrowly wait there
+as well, because an attack that no label has shown yet may be among them. Every model change is
+reversible with one command. It runs on two datasets that exercise two kinds of drift: CICIDS2017
+(DistriNet improved release), where new attack families appear on later days (abrupt drift), and
+Kyoto 2006+ (AnoShift subsets), which shifts naturally over ten years (gradual drift).
 
 <!-- results:headline:start -->
 ## Headline results
@@ -147,14 +148,18 @@ prediction and wait in the review queue, at most 5% of a day, while the rest is 
 `make reviews` lists them and `make review EVENT=<id> VERDICT=normal` answers one. Good verdicts or a
 new model end the hold.
 
-**Unknown attacks.** The classifier can only know the attacks in its labels. A detector for the others
-is built and tested, but switched off, because E9 did not show that it finds more than the same number
-of reviews nearest the threshold (D-046). It is trained on the normal events of the same hours as the
-classifier. One part is a second LightGBM model that tells normal events from mixed ones, whose
-columns come from different events; it notices values that are ordinary one by one but do not belong
-together. The other part notices values that normal traffic hardly ever reaches. Where it is switched
-on, an event that it flags and the classifier passes goes to the review queue with the reason, under
-the same cap as the held parts (D-044, D-045).
+**Unknown attacks.** The classifier can only know the attacks in its labels. On CICIDS2017 an event that
+it passes only narrowly therefore goes to the review queue too. In the held-out blocks at most 0.1% of
+the normal events raise an alarm and at most 1% reach the limit for a review; what lies between waits
+for a person, under the same cap as the held parts (D-047). How well this works on data that nobody has
+seen is not known yet.
+
+A detector for unknown attacks is built and tested as well, but switched off, because E9 did not show
+that it finds more than the same number of reviews nearest the threshold (D-046). It is trained on the
+normal events of the same hours as the classifier. One part is a second LightGBM model that tells
+normal events from mixed ones, whose columns come from different events; it notices values that are
+ordinary one by one but do not belong together. The other part notices values that normal traffic
+hardly ever reaches (D-044).
 
 **Drift signals.** PSI with reference-quantile bins, an Evidently drift share, score PSI, KSWIN
 on scores, and ADWIN on the delayed-label error. A versioned policy (`configs/drift_policy.yaml`)
@@ -672,6 +677,13 @@ seen them. The detector flags most events of the two port scans, but the cap lea
 and 21% of them. It misses 90% of the botnet, whose traffic looks normal to both models, and about
 half of the infiltration.
 
+In use are reviews just below the threshold instead (D-047). The protocol had planned such reviews
+before the run, as two comparisons for the detector. The one that needs no detector, spread evenly,
+finds 57%, but whether its reviews are worth their cost is not clear: +3.66 [-3.72, +10.42] missed
+attacks avoided per 1,000 events. The protocol set no criterion for it, and the live rule differs,
+because the arm looks at ten minutes of traffic before it chooses. So E9 is a reason to try these
+reviews, not a test of them. Their untouched test will be Wikipedia edits.
+
 <!-- results:e9_unknown_attacks:start -->
 **Thursday and Friday had been seen before the detector existed**; it was developed without them. 909,632 events with 8 attacks of families that the classifier has never seen, mean over 5 seeds. The classifier may flag 0.1% of normal events, the detector 0.1%, and at most 5% of a day goes to review. Share of the events of each attack that raise an alarm or go to review:
 
@@ -761,8 +773,9 @@ alias-based serving and rollback (D-005), Redis for window state instead of a JV
 (D-014), a partitioned-parquet offline store behind the Feast `PushSource` (D-006), one stored
 decision per event (D-031, D-039), retraining on labelled errors with an explanation per traffic type
 (D-028, D-038), a trial that compares ranking and served decisions (D-030, D-037), a segment hold
-that sends the suspicious part of the traffic to review (D-033, D-040), and a detector for unknown
-attacks that was tested and switched off (D-044, D-046).
+that sends the suspicious part of the traffic to review (D-033, D-040), a detector for unknown attacks
+that was tested and switched off (D-044, D-046), and reviews just below the threshold in its place
+(D-047).
 
 ## Limitations
 
@@ -795,8 +808,10 @@ attacks that was tested and switched off (D-044, D-046).
   that segment. Such a change is found only when labels arrive.
 - The segment hold is tuned and judged with reviewers who are always right and answer by the next
   day. E7 and E8 also report it for reviewers who are wrong 10% of the time or need 3 days.
-- The detector for unknown attacks is switched off (D-046). An attack that the classifier passes is
-  found when its labels arrive, or when its part of the traffic surges far beyond anything seen before.
+- An unknown attack that scores like normal traffic passes until its labels arrive or its part of the
+  traffic surges. In E9 neither the detector nor the reviews nearest the threshold find more than 10%
+  of the botnet's events.
+- The reviews just below the threshold have had no test of their own yet (D-047).
 - E9 covers eight attacks on two days of one laboratory network, and these days had been seen before.
 - One attack with thousands of events can use up the review cap of a day, so another one that follows
   on the same day finds little room.
