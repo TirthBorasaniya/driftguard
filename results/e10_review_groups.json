@@ -1,0 +1,1832 @@
+{
+  "schema_version": 1,
+  "run_id": "2026-12-26T17-27-04Z_e10_review_groups",
+  "git_sha": "c56291e",
+  "git_dirty": false,
+  "timestamp_utc": "2026-12-26T17:27:04Z",
+  "config_path": "configs/eval/e10.yaml",
+  "config_sha256": "ebb8892a921f1ecc598cd3cee14ebe88df01df0f87f844083556d937742ad203",
+  "environment": {
+    "python": "3.11.17",
+    "platform": "darwin",
+    "packages": {
+      "lightgbm": "4.6.0",
+      "numpy": "1.26.4",
+      "pandas": "2.2.3",
+      "scikit-learn": "1.6.1",
+      "onnxruntime": "1.31.0",
+      "onnxmltools": "1.16.0",
+      "mlflow": "2.22.5",
+      "prefect": "3.4.25",
+      "feast": "0.49.0",
+      "great-expectations": "1.24.0",
+      "evidently": "0.4.40",
+      "river": "0.23.0",
+      "confluent-kafka": "2.16.0",
+      "redis": "4.6.0",
+      "fastapi": "0.143.1"
+    },
+    "hardware": "Apple M4, 10 logical CPUs, 16 GB"
+  },
+  "metrics": {
+    "days": [
+      "monday",
+      "tuesday",
+      "wednesday"
+    ],
+    "seeds": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "budgets": {
+      "false_alarm_budget": 0.001,
+      "review_budget": 0.01
+    },
+    "rule": {
+      "columns": [
+        "flow_duration",
+        "total_fwd_packet",
+        "total_bwd_packets",
+        "total_length_of_fwd_packet",
+        "total_length_of_bwd_packet"
+      ],
+      "range_factor": 4,
+      "pause_minutes": 60,
+      "ask_again_at": 10,
+      "at_start": 50,
+      "per_event": 0.001
+    },
+    "most_wrong": 0.001,
+    "events": {
+      "monday": 371621,
+      "tuesday": 322078,
+      "wednesday": 496640
+    },
+    "families": {
+      "FTP-Patator": 3972,
+      "SSH-Patator": 2961,
+      "DoS Slowloris": 3859,
+      "DoS Slowhttptest": 1740,
+      "DoS Hulk": 158468,
+      "DoS GoldenEye": 7567,
+      "Heartbleed": 11
+    },
+    "in_review": {
+      "monday": 3613.6,
+      "tuesday": 3023.0,
+      "wednesday": 41038.6
+    },
+    "ways": {
+      "alone": {
+        "questions": {
+          "monday": {
+            "value": 3613.6,
+            "low": 2938.77,
+            "high": 4488.465
+          },
+          "tuesday": {
+            "value": 3023.0,
+            "low": 2616.99,
+            "high": 3552.7699999999995
+          },
+          "wednesday": {
+            "value": 41038.6,
+            "low": 6876.82,
+            "high": 108169.23999999998
+          }
+        },
+        "questions_of_all_days": {
+          "value": 47675.2,
+          "low": 13453.685000000001,
+          "high": 114774.68000000001
+        },
+        "decided": 47675.2,
+        "events_per_question": 1.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 35796.4,
+        "net_per_1000_events": {
+          "value": 22.062084834656346,
+          "low": -0.6160172364545392,
+          "high": 57.54646481534828
+        },
+        "mean_share_found": 0.596174516833817,
+        "families": {
+          "FTP-Patator": 1.0,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.3612853070743715,
+          "DoS Slowhttptest": 0.5133333333333333,
+          "DoS Hulk": 0.20777317818108387,
+          "DoS GoldenEye": 0.9999207083388397,
+          "Heartbleed": 0.09090909090909091
+        }
+      },
+      "same_score": {
+        "questions": {
+          "monday": {
+            "value": 1321.8,
+            "low": 1180.795,
+            "high": 1465.405
+          },
+          "tuesday": {
+            "value": 1245.0,
+            "low": 1084.78,
+            "high": 1401.2350000000001
+          },
+          "wednesday": {
+            "value": 895.4,
+            "low": 655.1800000000001,
+            "high": 1199.6399999999999
+          }
+        },
+        "questions_of_all_days": {
+          "value": 3462.2,
+          "low": 3140.3500000000004,
+          "high": 3809.405
+        },
+        "decided": 47675.2,
+        "events_per_question": 13.77020391658483,
+        "wrong": {
+          "value": 0.0058311239386515425,
+          "low": 0.0008602578941413987,
+          "high": 0.0251093277026267
+        },
+        "wrong_per_seed": [
+          0.010027097172518665,
+          0.011857860177674777,
+          0.0004923198109491926,
+          0.00167666065087035,
+          0.0027621374694571338
+        ],
+        "missed": 91.2,
+        "gain": 35518.4,
+        "net_per_1000_events": {
+          "value": 29.257177997192397,
+          "low": 1.2050323568947945,
+          "high": 73.20213665254238
+        },
+        "mean_share_found": 0.5933526222971706,
+        "families": {
+          "FTP-Patator": 1.0,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.3504016584607411,
+          "DoS Slowhttptest": 0.5059770114942529,
+          "DoS Hulk": 0.20760784511699523,
+          "DoS GoldenEye": 0.9985727500991146,
+          "Heartbleed": 0.09090909090909091
+        }
+      },
+      "addresses": {
+        "questions": {
+          "monday": {
+            "value": 1230.8,
+            "low": 1054.19,
+            "high": 1420.405
+          },
+          "tuesday": {
+            "value": 1009.4,
+            "low": 866.3950000000001,
+            "high": 1157.8049999999998
+          },
+          "wednesday": {
+            "value": 265.8,
+            "low": 188.595,
+            "high": 365.8
+          }
+        },
+        "questions_of_all_days": {
+          "value": 2506.0,
+          "low": 2274.59,
+          "high": 2762.435
+        },
+        "decided": 47675.2,
+        "events_per_question": 19.024421388667196,
+        "wrong": {
+          "value": 0.12187888042420379,
+          "low": 0.033432775970761906,
+          "high": 0.3551824008328754
+        },
+        "wrong_per_seed": [
+          0.03185346946708894,
+          0.10312862108922363,
+          0.38135092556124456,
+          0.09425394422774641,
+          0.41198342717518327
+        ],
+        "missed": 4763.0,
+        "gain": 29985.8,
+        "net_per_1000_events": {
+          "value": 24.769918485406258,
+          "low": -0.18675673750342375,
+          "high": 68.69060393359943
+        },
+        "mean_share_found": 0.5621565631806984,
+        "families": {
+          "FTP-Patator": 1.0,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.3283233998445193,
+          "DoS Slowhttptest": 0.5004597701149425,
+          "DoS Hulk": 0.18320165585480983,
+          "DoS GoldenEye": 0.9049292982687988,
+          "Heartbleed": 0.01818181818181818
+        }
+      },
+      "sizes": {
+        "questions": {
+          "monday": {
+            "value": 650.8,
+            "low": 561.795,
+            "high": 748.8050000000001
+          },
+          "tuesday": {
+            "value": 663.6,
+            "low": 556.2,
+            "high": 773.2199999999999
+          },
+          "wednesday": {
+            "value": 390.4,
+            "low": 258.19500000000005,
+            "high": 570.4899999999994
+          }
+        },
+        "questions_of_all_days": {
+          "value": 1704.8,
+          "low": 1499.795,
+          "high": 1922.6549999999997
+        },
+        "decided": 47675.2,
+        "events_per_question": 27.96527451900516,
+        "wrong": {
+          "value": 0.000956472128066584,
+          "low": 0.00028523557970432236,
+          "high": 0.0028344015059483564
+        },
+        "wrong_per_seed": [
+          0.00032013537152853204,
+          0.001197373503283121,
+          0.001723119338322174,
+          0.0007102520812714676,
+          0.0038776160628917456
+        ],
+        "missed": 40.2,
+        "gain": 35750.8,
+        "net_per_1000_events": {
+          "value": 29.747693724224785,
+          "low": 1.7849160740138272,
+          "high": 74.1175113271917
+        },
+        "mean_share_found": 0.596022794014028,
+        "families": {
+          "FTP-Patator": 1.0,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.36118165327805124,
+          "DoS Slowhttptest": 0.5126436781609195,
+          "DoS Hulk": 0.20753085796501503,
+          "DoS GoldenEye": 0.9998942777851196,
+          "Heartbleed": 0.09090909090909091
+        }
+      },
+      "sizes_and_addresses": {
+        "questions": {
+          "monday": {
+            "value": 1699.0,
+            "low": 1456.1999999999998,
+            "high": 1950.8149999999998
+          },
+          "tuesday": {
+            "value": 1504.8,
+            "low": 1321.7900000000002,
+            "high": 1688.02
+          },
+          "wednesday": {
+            "value": 617.8,
+            "low": 444.59000000000003,
+            "high": 838.205
+          }
+        },
+        "questions_of_all_days": {
+          "value": 3821.6,
+          "low": 3445.5400000000004,
+          "high": 4208.3150000000005
+        },
+        "decided": 47675.2,
+        "events_per_question": 12.47519363617333,
+        "wrong": {
+          "value": 0.00010487632983186228,
+          "low": 0.0,
+          "high": 0.00034064707396304117
+        },
+        "wrong_per_seed": [
+          0.00024010152864639906,
+          3.862495171881035e-05,
+          4.923198109491926e-05,
+          1.1643476742155207e-05,
+          5.3118028258791034e-05
+        ],
+        "missed": 4.4,
+        "gain": 35791.4,
+        "net_per_1000_events": {
+          "value": 29.426138268174025,
+          "low": 1.37413258830139,
+          "high": 73.73656093671566
+        },
+        "mean_share_found": 0.5961182345966479,
+        "families": {
+          "FTP-Patator": 1.0,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.3612853070743715,
+          "DoS Slowhttptest": 0.5129885057471264,
+          "DoS Hulk": 0.20775046066082745,
+          "DoS GoldenEye": 0.9998942777851196,
+          "Heartbleed": 0.09090909090909091
+        }
+      }
+    },
+    "chosen": "sizes",
+    "in_use": "sizes",
+    "limits": [
+      {
+        "kind": "classifier",
+        "value": null,
+        "questions": {
+          "monday": {
+            "value": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          },
+          "tuesday": {
+            "value": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          },
+          "wednesday": {
+            "value": 0.0,
+            "low": 0.0,
+            "high": 0.0
+          }
+        },
+        "questions_of_all_days": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "decided": 0.0,
+        "events_per_question": 0.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 0.0,
+        "net_per_1000_events": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "mean_share_found": 0.4567349746276478,
+        "families": {
+          "FTP-Patator": 0.9988418932527694,
+          "SSH-Patator": 0.9982438365417089,
+          "DoS Slowloris": 0.16387665198237886,
+          "DoS Slowhttptest": 0.35333333333333333,
+          "DoS Hulk": 0.004749223818057905,
+          "DoS GoldenEye": 0.6599180652834676,
+          "Heartbleed": 0.01818181818181818
+        }
+      },
+      {
+        "kind": "events",
+        "value": 0.05,
+        "questions": {
+          "monday": {
+            "value": 3602.0,
+            "low": 2925.195,
+            "high": 4480.045
+          },
+          "tuesday": {
+            "value": 3008.8,
+            "low": 2610.3450000000003,
+            "high": 3526.7499999999995
+          },
+          "wednesday": {
+            "value": 14795.8,
+            "low": 5695.355000000001,
+            "high": 27086.46499999998
+          }
+        },
+        "questions_of_all_days": {
+          "value": 21406.6,
+          "low": 12187.634999999998,
+          "high": 33698.68499999999
+        },
+        "decided": 21406.6,
+        "events_per_question": 1.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 9899.0,
+        "net_per_1000_events": {
+          "value": 4.71939506308707,
+          "low": -1.398680448554002,
+          "high": 10.830257042430365
+        },
+        "mean_share_found": 0.5522564530121823,
+        "families": {
+          "FTP-Patator": 1.0,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.3080590826639026,
+          "DoS Slowhttptest": 0.501264367816092,
+          "DoS Hulk": 0.04979680440215059,
+          "DoS GoldenEye": 0.9157658252940399,
+          "Heartbleed": 0.09090909090909091
+        }
+      },
+      {
+        "kind": "questions",
+        "value": 0.002,
+        "questions": {
+          "monday": {
+            "value": 642.0,
+            "low": 558.995,
+            "high": 732.42
+          },
+          "tuesday": {
+            "value": 633.4,
+            "low": 537.6,
+            "high": 730.2149999999999
+          },
+          "wednesday": {
+            "value": 390.4,
+            "low": 258.19500000000005,
+            "high": 570.4899999999994
+          }
+        },
+        "questions_of_all_days": {
+          "value": 1665.8,
+          "low": 1469.79,
+          "high": 1870.42
+        },
+        "decided": 47591.4,
+        "events_per_question": 28.569696242045865,
+        "wrong": {
+          "value": 0.000958156305551003,
+          "low": 0.0002864054383129114,
+          "high": 0.002837054089592126
+        },
+        "wrong_per_seed": [
+          0.000320736778199063,
+          0.0012027624738108172,
+          0.0017307026652821046,
+          0.0007106575329698495,
+          0.0038778220451527227
+        ],
+        "missed": 40.2,
+        "gain": 35750.8,
+        "net_per_1000_events": {
+          "value": 29.754246479364284,
+          "low": 1.7895067360744212,
+          "high": 74.12755856332676
+        },
+        "mean_share_found": 0.596022794014028,
+        "families": {
+          "FTP-Patator": 1.0,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.36118165327805124,
+          "DoS Slowhttptest": 0.5126436781609195,
+          "DoS Hulk": 0.20753085796501503,
+          "DoS GoldenEye": 0.9998942777851196,
+          "Heartbleed": 0.09090909090909091
+        },
+        "against_events": {
+          "difference": 0.04376634100184578,
+          "low": 0.010216123097099815,
+          "high": 0.08266049082694928,
+          "without_one_family": {
+            "difference": 0.024771722241676005,
+            "family": "DoS Hulk"
+          }
+        }
+      },
+      {
+        "kind": "questions",
+        "value": 0.001,
+        "questions": {
+          "monday": {
+            "value": 421.0,
+            "low": 369.595,
+            "high": 473.8
+          },
+          "tuesday": {
+            "value": 371.0,
+            "low": 299.795,
+            "high": 448.21
+          },
+          "wednesday": {
+            "value": 364.8,
+            "low": 255.59500000000003,
+            "high": 488.8149999999999
+          }
+        },
+        "questions_of_all_days": {
+          "value": 1156.8,
+          "low": 1012.99,
+          "high": 1305.61
+        },
+        "decided": 44724.8,
+        "events_per_question": 38.66251728907331,
+        "wrong": {
+          "value": 0.001015096769577505,
+          "low": 0.0003014127579360792,
+          "high": 0.0030699097017609796
+        },
+        "wrong_per_seed": [
+          0.0003291759628396913,
+          0.001279405695418902,
+          0.0018899508612776068,
+          0.0007505752359390188,
+          0.0041522097719128605
+        ],
+        "missed": 40.0,
+        "gain": 34376.8,
+        "net_per_1000_events": {
+          "value": 28.685475314175207,
+          "low": 1.85325823877529,
+          "high": 72.55062329437759
+        },
+        "mean_share_found": 0.5909846142861539,
+        "families": {
+          "FTP-Patator": 0.9993957703927492,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.36118165327805124,
+          "DoS Slowhttptest": 0.48632183908045973,
+          "DoS Hulk": 0.19916323800388722,
+          "DoS GoldenEye": 0.9999207083388397,
+          "Heartbleed": 0.09090909090909091
+        },
+        "against_events": {
+          "difference": 0.03872816127397175,
+          "low": 0.008421234133172877,
+          "high": 0.0740838559613732,
+          "without_one_family": {
+            "difference": 0.020288449219344265,
+            "family": "DoS Hulk"
+          }
+        }
+      },
+      {
+        "kind": "questions",
+        "value": 0.0005,
+        "questions": {
+          "monday": {
+            "value": 235.0,
+            "low": 190.40000000000003,
+            "high": 286.00999999999993
+          },
+          "tuesday": {
+            "value": 210.4,
+            "low": 152.59500000000003,
+            "high": 281.215
+          },
+          "wednesday": {
+            "value": 289.4,
+            "low": 212.195,
+            "high": 380.605
+          }
+        },
+        "questions_of_all_days": {
+          "value": 734.8,
+          "low": 624.385,
+          "high": 858.2549999999998
+        },
+        "decided": 40061.8,
+        "events_per_question": 54.52068590092543,
+        "wrong": {
+          "value": 0.0007688121851739063,
+          "low": 0.00022346880800393378,
+          "high": 0.002510839661522098
+        },
+        "wrong_per_seed": [
+          0.0001065899219228822,
+          0.0006872852233676976,
+          0.0011802504753786636,
+          0.0006980427953929175,
+          0.004095112285336856
+        ],
+        "missed": 25.2,
+        "gain": 32330.4,
+        "net_per_1000_events": {
+          "value": 27.03720536754656,
+          "low": 1.6134685939556088,
+          "high": 68.4025668485241
+        },
+        "mean_share_found": 0.5721171361282835,
+        "families": {
+          "FTP-Patator": 0.9989425981873111,
+          "SSH-Patator": 0.9982438365417089,
+          "DoS Slowloris": 0.3113760041461518,
+          "DoS Slowhttptest": 0.4194252873563219,
+          "DoS Hulk": 0.18835474669964916,
+          "DoS GoldenEye": 0.9975683890577507,
+          "Heartbleed": 0.09090909090909091
+        },
+        "against_events": {
+          "difference": 0.019860683116101223,
+          "low": -0.003682313972744182,
+          "high": 0.04834231958630288,
+          "without_one_family": {
+            "difference": 7.780658586833504e-05,
+            "family": "DoS Hulk"
+          }
+        }
+      }
+    ],
+    "criteria": {
+      "fewer_answers": true,
+      "finds_no_less": true,
+      "stays": true
+    },
+    "sensitivity": {
+      "wrong_answers": 0.1,
+      "reviewers": {
+        "events": {
+          "questions": {
+            "monday": {
+              "value": 3602.0,
+              "low": 2925.195,
+              "high": 4480.045
+            },
+            "tuesday": {
+              "value": 3008.8,
+              "low": 2610.3450000000003,
+              "high": 3526.7499999999995
+            },
+            "wednesday": {
+              "value": 14795.8,
+              "low": 5695.355000000001,
+              "high": 27086.46499999998
+            }
+          },
+          "questions_of_all_days": {
+            "value": 21406.6,
+            "low": 12187.634999999998,
+            "high": 33698.68499999999
+          },
+          "decided": 21406.6,
+          "events_per_question": 1.0,
+          "wrong": {
+            "value": 0.09920304952678147,
+            "low": 0.09679961102839454,
+            "high": 0.1020688581516332
+          },
+          "wrong_per_seed": [
+            0.09956840742339232,
+            0.09765087259647409,
+            0.10075417755212698,
+            0.09989215421946616,
+            0.09812264000425464
+          ],
+          "missed": 977.6,
+          "gain": 7775.4,
+          "net_per_1000_events": {
+            "value": 2.9353654715169375,
+            "low": -2.568006449238886,
+            "high": 8.525019447535152
+          },
+          "mean_share_found": 0.5438123999924804,
+          "families": {
+            "FTP-Patator": 0.9998489425981874,
+            "SSH-Patator": 0.9997973657548126,
+            "DoS Slowloris": 0.29318476289194095,
+            "DoS Slowhttptest": 0.48724137931034484,
+            "DoS Hulk": 0.045365625867683064,
+            "DoS GoldenEye": 0.8903396326153032,
+            "Heartbleed": 0.09090909090909091
+          }
+        },
+        "questions": {
+          "questions": {
+            "monday": {
+              "value": 421.0,
+              "low": 369.595,
+              "high": 473.8
+            },
+            "tuesday": {
+              "value": 371.0,
+              "low": 299.795,
+              "high": 448.21
+            },
+            "wednesday": {
+              "value": 364.8,
+              "low": 255.59500000000003,
+              "high": 488.8149999999999
+            }
+          },
+          "questions_of_all_days": {
+            "value": 1156.8,
+            "low": 1012.99,
+            "high": 1305.61
+          },
+          "decided": 44724.8,
+          "events_per_question": 38.66251728907331,
+          "wrong": {
+            "value": 0.1940444674990162,
+            "low": 0.07974003512315851,
+            "high": 0.28304802805675905
+          },
+          "wrong_per_seed": [
+            0.14916547797568974,
+            0.07907552620718118,
+            0.06685026189319078,
+            0.30606243309421566,
+            0.17803310391900348
+          ],
+          "missed": 7693.4,
+          "gain": 25743.6,
+          "net_per_1000_events": {
+            "value": 21.432751510284042,
+            "low": 0.5510109138179494,
+            "high": 53.47979374247872
+          },
+          "mean_share_found": 0.5758729369583798,
+          "families": {
+            "FTP-Patator": 0.9989425981873111,
+            "SSH-Patator": 0.9995271867612294,
+            "DoS Slowloris": 0.35745011661052084,
+            "DoS Slowhttptest": 0.46310344827586203,
+            "DoS Hulk": 0.15273619910644418,
+            "DoS GoldenEye": 0.9684419188582002,
+            "Heartbleed": 0.09090909090909091
+          }
+        }
+      },
+      "variants": [
+        {
+          "setting": "range_factor",
+          "value": 2,
+          "questions": {
+            "monday": {
+              "value": 1108.6,
+              "low": 952.7950000000001,
+              "high": 1272.41
+            },
+            "tuesday": {
+              "value": 1076.0,
+              "low": 913.0,
+              "high": 1242.42
+            },
+            "wednesday": {
+              "value": 736.8,
+              "low": 462.18500000000006,
+              "high": 1114.8049999999998
+            }
+          },
+          "questions_of_all_days": {
+            "value": 2921.4,
+            "low": 2530.57,
+            "high": 3359.6649999999995
+          },
+          "decided": 47675.2,
+          "events_per_question": 16.319298966249058,
+          "wrong": {
+            "value": 2.9365372352921436e-05,
+            "low": 0.0,
+            "high": 0.0001821751378582489
+          },
+          "wrong_per_seed": [
+            0.0,
+            7.72499034376207e-05,
+            9.846396218983852e-05,
+            1.1643476742155207e-05,
+            0.00010623605651758207
+          ],
+          "missed": 0.8,
+          "gain": 35795.0,
+          "net_per_1000_events": {
+            "value": 29.580413646868664,
+            "low": 1.5645607177840786,
+            "high": 73.94585080106133
+          },
+          "mean_share_found": 0.5961088353888252,
+          "families": {
+            "FTP-Patator": 1.0,
+            "SSH-Patator": 1.0,
+            "DoS Slowloris": 0.3612853070743715,
+            "DoS Slowhttptest": 0.5128735632183907,
+            "DoS Hulk": 0.20777317818108387,
+            "DoS GoldenEye": 0.9999207083388397,
+            "Heartbleed": 0.09090909090909091
+          }
+        },
+        {
+          "setting": "range_factor",
+          "value": 16,
+          "questions": {
+            "monday": {
+              "value": 402.4,
+              "low": 337.19000000000005,
+              "high": 472.4
+            },
+            "tuesday": {
+              "value": 390.8,
+              "low": 321.795,
+              "high": 463.6199999999999
+            },
+            "wednesday": {
+              "value": 185.6,
+              "low": 136.19500000000002,
+              "high": 243.01499999999993
+            }
+          },
+          "questions_of_all_days": {
+            "value": 978.8,
+            "low": 870.8000000000002,
+            "high": 1092.435
+          },
+          "decided": 47675.2,
+          "events_per_question": 48.70780547609318,
+          "wrong": {
+            "value": 0.027561499479813404,
+            "low": 0.01374432166545953,
+            "high": 0.0646453673803138
+          },
+          "wrong_per_seed": [
+            0.026982838457404845,
+            0.04955581305523368,
+            0.019003544702638833,
+            0.02320544914711533,
+            0.029108679485817485
+          ],
+          "missed": 655.4,
+          "gain": 34482.4,
+          "net_per_1000_events": {
+            "value": 28.804096984136454,
+            "low": 1.2901797268607138,
+            "high": 72.72247565937543
+          },
+          "mean_share_found": 0.5920762637621388,
+          "families": {
+            "FTP-Patator": 0.9991440080563947,
+            "SSH-Patator": 0.9982438365417089,
+            "DoS Slowloris": 0.3612853070743715,
+            "DoS Slowhttptest": 0.5073563218390805,
+            "DoS Hulk": 0.2045636974026302,
+            "DoS GoldenEye": 0.9830315845116957,
+            "Heartbleed": 0.09090909090909091
+          }
+        },
+        {
+          "setting": "pause_minutes",
+          "value": 10,
+          "questions": {
+            "monday": {
+              "value": 1243.8,
+              "low": 1119.5800000000002,
+              "high": 1369.405
+            },
+            "tuesday": {
+              "value": 1218.2,
+              "low": 1093.9950000000001,
+              "high": 1340.405
+            },
+            "wednesday": {
+              "value": 629.2,
+              "low": 454.19500000000005,
+              "high": 857.805
+            }
+          },
+          "questions_of_all_days": {
+            "value": 3091.2,
+            "low": 2818.4000000000005,
+            "high": 3365.4100000000003
+          },
+          "decided": 47675.2,
+          "events_per_question": 15.42287784679089,
+          "wrong": {
+            "value": 0.00015941202134443064,
+            "low": 2.8544790518804852e-05,
+            "high": 0.0006243628759731894
+          },
+          "wrong_per_seed": [
+            6.860043675611401e-05,
+            0.0003476245654692932,
+            0.00019692792437967703,
+            8.150433719508645e-05,
+            0.0006374163391054924
+          ],
+          "missed": 6.6,
+          "gain": 35788.8,
+          "net_per_1000_events": {
+            "value": 29.546675358868363,
+            "low": 1.511502758928304,
+            "high": 73.90183194250119
+          },
+          "mean_share_found": 0.5959177750638437,
+          "families": {
+            "FTP-Patator": 1.0,
+            "SSH-Patator": 1.0,
+            "DoS Slowloris": 0.3612853070743715,
+            "DoS Slowhttptest": 0.5116091954022989,
+            "DoS Hulk": 0.2077529848297448,
+            "DoS GoldenEye": 0.9998678472313995,
+            "Heartbleed": 0.09090909090909091
+          }
+        },
+        {
+          "setting": "pause_minutes",
+          "value": 1440,
+          "questions": {
+            "monday": {
+              "value": 443.6,
+              "low": 349.19000000000005,
+              "high": 547.01
+            },
+            "tuesday": {
+              "value": 419.2,
+              "low": 315.375,
+              "high": 531.01
+            },
+            "wednesday": {
+              "value": 301.2,
+              "low": 174.39499999999998,
+              "high": 473.81499999999994
+            }
+          },
+          "questions_of_all_days": {
+            "value": 1164.0,
+            "low": 959.1450000000001,
+            "high": 1385.425
+          },
+          "decided": 47675.2,
+          "events_per_question": 40.95807560137457,
+          "wrong": {
+            "value": 0.0014472933516796994,
+            "low": 0.0006679789200698645,
+            "high": 0.004178558736922266
+          },
+          "wrong_per_seed": [
+            0.0004916364634188171,
+            0.002510621861722673,
+            0.003200078771169752,
+            0.0008499738021773302,
+            0.005258684797620312
+          ],
+          "missed": 49.4,
+          "gain": 35727.4,
+          "net_per_1000_events": {
+            "value": 29.818900330074037,
+            "low": 1.86946096103065,
+            "high": 74.18170968072369
+          },
+          "mean_share_found": 0.5957985292467156,
+          "families": {
+            "FTP-Patator": 1.0,
+            "SSH-Patator": 1.0,
+            "DoS Slowloris": 0.36118165327805124,
+            "DoS Slowhttptest": 0.512183908045977,
+            "DoS Hulk": 0.20753085796501503,
+            "DoS GoldenEye": 0.9987841945288753,
+            "Heartbleed": 0.09090909090909091
+          }
+        },
+        {
+          "setting": "ask_again_at",
+          "value": 100,
+          "questions": {
+            "monday": {
+              "value": 595.8,
+              "low": 510.7950000000001,
+              "high": 686.6249999999999
+            },
+            "tuesday": {
+              "value": 619.0,
+              "low": 517.0,
+              "high": 724.2149999999999
+            },
+            "wednesday": {
+              "value": 314.4,
+              "low": 218.8,
+              "high": 434.005
+            }
+          },
+          "questions_of_all_days": {
+            "value": 1529.2,
+            "low": 1357.59,
+            "high": 1699.235
+          },
+          "decided": 47675.2,
+          "events_per_question": 31.176562908710434,
+          "wrong": {
+            "value": 0.0031211195757962214,
+            "low": 0.000655788965073044,
+            "high": 0.00965403529589273
+          },
+          "wrong_per_seed": [
+            0.0019093788230451735,
+            0.010196987253765933,
+            0.006597085466719181,
+            0.0008616172789194853,
+            0.005577392967173058
+          ],
+          "missed": 145.6,
+          "gain": 35647.6,
+          "net_per_1000_events": {
+            "value": 29.690499933212305,
+            "low": 1.807713638824472,
+            "high": 74.00391462172911
+          },
+          "mean_share_found": 0.5949820966317654,
+          "families": {
+            "FTP-Patator": 1.0,
+            "SSH-Patator": 1.0,
+            "DoS Slowloris": 0.3610779994817309,
+            "DoS Slowhttptest": 0.5126436781609195,
+            "DoS Hulk": 0.20719514349900292,
+            "DoS GoldenEye": 0.9930487643716136,
+            "Heartbleed": 0.09090909090909091
+          }
+        },
+        {
+          "setting": "ask_again_at",
+          "value": null,
+          "questions": {
+            "monday": {
+              "value": 588.2,
+              "low": 502.19000000000005,
+              "high": 678.81
+            },
+            "tuesday": {
+              "value": 614.8,
+              "low": 512.195,
+              "high": 720.8149999999998
+            },
+            "wednesday": {
+              "value": 283.8,
+              "low": 201.79500000000002,
+              "high": 374.20000000000005
+            }
+          },
+          "questions_of_all_days": {
+            "value": 1486.8,
+            "low": 1323.0,
+            "high": 1647.625
+          },
+          "decided": 47675.2,
+          "events_per_question": 32.06564433683078,
+          "wrong": {
+            "value": 0.005105379736215055,
+            "low": 0.0007579970038818915,
+            "high": 0.014376134829819504
+          },
+          "wrong_per_seed": [
+            0.0058081703120176536,
+            0.0152954808806489,
+            0.006597085466719181,
+            0.0008616172789194853,
+            0.005577392967173058
+          ],
+          "missed": 240.2,
+          "gain": 35553.0,
+          "net_per_1000_events": {
+            "value": 29.618150795697698,
+            "low": 1.8125610007298438,
+            "high": 73.8553719375688
+          },
+          "mean_share_found": 0.5942568175635523,
+          "families": {
+            "FTP-Patator": 1.0,
+            "SSH-Patator": 1.0,
+            "DoS Slowloris": 0.3610779994817309,
+            "DoS Slowhttptest": 0.5126436781609195,
+            "DoS Hulk": 0.20682282858368878,
+            "DoS GoldenEye": 0.9883441258094358,
+            "Heartbleed": 0.09090909090909091
+          }
+        }
+      ]
+    },
+    "review_limit": [
+      {
+        "kind": "band",
+        "value": 0.003,
+        "questions": {
+          "monday": {
+            "value": 822.0,
+            "low": 681.57,
+            "high": 980.42
+          },
+          "tuesday": {
+            "value": 652.2,
+            "low": 547.59,
+            "high": 761.4050000000001
+          },
+          "wednesday": {
+            "value": 5366.8,
+            "low": 853.5850000000002,
+            "high": 15592.369999999974
+          }
+        },
+        "questions_of_all_days": {
+          "value": 6841.0,
+          "low": 2405.77,
+          "high": 17001.52499999998
+        },
+        "decided": 6841.0,
+        "events_per_question": 1.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 3909.0,
+        "net_per_1000_events": {
+          "value": 2.1345179818522286,
+          "low": -0.37731470814183254,
+          "high": 8.072584030998561
+        },
+        "mean_share_found": 0.5255370383580417,
+        "families": {
+          "FTP-Patator": 0.9997482376636455,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.2072039388442602,
+          "DoS Slowhttptest": 0.4552873563218391,
+          "DoS Hulk": 0.011579624908498875,
+          "DoS GoldenEye": 0.9867582925862297,
+          "Heartbleed": 0.01818181818181818
+        }
+      },
+      {
+        "kind": "evenly",
+        "value": 0.003,
+        "questions": {
+          "monday": {
+            "value": 822.0,
+            "low": 690.795,
+            "high": 960.6499999999997
+          },
+          "tuesday": {
+            "value": 652.2,
+            "low": 548.97,
+            "high": 753.1999999999999
+          },
+          "wednesday": {
+            "value": 5366.8,
+            "low": 1407.115,
+            "high": 11420.849999999995
+          }
+        },
+        "questions_of_all_days": {
+          "value": 6841.0,
+          "low": 2942.975,
+          "high": 12774.254999999994
+        },
+        "decided": 6841.0,
+        "events_per_question": 1.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 2183.6,
+        "net_per_1000_events": {
+          "value": 0.6850149411218148,
+          "low": -0.7447465877833294,
+          "high": 3.0220457666800074
+        },
+        "mean_share_found": 0.5577304560074112,
+        "families": {
+          "FTP-Patator": 0.999496475327291,
+          "SSH-Patator": 0.9997298210064167,
+          "DoS Slowloris": 0.1973568281938326,
+          "DoS Slowhttptest": 0.430919540229885,
+          "DoS Hulk": 0.015870712068051594,
+          "DoS GoldenEye": 0.6789216334082199,
+          "Heartbleed": 0.5818181818181818
+        }
+      },
+      {
+        "kind": "band",
+        "value": 0.005,
+        "questions": {
+          "monday": {
+            "value": 1732.8,
+            "low": 1451.135,
+            "high": 2116.84
+          },
+          "tuesday": {
+            "value": 1529.6,
+            "low": 1251.5449999999998,
+            "high": 1828.6200000000001
+          },
+          "wednesday": {
+            "value": 8817.8,
+            "low": 2536.705,
+            "high": 19830.15499999999
+          }
+        },
+        "questions_of_all_days": {
+          "value": 12080.2,
+          "low": 5884.505,
+          "high": 23130.934999999998
+        },
+        "decided": 12080.2,
+        "events_per_question": 1.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 5956.4,
+        "net_per_1000_events": {
+          "value": 2.9742451520113176,
+          "low": -0.888540403137732,
+          "high": 9.10099829503586
+        },
+        "mean_share_found": 0.5341031204548007,
+        "families": {
+          "FTP-Patator": 0.9999496475327291,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.2153925887535631,
+          "DoS Slowhttptest": 0.4564367816091954,
+          "DoS Hulk": 0.024211828255546863,
+          "DoS GoldenEye": 0.9881855424871151,
+          "Heartbleed": 0.05454545454545454
+        }
+      },
+      {
+        "kind": "evenly",
+        "value": 0.005,
+        "questions": {
+          "monday": {
+            "value": 1732.8,
+            "low": 1487.5800000000002,
+            "high": 1991.4450000000002
+          },
+          "tuesday": {
+            "value": 1529.6,
+            "low": 1257.945,
+            "high": 1803.625
+          },
+          "wednesday": {
+            "value": 8817.8,
+            "low": 3970.1850000000004,
+            "high": 15525.739999999994
+          }
+        },
+        "questions_of_all_days": {
+          "value": 12080.2,
+          "low": 7200.555,
+          "high": 18716.454999999987
+        },
+        "decided": 12080.2,
+        "events_per_question": 1.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 3485.4,
+        "net_per_1000_events": {
+          "value": 0.8983659276895072,
+          "low": -1.4456851981112337,
+          "high": 3.8992002227069817
+        },
+        "mean_share_found": 0.5954404644538147,
+        "families": {
+          "FTP-Patator": 0.9998992950654582,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.20409432495465146,
+          "DoS Slowhttptest": 0.43643678160919536,
+          "DoS Hulk": 0.023492440114092433,
+          "DoS GoldenEye": 0.6859785912514867,
+          "Heartbleed": 0.8181818181818181
+        }
+      },
+      {
+        "kind": "band",
+        "value": 0.01,
+        "questions": {
+          "monday": {
+            "value": 3602.0,
+            "low": 2925.195,
+            "high": 4480.045
+          },
+          "tuesday": {
+            "value": 3008.8,
+            "low": 2610.3450000000003,
+            "high": 3526.7499999999995
+          },
+          "wednesday": {
+            "value": 14795.8,
+            "low": 5695.355000000001,
+            "high": 27086.46499999998
+          }
+        },
+        "questions_of_all_days": {
+          "value": 21406.6,
+          "low": 12187.634999999998,
+          "high": 33698.68499999999
+        },
+        "decided": 21406.6,
+        "events_per_question": 1.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 9899.0,
+        "net_per_1000_events": {
+          "value": 4.71939506308707,
+          "low": -1.398680448554002,
+          "high": 10.830257042430365
+        },
+        "mean_share_found": 0.5522564530121823,
+        "families": {
+          "FTP-Patator": 1.0,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.3080590826639026,
+          "DoS Slowhttptest": 0.501264367816092,
+          "DoS Hulk": 0.04979680440215059,
+          "DoS GoldenEye": 0.9157658252940399,
+          "Heartbleed": 0.09090909090909091
+        }
+      },
+      {
+        "kind": "evenly",
+        "value": 0.01,
+        "questions": {
+          "monday": {
+            "value": 3602.0,
+            "low": 3192.1850000000004,
+            "high": 3978.6200000000003
+          },
+          "tuesday": {
+            "value": 3008.8,
+            "low": 2532.7599999999998,
+            "high": 3501.4049999999997
+          },
+          "wednesday": {
+            "value": 14795.8,
+            "low": 9373.08,
+            "high": 22460.805000000004
+          }
+        },
+        "questions_of_all_days": {
+          "value": 21406.6,
+          "low": 15918.660000000002,
+          "high": 29120.199999999997
+        },
+        "decided": 21406.6,
+        "events_per_question": 1.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 5984.0,
+        "net_per_1000_events": {
+          "value": 1.4304160411445817,
+          "low": -2.585199982984698,
+          "high": 5.665532872918028
+        },
+        "mean_share_found": 0.6391517872617568,
+        "families": {
+          "FTP-Patator": 1.0,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.2374190204716248,
+          "DoS Slowhttptest": 0.49816091954022984,
+          "DoS Hulk": 0.03701567508897695,
+          "DoS GoldenEye": 0.7014668957314656,
+          "Heartbleed": 1.0
+        }
+      },
+      {
+        "kind": "band",
+        "value": 0.02,
+        "questions": {
+          "monday": {
+            "value": 8372.4,
+            "low": 6662.14,
+            "high": 10579.204999999998
+          },
+          "tuesday": {
+            "value": 7011.0,
+            "low": 6289.335000000001,
+            "high": 7714.86
+          },
+          "wednesday": {
+            "value": 17369.6,
+            "low": 7132.080000000001,
+            "high": 31496.934999999976
+          }
+        },
+        "questions_of_all_days": {
+          "value": 32753.0,
+          "low": 22126.29,
+          "high": 47334.36999999999
+        },
+        "decided": 32753.0,
+        "events_per_question": 1.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 10916.4,
+        "net_per_1000_events": {
+          "value": 3.667694665133209,
+          "low": -3.253218820973794,
+          "high": 10.785433095166686
+        },
+        "mean_share_found": 0.593188932573423,
+        "families": {
+          "FTP-Patator": 1.0,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.3868359678673231,
+          "DoS Slowhttptest": 0.5042528735632184,
+          "DoS Hulk": 0.06243026983365727,
+          "DoS GoldenEye": 0.7442579622043082,
+          "Heartbleed": 0.4545454545454545
+        }
+      },
+      {
+        "kind": "evenly",
+        "value": 0.02,
+        "questions": {
+          "monday": {
+            "value": 8372.4,
+            "low": 7223.109999999999,
+            "high": 9744.109999999997
+          },
+          "tuesday": {
+            "value": 7011.0,
+            "low": 5963.110000000001,
+            "high": 8032.639999999999
+          },
+          "wednesday": {
+            "value": 17369.6,
+            "low": 11126.005000000001,
+            "high": 26483.479999999967
+          }
+        },
+        "questions_of_all_days": {
+          "value": 32753.0,
+          "low": 26203.790000000005,
+          "high": 42172.72
+        },
+        "decided": 32753.0,
+        "events_per_question": 1.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 7035.6,
+        "net_per_1000_events": {
+          "value": 0.4074469541870005,
+          "low": -4.499556807456178,
+          "high": 5.594527095672737
+        },
+        "mean_share_found": 0.6466044453329183,
+        "families": {
+          "FTP-Patator": 1.0,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.2579942990412024,
+          "DoS Slowhttptest": 0.5154022988505746,
+          "DoS Hulk": 0.042539818764671736,
+          "DoS GoldenEye": 0.7102947006739792,
+          "Heartbleed": 1.0
+        }
+      },
+      {
+        "kind": "band",
+        "value": 0.05,
+        "questions": {
+          "monday": {
+            "value": 16434.6,
+            "low": 14379.055000000002,
+            "high": 18562.879999999997
+          },
+          "tuesday": {
+            "value": 14552.8,
+            "low": 12675.970000000001,
+            "high": 16582.909999999996
+          },
+          "wednesday": {
+            "value": 19671.8,
+            "low": 9973.915,
+            "high": 33575.91499999999
+          }
+        },
+        "questions_of_all_days": {
+          "value": 50659.2,
+          "low": 40531.66,
+          "high": 64689.44499999999
+        },
+        "decided": 50659.2,
+        "events_per_question": 1.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 10509.4,
+        "net_per_1000_events": {
+          "value": 0.31718695262442,
+          "low": -6.73088478821306,
+          "high": 7.738607760636127
+        },
+        "mean_share_found": 0.6828177461661881,
+        "families": {
+          "FTP-Patator": 0.9997482376636455,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.4632806426535372,
+          "DoS Slowhttptest": 0.530919540229885,
+          "DoS Hulk": 0.058486255900244845,
+          "DoS GoldenEye": 0.7272895467160037,
+          "Heartbleed": 1.0
+        }
+      },
+      {
+        "kind": "evenly",
+        "value": 0.05,
+        "questions": {
+          "monday": {
+            "value": 16434.6,
+            "low": 14765.005000000001,
+            "high": 18123.030000000002
+          },
+          "tuesday": {
+            "value": 14552.8,
+            "low": 12356.81,
+            "high": 16728.910000000003
+          },
+          "wednesday": {
+            "value": 19671.8,
+            "low": 12504.895,
+            "high": 29898.549999999996
+          }
+        },
+        "questions_of_all_days": {
+          "value": 50659.2,
+          "low": 42976.84,
+          "high": 61423.024999999994
+        },
+        "decided": 50659.2,
+        "events_per_question": 1.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 7996.2,
+        "net_per_1000_events": {
+          "value": -1.7941443571957236,
+          "low": -7.753957262127763,
+          "high": 4.575328245999313
+        },
+        "mean_share_found": 0.6519789017206312,
+        "families": {
+          "FTP-Patator": 1.0,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.2799689038611039,
+          "DoS Slowhttptest": 0.5194252873563218,
+          "DoS Hulk": 0.047714365045308835,
+          "DoS GoldenEye": 0.7167437557816836,
+          "Heartbleed": 1.0
+        }
+      },
+      {
+        "kind": "newest",
+        "value": 0.01,
+        "questions": {
+          "monday": {
+            "value": 4007.4,
+            "low": 3345.15,
+            "high": 4758.69
+          },
+          "tuesday": {
+            "value": 3207.0,
+            "low": 2640.185,
+            "high": 3823.835
+          },
+          "wednesday": {
+            "value": 5662.0,
+            "low": 3221.3450000000003,
+            "high": 9622.195
+          }
+        },
+        "questions_of_all_days": {
+          "value": 12876.4,
+          "low": 10186.265000000001,
+          "high": 16835.154999999995
+        },
+        "decided": 12876.4,
+        "events_per_question": 1.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 2277.2,
+        "net_per_1000_events": {
+          "value": -0.2504160579465177,
+          "low": -1.9434985430901424,
+          "high": 2.0735939135131023
+        },
+        "mean_share_found": 0.5939796989653753,
+        "families": {
+          "FTP-Patator": 1.0,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.19279606115573983,
+          "DoS Slowhttptest": 0.3650574712643678,
+          "DoS Hulk": 0.012056692833884445,
+          "DoS GoldenEye": 0.7879476675036342,
+          "Heartbleed": 0.8
+        }
+      },
+      {
+        "kind": "newest",
+        "value": 0.05,
+        "questions": {
+          "monday": {
+            "value": 17641.8,
+            "low": 15456.805,
+            "high": 20168.404999999995
+          },
+          "tuesday": {
+            "value": 13943.8,
+            "low": 11698.36,
+            "high": 16238.94
+          },
+          "wednesday": {
+            "value": 18179.8,
+            "low": 9152.245,
+            "high": 30582.19
+          }
+        },
+        "questions_of_all_days": {
+          "value": 49765.4,
+          "low": 40038.105,
+          "high": 62565.19999999998
+        },
+        "decided": 49765.4,
+        "events_per_question": 1.0,
+        "wrong": {
+          "value": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "wrong_per_seed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "missed": 0.0,
+        "gain": 9376.2,
+        "net_per_1000_events": {
+          "value": -0.4846350493430856,
+          "low": -7.134192897208452,
+          "high": 6.515454739033716
+        },
+        "mean_share_found": 0.6732462145935966,
+        "families": {
+          "FTP-Patator": 1.0,
+          "SSH-Patator": 1.0,
+          "DoS Slowloris": 0.26981083182171545,
+          "DoS Slowhttptest": 0.5451724137931035,
+          "DoS Hulk": 0.05013882929045611,
+          "DoS GoldenEye": 0.847601427249901,
+          "Heartbleed": 1.0
+        }
+      }
+    ],
+    "configs": {
+      "source": "f24d7dee086912d657e5b454700cacdcede318807d71a78782e8d045b88f9add",
+      "model": "53d025de338ba67092717b0b3c4fb63f4ab50a29e96e5fff18b6e893a4c1f119",
+      "hold": "dd3d32c2102944cd8270da7392a7a5cc593ce4b40423678a577a9cea6116f821"
+    }
+  },
+  "notes": "Monday to Wednesday are tuning days: the grouping rule and its values were found on them, so this is not a test. Reviewers answer at once and are right about the event that asks, unless stated otherwise. Attacks without an effect on their target count as normal events."
+}

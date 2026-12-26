@@ -18,6 +18,7 @@ Kyoto 2006+ (AnoShift subsets), which shifts naturally over ten years (gradual d
 |---|---|---|
 | Default retraining strategy with segment hold on unused injected breaks | 360 injected breaks with unused seeds: 63.0 [55.2, 71.4] wrong decisions per 1,000 events in the 30 days after a break; compared with no hold -7.4 [-8.3, -6.6], fewer; compared with the recovery policy -1.7 [-3.3, +0.0], no clear difference; 10.3 days to a useful action on harmful breaks (30 if none) | `results/e8_default_strategy.json` |
 | Unknown attacks found with a detector that learned normal traffic only | 8 attacks on days that had been seen before: 61% of their events found on average, classifier alone 51%; compared with the same reviews nearest the threshold +2.2 [-1.5, +6.4] points at the same time and +4.6 [+1.0, +8.3] spread evenly; not every criterion met | `results/e9_unknown_attacks.json` |
+| Work of reviewers with one answer per group of near-identical events | tuning days, not a test: 386 answers a day instead of 7,136, 0.10% of the events decided wrongly; share of an unknown attack found 59% instead of 55% | `results/e10_review_groups.json` |
 | Recovery policy versus monthly retraining | Kyoto 2011 to 2015: ROC-AUC -0.0017 [-0.0030, +0.0025], tie; recall at 1% false alarms -0.0044 [-0.0123, +0.0025], tie; 28 model changes instead of 60 | `results/e6_recovery.json` |
 | Recovery policy versus error-triggered retraining | Kyoto 2011 to 2015: ROC-AUC -0.0024 [-0.0058, -0.0002], worse, within margin; recall at 1% false alarms -0.0068 [-0.0160, -0.0017], worse, within margin; 28 model changes instead of 63 | `results/e6_recovery.json` |
 | Named cause of a break and time to a useful action, injected breaks | Cause of 86% of 360 breaks named rightly; mean days to a useful action on the 264 harmful ones (30 if none): 10.7 with the segment hold, 19.1 without | `results/e7_injected_breaks.json` |
@@ -781,7 +782,90 @@ limit in questions with the one in events. It uses Monday to Wednesday only. The
 on these days, so this is not a test. The rules for the choice are fixed in `docs/review-groups.md`.
 Reproduce with `make eval-e10`.
 
+The way in use, same sizes, needs one question for 28 events and decides 0.096% of them wrongly. That is
+only just inside the limit of 0.1%, and the interval reaches 0.28%. Grouping by addresses fails, because
+normal traffic and attacks pass between the same hosts.
+
+Both conditions for the limit in questions hold, so it stays (D-049): 386 answers a day instead of 7,136,
+and 59% of an unknown attack found instead of 55%, a difference of 3.9 points [+0.8, +7.4]. The price is
+that a mistake counts for a whole group. With reviewers who are wrong about one question in ten, 19% of
+the events are decided wrongly, against 10% when every event has an answer of its own.
+
 <!-- results:e10_review_groups:start -->
+**Tuning days, not a test.** 1,190,339 events of Monday to Wednesday, each day reviewed by models of the other two, mean over 5 seeds. 47,675 events lie just below the threshold. Reviewers are right about the event that asks. Questions per day without a limit, with a 95% interval over blocks of time and seeds, and what a shared answer spoils:
+
+| Near-identical events have in common | Monday | Tuesday | Wednesday | Events per question | Decided wrongly | Attacks answered as normal |
+|---|---|---|---|---|---|---|
+| Every event alone | 3,614 [2,939, 4,488] | 3,023 [2,617, 3,553] | 41,039 [6,877, 108,169] | 1.0 | 0.00% [0.00%, 0.00%] | 0 |
+| Same score | 1,322 [1,181, 1,465] | 1,245 [1,085, 1,401] | 895 [655, 1,200] | 13.8 | 0.58% [0.09%, 2.51%] | 91 |
+| Same addresses | 1,231 [1,054, 1,420] | 1,009 [866, 1,158] | 266 [189, 366] | 19.0 | 12.19% [3.34%, 35.52%] | 4,763 |
+| Same sizes (in use) | 651 [562, 749] | 664 [556, 773] | 390 [258, 570] | 28.0 | 0.10% [0.03%, 0.28%] | 40 |
+| Sizes and addresses | 1,699 [1,456, 1,951] | 1,505 [1,322, 1,688] | 618 [445, 838] | 12.5 | 0.01% [0.00%, 0.03%] | 4 |
+
+Chosen: same sizes, with the fewest questions among the ways that decide at most 0.1% of these events wrongly.
+
+What a limit on the work of a day leaves. With a limit in questions a day begins with room for 50, and its events bring more:
+
+| Limit | Answers a day (Monday / Tuesday / Wednesday) | Events decided | Mean share of an unknown attack found | Difference to the limit in events (points) | Net missed attacks avoided per 1,000 events | Decided wrongly |
+|---|---|---|---|---|---|---|
+| Classifier alone | 0 / 0 / 0 | 0 | 46% |  | +0.00 [+0.00, +0.00] | 0.00% |
+| 5% of the events, each alone | 3,602 / 3,009 / 14,796 | 21,407 | 55% |  | +4.72 [-1.40, +10.83] | 0.00% |
+| One question per 500 events | 642 / 633 / 390 | 47,591 | 60% | +4.4 [+1.0, +8.3] | +29.75 [+1.79, +74.13] | 0.10% |
+| One question per 1,000 events | 421 / 371 / 365 | 44,725 | 59% | +3.9 [+0.8, +7.4] | +28.69 [+1.85, +72.55] | 0.10% |
+| One question per 2,000 events | 235 / 210 / 289 | 40,062 | 57% | +2.0 [-0.4, +4.8] | +27.04 [+1.61, +68.40] | 0.08% |
+
+One question per 1,000 events, compared with the limit in events:
+
+- needs fewer answers on every day: yes
+- finds no less of the unknown attacks: yes
+
+| Attack (events) | Classifier alone | 5% of the events, each alone | One question per 1,000 events |
+|---|---|---|---|
+| FTP-Patator (3,972) | 100% | 100% | 100% |
+| SSH-Patator (2,961) | 100% | 100% | 100% |
+| DoS Slowloris (3,859) | 16% | 31% | 36% |
+| DoS Slowhttptest (1,740) | 35% | 50% | 49% |
+| DoS Hulk (158,468) | 0% | 5% | 20% |
+| DoS GoldenEye (7,567) | 66% | 92% | 100% |
+| Heartbleed (11) | 2% | 9% | 9% |
+
+Reviewers who are always right / wrong 10% of the time:
+
+| Limit | Mean share found | Decided wrongly |
+|---|---|---|
+| 5% of the events, each alone | 55% / 54% | 0.00% / 9.92% |
+| One question per 1,000 events | 59% / 58% | 0.10% / 19.40% |
+
+Other values of the rule, one at a time and without a limit:
+
+| Rule | Questions on all days | Decided wrongly |
+|---|---|---|
+| In use | 1,705 | 0.10% |
+| A range spans a factor of 2 | 2,921 | 0.00% |
+| A range spans a factor of 16 | 979 | 2.76% |
+| A pause of 10 minutes ends a group | 3,091 | 0.02% |
+| A pause of 1440 minutes ends a group | 1,164 | 0.14% |
+| Asks again at 100 times the size | 1,529 | 0.31% |
+| Never asks again | 1,487 | 0.51% |
+
+Which events near the threshold go to review, when at most 5% of a day do:
+
+| Events that go to review, each alone | Share of events | Attacks among them | Net missed attacks avoided per 1,000 events | Mean share of an unknown attack found |
+|---|---|---|---|---|
+| Up to the score that 0.3% of normal events reach | 0.57% | 57% | +2.13 [-0.38, +8.07] | 53% |
+| As many reviews, nearest the threshold and spread evenly | 0.57% | 32% | +0.69 [-0.74, +3.02] | 56% |
+| Up to the score that 0.5% of normal events reach | 1.01% | 49% | +2.97 [-0.89, +9.10] | 53% |
+| As many reviews, nearest the threshold and spread evenly | 1.01% | 29% | +0.90 [-1.45, +3.90] | 60% |
+| Up to the score that 1.0% of normal events reach | 1.80% | 46% | +4.72 [-1.40, +10.83] | 55% |
+| As many reviews, nearest the threshold and spread evenly | 1.80% | 28% | +1.43 [-2.59, +5.67] | 64% |
+| Up to the score that 2.0% of normal events reach | 2.75% | 33% | +3.67 [-3.25, +10.79] | 59% |
+| As many reviews, nearest the threshold and spread evenly | 2.75% | 21% | +0.41 [-4.50, +5.59] | 65% |
+| Up to the score that 5.0% of normal events reach | 4.26% | 21% | +0.32 [-6.73, +7.74] | 68% |
+| As many reviews, nearest the threshold and spread evenly | 4.26% | 16% | -1.79 [-7.75, +4.58] | 65% |
+| The highest 1% of the last ten minutes | 1.08% | 18% | -0.25 [-1.94, +2.07] | 59% |
+| The highest 5% of the last ten minutes | 4.18% | 19% | -0.48 [-7.13, +6.52] | 67% |
+
+_Source: `results/e10_review_groups.json`, run `2026-12-26T17-27-04Z_e10_review_groups`, git `c56291e`, hardware: Apple M4, 10 logical CPUs, 16 GB._
 <!-- results:e10_review_groups:end -->
 
 ## Design decisions
