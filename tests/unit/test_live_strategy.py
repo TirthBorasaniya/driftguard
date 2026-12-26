@@ -267,6 +267,15 @@ def test_the_synthetic_break_is_held_reviewed_and_repaired(tmp_path):
             alarms.setdefault((row.event_time - broke) // DAY_MS, []).append(row.decision)
     share = {day: float(np.mean(values)) for day, values in alarms.items()}
     assert share[-1] < 0.05 < 0.4 < share[0] and share[6] < 0.05
+    # what reviewers are told comes from the training and the newest labels of the serving model
+    state = stack.service.log.load_state()
+    serving, about = stack.registry.get_alias(stack.name, CHAMPION), state["about"]
+    assert about["review_threshold"] == serving.review_threshold < serving.threshold
+    assert set(about["usual"]) == set(stack.features)
+    assert all(low <= high for low, high in about["usual"].values())
+    errors = state["errors"]
+    assert errors["false_alarms"]["n"] > 100 and errors["false_alarms"]["value"] < 0.05
+    assert errors["missed"]["n"] > 10
 
 
 def test_the_scenario_driver_sees_a_break_and_the_recovery(tmp_path):

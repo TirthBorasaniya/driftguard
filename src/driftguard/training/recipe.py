@@ -39,6 +39,8 @@ from driftguard.training.window import data_hash, epoch_ms
 # ============= Constants =============
 
 logger = get_logger("training.recipe")
+# the middle 90% of the normal events is their usual range
+USUAL = (0.05, 0.95)
 
 
 # ============= Training =============
@@ -108,6 +110,7 @@ def train_recipe(
         reference = reference.sample(reference_max_rows, random_state=seed)
     reference = reference.reset_index(drop=True)
     normal = label == NORMAL
+    usual = np.quantile(x[normal & ~held], USUAL, axis=0).T.tolist()
     detector = (
         {}
         if novelty is None
@@ -129,6 +132,8 @@ def train_recipe(
             "normal": point["normal"].as_dict(),
             "attack": point["attack"].as_dict(),
             "segments": segmenter.names,
+            # what normal traffic looks like, so that a reviewer can compare
+            "usual": dict(zip(features, usual, strict=True)),
         },
         detector=detector,
     )

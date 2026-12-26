@@ -32,6 +32,7 @@ from driftguard.recovery.held import publish_held
 from driftguard.recovery.hold import CONFIRM, HOLD, RELEASE, SegmentHold
 from driftguard.recovery.model import Model
 from driftguard.recovery.parts import BANDS, part_name, part_of
+from driftguard.recovery.quality import ATTACK, NORMAL, Rate
 from driftguard.recovery.segments import Segmenter
 from driftguard.recovery.strategies import LABEL_DRIVEN
 from driftguard.serving import admin
@@ -143,6 +144,12 @@ class LiveHost:
     def first_traffic(self, version: str) -> list[list[int]]:
         """Reference days that a model brought from its training, empty for retrained models."""
         return self._loaded(version)[1].get("traffic", [])
+
+    def about(self, version: str) -> dict[str, Any]:
+        """What reviewers are told about a model: its review limit and its usual inputs."""
+        ref = self.registry.get_version(model_name(self.dataset), version)
+        usual = self._loaded(version)[1].get("usual", {})
+        return {"review_threshold": ref.review_threshold, "usual": usual}
 
     def load(self, saved: dict[str, Any]) -> Model:
         """A model as a saved strategy knew it, with its own threshold and error tables."""
@@ -293,6 +300,7 @@ class StrategyService:
         self.poll_s = poll_s
         self.edges = [float(edge) for edge in hold_config["band_edges"]]
         self.queue = ReviewQueue(self.log.engine, dataset)
+        self.errors: dict[str, dict[str, float | int]] = {}
         self.keeper = None
         for kind in KINDS:
             # present from the start; `increase()` does not see the first count of a new series
@@ -318,6 +326,7 @@ class StrategyService:
             self.hold = SegmentHold(self.hold_config, len(self.log.segments))
             self.hold.restore(saved["hold"])
             self.now_ms, self.applied = saved["now_ms"], tuple(saved["applied"])
+            self.errors = saved.get("errors", {})
             self.keeper = keeper
             return True
         champion = self.registry.get_alias(self.name, CHAMPION)
@@ -359,12 +368,13 @@ class StrategyService:
         actions = self.keeper.step(day_ms)
         verdicts = self.log.new_verdicts(self.edges)
         seen = len(self.hold.events)
+        rows = self.host.read(before_ms, day_ms)
+        self.errors = self._error_rates(rows)
         if self.host.o_deployed:
             # answers about another model say nothing about this one
             self.hold.reset(day_ms, self._reference(self.keeper.model, day_ms))
         else:
             self._count_reviews()
-            rows = self.host.read(before_ms, day_ms)
             part = part_of(rows.segment, rows.score, rows.threshold, self.edges)
             wrong = (rows.decision != rows.label).astype(np.int64)
             self.hold.step(
@@ -382,6 +392,24 @@ class StrategyService:
             logger.info("strategy_action", **{k: action[k] for k in ("kind", "reason")})
         STRATEGY_DAY.labels(dataset=self.dataset).set(day_ms / 1000)
         return taken
+
+    def _error_rates(self, rows: LabelledBy) -> dict[str, dict[str, float | int]]:
+        """
+        Error rates of the serving model on newly labelled events, with the limits of the strategy.
+
+        A class without a labelled event is left out.
+        """
+        model, limits, rates = self.keeper.model, self.policy["limits"], {}
+        own = rows.take((rows.model == model.version) & (rows.threshold == model.threshold))
+        for name, label, limit in (
+            ("false_alarms", NORMAL, float(limits["false_alarm_rate"])),
+            ("missed", ATTACK, 1 - model.recall + float(limits["recall_drop"])),
+        ):
+            decision = own.decision[own.label == label]
+            if len(decision):
+                rate = Rate(int((decision != label).sum()), len(decision))
+                rates[name] = {**rate.as_dict(), "limit": limit}
+        return rates
 
     def _count_reviews(self) -> None:
         """Tell every open hold how many of its events have gone to review."""
@@ -405,6 +433,9 @@ class StrategyService:
             "applied": list(self.applied),
             "keeper": self.keeper.state(),
             "hold": self.hold.state(),
+            # only for people who look at the state
+            "errors": self.errors,
+            "about": self.host.about(self.keeper.model.version),
         }
         self.log.save_step(now_ms, state, taken, used)
 

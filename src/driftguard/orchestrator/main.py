@@ -6,6 +6,10 @@ import signal
 import threading
 import time
 from collections.abc import Iterator
+from typing import Any
+
+from confluent_kafka import KafkaException
+from sqlalchemy.exc import SQLAlchemyError
 
 from driftguard.common.config import load_config
 from driftguard.common.logging import configure_logging, get_logger
@@ -23,6 +27,8 @@ from driftguard.recovery.strategies import DRIFT_SIGNALS, source_policy, strateg
 # ============= Constants =============
 
 logger = get_logger("orchestrator")
+# pause before a drift event is stored again after the database has refused it
+RETRY_S = 5.0
 
 
 # ============= Prefect adapters =============
@@ -169,7 +175,9 @@ class OrchestratorService:
     Consumes `drift.events` and records them.
 
     With the drift-signal strategy an event also submits a retraining run. A label-driven strategy
-    runs beside this service, and drift events are then only a record of what the monitor saw.
+    runs beside this service, and drift events are then only a record of what the monitor saw. They
+    go to the decision log as well, which such a strategy needs anyway, and the review API shows
+    them.
     """
 
     def __init__(self, strategy: str = DRIFT_SIGNALS):
@@ -192,7 +200,42 @@ class OrchestratorService:
         )
         self.consumer.subscribe([topic_name("drift")])
         self.serde = TopicSerde(registry_client(self.settings.schema_registry_url), "drift")
+        self.log = self._decision_log()
         self._running = True
+
+    def _decision_log(self):
+        """The decision log; None for the drift-signal strategy, which must not wait for one."""
+        from driftguard.decisions.live import LiveLog
+        from driftguard.decisions.tables import connect
+
+        if self.strategy == DRIFT_SIGNALS:
+            return None
+        url = self.settings.decision_log_url.get_secret_value()
+        return LiveLog(connect(url), self.settings.dataset, [])
+
+    def _keep(self, event: dict[str, Any]) -> None:
+        """Store a drift event of this source; while the database is down it waits here."""
+        if self.log is None or event["dataset"] != self.log.source:
+            return
+        while self._running:
+            try:
+                self.log.add_drift_event(event)
+                return
+            except SQLAlchemyError as exc:
+                logger.error("drift_event_not_stored", error=type(exc).__name__)
+                time.sleep(RETRY_S)
+
+    def _commit(self, message) -> None:
+        """
+        Mark a message as handled.
+
+        After a wait longer than the poll interval the group has dropped this consumer. It joins
+        again, and the message arrives once more.
+        """
+        try:
+            self.consumer.commit(message=message, asynchronous=False)
+        except KafkaException as exc:
+            logger.warning("drift_commit_refused", error=str(exc))
 
     def healthy(self) -> bool:
         """Liveness for `/healthz`."""
@@ -216,8 +259,9 @@ class OrchestratorService:
                 except Exception as exc:  # noqa: BLE001
                     # a poison drift record would otherwise crash-loop the service; skip it
                     logger.error("drift_event_undecodable", error=type(exc).__name__)
-                    self.consumer.commit(message=message, asynchronous=False)
+                    self._commit(message)
                     continue
+                self._keep(event)
                 if self.strategy == DRIFT_SIGNALS:
                     outcome = handle_drift_event(event, self.store, self.redis, self._submit)
                 else:
@@ -229,7 +273,7 @@ class OrchestratorService:
                     status=outcome.status,
                     flow_run_id=outcome.flow_run_id,
                 )
-                self.consumer.commit(message=message, asynchronous=False)
+                self._commit(message)
             if time.monotonic() - last_reconcile >= float(self.config["status_poll_s"]):
                 reconcile_runs(
                     self.store,

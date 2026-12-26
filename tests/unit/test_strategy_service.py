@@ -9,8 +9,10 @@ import fakeredis
 import numpy as np
 import pandas as pd
 import pytest
+from confluent_kafka import KafkaError, KafkaException
 from prometheus_client import REGISTRY
 from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
 
 from driftguard.common.clock import DAY_MS
 from driftguard.common.config import load_config
@@ -18,10 +20,12 @@ from driftguard.common.mlflow_client import CHALLENGER, CHAMPION, PREVIOUS, mode
 from driftguard.common.settings import REPO_ROOT
 from driftguard.data.registry import dataset_config
 from driftguard.decisions.live import LiveLog
+from driftguard.decisions.log import LabelledBy
 from driftguard.decisions.tables import migrate
 from driftguard.features.offline import OfflineStore
+from driftguard.orchestrator import main as orchestrator
 from driftguard.orchestrator.runs import SUBMIT_ATTEMPTS, Stopped, TrainingRuns
-from driftguard.orchestrator.strategy import KINDS, REPLACED, labels_stored
+from driftguard.orchestrator.strategy import KINDS, REPLACED, StrategyService, labels_stored
 from driftguard.orchestrator.triggers import PAUSE_KEY, SIGNAL_ONLY, TriggerStore, note_drift_event
 from driftguard.recovery.controller import PROMOTE, RETRAIN
 from driftguard.recovery.segments import Segmenter
@@ -169,6 +173,75 @@ def test_drift_events_are_only_recorded_when_labels_decide(tmp_path):
     outcome = note_drift_event({"dataset": DATASET, "window_id": "2014-08"}, store)
     assert outcome.status == SIGNAL_ONLY and outcome.flow_run_id is None
     assert store.all()[0]["status"] == SIGNAL_ONLY and store.active() == []
+
+
+def test_a_drift_event_waits_until_the_database_takes_it(tmp_path, monkeypatch):
+    engine = create_engine(f"sqlite:///{tmp_path / 'log.db'}")
+    migrate(engine)
+    service = object.__new__(orchestrator.OrchestratorService)
+    service.log, service._running = LiveLog(engine, DATASET, []), True
+    store = service.log.add_drift_event
+    failures = [OperationalError("insert", {}, Exception("down"))] * 2
+
+    def flaky(event):
+        if failures:
+            raise failures.pop()
+        store(event)
+
+    monkeypatch.setattr(service.log, "add_drift_event", flaky)
+    monkeypatch.setattr(orchestrator, "RETRY_S", 0.0)
+    event = {"window_id": "w1", "detected_at": 3, "severity": "LOW", "signals": {"psi": 0.3}}
+    service._keep({**event, "dataset": "cicids2017"})
+    assert len(failures) == 2  # the event of another source is not ours
+    for _ in range(2):  # the topic may deliver it twice
+        service._keep({**event, "dataset": DATASET})
+    assert not failures and service.log.drift_events() == [{"source": DATASET, **event}]
+
+
+def test_a_refused_commit_does_not_stop_the_drift_events(tmp_path):
+    service, commits = object.__new__(orchestrator.OrchestratorService), []
+
+    def commit(message, asynchronous):
+        commits.append(message)
+        if len(commits) == 1:  # the group dropped the consumer while it waited for the database
+            raise KafkaException(KafkaError(KafkaError.UNKNOWN_MEMBER_ID))
+        service.stop()
+
+    message = SimpleNamespace(error=lambda: None, value=lambda: b"")
+    service.consumer = SimpleNamespace(poll=lambda _: message, commit=commit, close=lambda: None)
+    event = {"dataset": DATASET, "window_id": "w1"}
+    service.serde = SimpleNamespace(deserialize=lambda _: event)
+    service.strategy, service.log, service._running = "error_triggered", None, True
+    service.store, service.config = TriggerStore(tmp_path / "o.db"), {"status_poll_s": math.inf}
+    service.run()
+    assert len(commits) == len(service.store.all()) == 2
+
+
+# ----- what reviewers are told about the model -----
+
+
+def test_the_error_rates_are_those_of_the_serving_model():
+    service = object.__new__(StrategyService)
+    model = SimpleNamespace(version="2", threshold=0.5, recall=0.9)
+    service.keeper = SimpleNamespace(model=model)
+    service.policy = {"limits": {"false_alarm_rate": 0.03, "recall_drop": 0.05}}
+    label = np.array([0, 0, 0, 0, 1, 1, 0], dtype=np.int8)
+    decision = np.array([1, 0, 0, 0, 0, 1, 1], dtype=np.int8)
+    n = len(label)
+    rows = LabelledBy(
+        *(np.arange(n), np.arange(n), np.arange(n), label, np.zeros(n), decision, np.zeros(n)),
+        # an older model decided the last event
+        model=np.array(["2"] * 6 + ["1"], dtype=object),
+        threshold=np.full(n, 0.5),
+        shadow_model=np.full(n, None),
+        shadow_score=np.full(n, np.nan),
+    )
+    rates = service._error_rates(rows)
+    assert (rates["false_alarms"]["value"], rates["false_alarms"]["n"]) == (0.25, 4)
+    assert (rates["missed"]["value"], rates["missed"]["n"]) == (0.5, 2)
+    assert rates["false_alarms"]["limit"] == 0.03
+    assert rates["missed"]["limit"] == pytest.approx(0.15)
+    assert set(service._error_rates(rows.take(label == 0))) == {"false_alarms"}
 
 
 # ----- recipe on served data -----

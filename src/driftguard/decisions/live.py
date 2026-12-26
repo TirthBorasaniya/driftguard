@@ -13,6 +13,7 @@ from driftguard.decisions.log import SqlDecisionLog
 from driftguard.decisions.tables import (
     actions,
     decisions,
+    drift_events,
     insert,
     labels,
     progress,
@@ -192,6 +193,33 @@ class LiveLog(SqlDecisionLog):
             self._parts([row.segment for row in rows], [row.band for row in rows]),
             np.array([int(row.wrong) for row in rows], dtype=np.int64),
         )
+
+    # ----- drift signals -----
+
+    def add_drift_event(self, event: dict[str, Any]) -> None:
+        """Store a record of `drift.events`; one that arrives again changes nothing."""
+        row = {
+            "source": self.source,
+            "window_id": event["window_id"],
+            "detected_at": int(event["detected_at"]),
+            "severity": event["severity"],
+            "signals": json.dumps(event["signals"]),
+        }
+        with self.engine.begin() as connection:
+            statement = insert(connection, drift_events).on_conflict_do_nothing()
+            connection.execute(statement, [row])
+
+    def drift_events(self, limit: int = 5) -> list[dict[str, Any]]:
+        """The newest windows in which the drift signals passed their limits, newest first."""
+        query = (
+            select(drift_events)
+            .where(drift_events.c.source == self.source)
+            .order_by(drift_events.c.detected_at.desc())
+            .limit(limit)
+        )
+        with self.engine.connect() as connection:
+            rows = [dict(row) for row in connection.execute(query).mappings()]
+        return [{**row, "signals": json.loads(row["signals"])} for row in rows]
 
     # ----- memory of the strategy -----
 
