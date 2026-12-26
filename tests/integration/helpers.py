@@ -120,26 +120,25 @@ def log_rows(query: str, event_ids: list[str] | None = None) -> list[list[str]]:
 # ============= Producing and collecting =============
 
 
-def produce_synthetic(
-    n_events: int,
-    duplicate_rate: float,
+def produce(
+    frame: pd.DataFrame,
+    duplicate_rate: float = 0.0,
     rate_eps: float | None = None,
     seed: int = 1,
-    change: Callable[[pd.DataFrame], pd.DataFrame] = lambda frame: frame,
-) -> tuple[list[str], dict]:
+    label_coverage: float = 1.0,
+) -> dict:
     """
-    Produce synthetic flows (unique ids per call) to the flow topic; returns ids and stats.
+    Produce flows, and a little later the labels of this share of them; returns stats.
 
-    `change` can put something else into the generated flows before they are sent.
+    The next model learns from every label, also in a test that runs after this one.
     """
     from confluent_kafka import Producer
 
     settings = get_settings()
-    tag = uuid.uuid4().hex[:8]
-    frame = change(synthetic_flows(DATASET, n_events, seed=seed, id_tag=f"-{tag}"))
     client = registry_client(settings.schema_registry_url)
     flows, labels = TopicSerde(client, "flows", DATASET), TopicSerde(client, "labels", DATASET)
-    producer = Producer(producer_config(settings.kafka_bootstrap_servers, f"it-{tag}"))
+    name = f"it-{uuid.uuid4().hex[:8]}"
+    producer = Producer(producer_config(settings.kafka_bootstrap_servers, name))
     speed = (
         {"mode": "fixed_rate", "rate_eps": rate_eps, "burst": rate_eps}
         if rate_eps
@@ -149,7 +148,7 @@ def produce_synthetic(
         "speed": speed,
         "label_delay_min": 100,
         "label_delay_max": 500,
-        "label_coverage": 1.0,
+        "label_coverage": label_coverage,
         "duplicate_rate": duplicate_rate,
         "seed": seed,
         "flush_every": 1000,
@@ -170,7 +169,15 @@ def produce_synthetic(
         labels.topic,
         flush=lambda: producer.flush(30),
     )
-    return frame["event_id"].tolist(), stats.as_dict()
+    return stats.as_dict()
+
+
+def produce_synthetic(
+    n_events: int, duplicate_rate: float, rate_eps: float | None = None, seed: int = 1
+) -> tuple[list[str], dict]:
+    """Produce synthetic flows (unique ids per call) with their labels; returns ids and stats."""
+    frame = synthetic_flows(DATASET, n_events, seed=seed, id_tag=f"-{uuid.uuid4().hex[:8]}")
+    return frame["event_id"].tolist(), produce(frame, duplicate_rate, rate_eps, seed)
 
 
 def collect_predictions(event_ids: set[str], timeout_s: float = 300.0) -> list[dict]:
