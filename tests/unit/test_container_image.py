@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from prefect.settings.models.server.root import ServerSettings
 
 from driftguard.decisions.api import PAGE
 
@@ -150,6 +151,23 @@ def test_git_python_refresh_is_quiet_in_the_image():
 
 def test_onnx_runtime_reports_nothing_from_the_image():
     assert re.search(r"^\s+ORT_DISABLE_TELEMETRY=1\b", DOCKERFILE, re.M)
+
+
+def test_prefect_and_grafana_report_nothing_about_their_use(monkeypatch):
+    """Both send reports to their makers by default, in the Compose stack and in the cluster."""
+    prefect, grafana = "PREFECT_SERVER_ANALYTICS_ENABLED", "GF_ANALYTICS_REPORTING_ENABLED"
+    assert SERVICES["prefect-server"]["environment"].get(prefect) == "false"
+    assert SERVICES["grafana"]["environment"].get(grafana) == "false"
+    k8s = ROOT / "deploy" / "k8s"
+    chart = (k8s / "charts" / "driftguard" / "templates" / "third-party.yaml").read_text()
+    assert f'{{name: {prefect}, value: "false"}}' in chart
+    values = yaml.safe_load((k8s / "kube-prometheus-values.yaml").read_text())
+    assert values["grafana"].get("env") == {grafana: "false"}
+    # the server of this version knows the variable, and its reports are on without it
+    monkeypatch.delenv(prefect, raising=False)
+    assert ServerSettings().analytics_enabled
+    monkeypatch.setenv(prefect, "false")
+    assert not ServerSettings().analytics_enabled
 
 
 def test_integration_workflow_exports_the_runner_ids_and_stays_manual():

@@ -133,6 +133,8 @@ services:
     environment:
       PREFECT_SERVER_API_HOST: 0.0.0.0
       PREFECT_UI_API_URL: http://localhost:4200/api
+      # the server reports its use to Prefect unless this is off
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
     ports:
       - "127.0.0.1:4200:4200"
     volumes:
@@ -326,6 +328,8 @@ services:
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:?GF_ADMIN_PASSWORD must be set in .env}
       GF_USERS_ALLOW_SIGN_UP: "false"
+      # Grafana reports its use to Grafana Labs unless this is off
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
     ports:
       - "127.0.0.1:3000:3000"
     volumes:

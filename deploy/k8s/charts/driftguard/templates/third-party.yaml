@@ -157,6 +157,7 @@ spec:
           command: ["prefect", "server", "start", "--host", "0.0.0.0", "--port", "4200"]
           env:
             - {name: PREFECT_SERVER_API_HOST, value: 0.0.0.0}
+            - {name: PREFECT_SERVER_ANALYTICS_ENABLED, value: "false"}
           ports: [{containerPort: 4200}]
           readinessProbe:
             httpGet: {path: /api/health, port: 4200}
