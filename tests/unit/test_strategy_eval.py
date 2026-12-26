@@ -132,6 +132,17 @@ def test_the_readme_shows_the_test(tested, tmp_path):
     assert "5 injected breaks with unused seeds" in headline and f"{ours:.1f} [" in headline
 
 
+def test_the_headline_gives_the_verdict_with_every_comparison(tested, tmp_path):
+    """Regression: `instead of` presented a difference that was not clear as an improvement."""
+    write_results("e8_default_strategy", tested, None, results_dir=tmp_path)
+    headline = render_headline(tmp_path)
+    every = tested["after_break"]["all"]
+    for item in (every["hold_alone"], every["against"]["recovery"]["with_hold"]):
+        interval = f"{item['difference']:+.1f} [{item['low']:+.1f}, {item['high']:+.1f}]"
+        assert f"{interval}, {item['verdict']}" in headline
+    assert "instead of" not in headline
+
+
 @pytest.fixture(scope="module")
 def diagnosed(small_runs):  # noqa: F811
     from driftguard.benchmark.recovery_eval import Evaluation

@@ -1122,12 +1122,13 @@ def render_e8_default_strategy(doc: dict[str, Any]) -> str:
 def _headline_e8(doc: dict[str, Any]) -> str:
     m = doc["metrics"]
     every = m["after_break"]["all"]
-    ours, theirs = (every["arms"][arm]["with_hold"] for arm in (m["default"], "recovery"))
+    ours = every["arms"][m["default"]]["with_hold"]
     days = fmt(m["reactions"][m["default"]]["with_hold"]["mean_days_to_useful_action"], 1)
     return (
         f"{every['scenarios']} injected breaks with unused seeds: {_per_thousand(ours)} wrong "
-        f"decisions per 1,000 events in the {m['break_days']} days after a break, instead of "
-        f"{_per_thousand(theirs)} with the recovery policy; {days} days to a useful action on "
+        f"decisions per 1,000 events in the {m['break_days']} days after a break; compared with no "
+        f"hold {_change(every['hold_alone'])}; compared with the recovery policy "
+        f"{_change(every['against']['recovery']['with_hold'])}; {days} days to a useful action on "
         f"harmful breaks ({m['break_days']} if none)"
     )
 
