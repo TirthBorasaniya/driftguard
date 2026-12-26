@@ -125,6 +125,19 @@ def _populate(offline, n=400, seed=0, label_delay_ms=10):
     return names, times
 
 
+def test_rows_come_back_in_the_order_in_which_they_were_appended(tmp_path):
+    """The first label of an event stays, and only this order says which one was first."""
+    offline = OfflineStore(tmp_path)
+    stamp = pd.Timestamp("2008-02-27", tz="UTC")
+    for number in range(50):
+        row = {"event_id": ["e1"], "label": [number], "label_timestamp": [stamp]}
+        [path] = offline.append("kyoto", "labels", pd.DataFrame(row))
+        if number == 0:
+            # the last of the random names that earlier versions gave
+            path.rename(path.with_name(f"part-{'f' * 32}.parquet"))
+    assert offline.read("kyoto", "labels")["label"].tolist() == list(range(50))
+
+
 def test_labeled_events_respects_window_end_and_dedupes(tmp_path):
     offline = OfflineStore(tmp_path)
     _, times = _populate(offline)

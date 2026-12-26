@@ -43,7 +43,7 @@ Status: accepted (2026-10-14)
 Context: an `ONLINE_AND_OFFLINE` push would write both Feast stores in one call. With Feast 0.49 the file offline store supports it only for a single-file batch source and rewrites that whole file on every push; a partitioned directory source fails.
 Decision: push features online through a `PushSource`, and append the same rows to date-partitioned parquet that is the PushSource batch source. Training then reads the served values with point-in-time joins.
 Alternatives: push to a single parquet file (rejected: O(file) rewrite per batch), a database offline store (rejected: another service).
-Consequences: offline rows are written by the consumer rather than by Feast; a test records the Feast behavior.
+Consequences: offline rows are written by the consumer rather than by Feast; a test records the Feast behavior. File names begin with the time of writing, so the rows of a date are read in the order in which they were stored. Training keeps the first label and the first features of an event that is stored twice, as the decision log does. Earlier versions gave random names, and chance decided which copy counted; such files are read first, in no particular order.
 
 ## D-007: Asynchronous retraining through a Prefect deployment
 Status: accepted (2026-10-14)

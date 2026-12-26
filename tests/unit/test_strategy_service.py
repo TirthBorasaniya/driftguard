@@ -1,6 +1,7 @@
 """Tests for training runs, the shared recipe on served data, and the strategy service's edges."""
 
 import json
+import math
 import threading
 from types import SimpleNamespace
 
@@ -186,7 +187,7 @@ def model_config():
 
 
 def _store(tmp_path, first="2008-01-01", last="2008-03-01"):
-    """Served events and their labels, some of them written twice."""
+    """Served events and their labels; for the last ten days the other label follows later."""
     arrays, offline = kyoto_like(first, last), OfflineStore(tmp_path)
     n = len(arrays.label)
     frame = pd.DataFrame(arrays.x, columns=FEATURES)
@@ -198,7 +199,7 @@ def _store(tmp_path, first="2008-01-01", last="2008-03-01"):
     labels = labels.assign(label_family="", label_time=arrays.event_time + 3_600_000)
     labels["label_timestamp"] = pd.to_datetime(labels["label_time"], unit="ms", utc=True)
     offline.append(DATASET, "labels", labels)
-    offline.append(DATASET, "labels", labels.iloc[-500:].assign(label=1 - labels["label"]))
+    offline.append(DATASET, "labels", labels.iloc[-2400:].assign(label=1 - labels["label"]))
     return arrays, offline
 
 
@@ -254,9 +255,13 @@ def test_the_stored_limits_give_the_same_decisions_when_the_model_is_served(
     x, label = frame.loc[held, FEATURES].to_numpy(np.float32), frame.loc[held, "label"].to_numpy()
     session = onnx_session(registry.versions["1"]["model.onnx"])
     score, limits = onnx_scores(session, x), registry.get_version("", "1")
+    normal = score[label == 0]
+    for limit, budget in ((limits.threshold, 0.01), (limits.review_threshold, 0.05)):
+        # the most normal events that may reach the limit; with the next group of equal scores
+        # below it there would be more, so no lower limit keeps the budget
+        most, group = math.floor(budget * len(normal)), normal[normal < limit].max()
+        assert (normal >= limit).sum() <= most < (normal >= group).sum()
     alarm = score >= limits.threshold
-    assert alarm[label == 0].mean() <= 0.01
-    assert 0.01 < (score[label == 0] >= limits.review_threshold).mean() <= 0.05
     assert alarm[label == 1].mean() == pytest.approx(model.recall) == quality["recall"]
     assert model.normal.rate.count == alarm[label == 0].sum()
 

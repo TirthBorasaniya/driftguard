@@ -1,5 +1,6 @@
 """Date-partitioned parquet offline store shared by the consumer sinks and the training window."""
 
+import time
 import uuid
 from pathlib import Path
 
@@ -21,11 +22,22 @@ TIMESTAMP_COLUMN = {
 # ============= Store =============
 
 
+def file_name() -> str:
+    """
+    Unique name for a new file; names sort in the order in which the files were written.
+
+    The `t` puts a file behind those of earlier versions, which have random hexadecimal names.
+    """
+    return f"part-t{time.time_ns():020d}-{uuid.uuid4().hex}.parquet"
+
+
 class OfflineStore:
     """
     Append-only parquet tables partitioned by UTC date: `<root>/<dataset>/<table>/date=<d>/`.
 
-    Each append writes new files and never rewrites existing ones, so writes are O(batch).
+    Each append writes new files and never rewrites existing ones, so writes are O(batch). An event
+    that is delivered twice has two rows, and the rows of a date come back in the order in which
+    they were appended. A reader that keeps the first one therefore agrees with the decision log.
     The same directories are registered as Feast `FileSource` batch sources.
 
     Parameters
@@ -69,7 +81,7 @@ class OfflineStore:
         for date, part in frame.groupby(dates, sort=True):
             directory = self.table_path(dataset, table) / f"date={date}"
             directory.mkdir(parents=True, exist_ok=True)
-            path = directory / f"part-{uuid.uuid4().hex}.parquet"
+            path = directory / file_name()
             temp = path.with_suffix(".tmp")
             pq.write_table(pa.Table.from_pandas(part, preserve_index=False), temp)
             temp.rename(path)
