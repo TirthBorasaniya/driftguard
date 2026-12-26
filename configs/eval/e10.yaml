@@ -1,0 +1,35 @@
+# E10 questions for reviewers: how many answers do groups of near-identical events save, and how many
+# decisions do they spoil? docs/review-groups.md explains every value.
+version: 1
+dataset: cicids2017
+# the configs of the live stack: classifier, and the cap in events that the questions replace
+model_config: configs/model.yaml
+hold_config: configs/segment_hold.yaml
+# each day is reviewed by a model that was trained on the other two; the days of E9 stay closed
+days: [monday, tuesday, wednesday]
+seeds: [1, 2, 3, 4, 5]
+# what near-identical events have in common, besides reason, model, decision, and traffic type
+ways: [alone, same_score, addresses, sizes, sizes_and_addresses]
+# the way of the live stack
+in_use: sizes
+# largest share of the events in review that a shared answer may decide wrongly
+most_wrong: 0.001
+# questions that every event of a day brings, on top of those that a day begins with; the live stack has
+# the one in configs/data/cicids2017.yaml
+limits: [0.002, 0.001, 0.0005]
+# this many answers cost as much as one missed attack
+reviews_per_error: 5
+sensitivity:
+  wrong_answers: 0.1
+  # each changes one value of the rule; null never asks again
+  range_factor: [2, 16]
+  pause_minutes: [10, 1440]
+  ask_again_at: [100, null]
+# comparison behind the review limit (DECISIONS D-047)
+review_limit:
+  # share of normal events that reach the limit
+  budgets: [0.003, 0.005, 0.01, 0.02, 0.05]
+  # share of the events of the last ten minutes with the highest scores
+  newest: [0.01, 0.05]
+block_minutes: 10
+bootstrap: {resamples: 2000, seed: 17, family_block_minutes: 1}
