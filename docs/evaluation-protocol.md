@@ -345,6 +345,9 @@ hold still helps:
 - Found after the final run: the break date of August 2014 lies before the change of traffic that
   makes the models fail. The recovery time of 0 days for that break does not describe the recovery,
   and its first 30 days cover only part of the failure.
+- Found after E8: the expectation that the fix changes nothing on injected breaks was wrong. Normal
+  traffic that takes on the features of attacks also led to models that miss most attacks at their
+  own threshold, so the fix lowers the missed attacks there.
 
 ## Amendments
 
