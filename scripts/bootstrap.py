@@ -127,7 +127,7 @@ def bootstrap_champion(dataset: str, source: str, settings, o_force: bool) -> st
         "train_rows": train_rows,
         "holdout_rows": holdout_rows,
         "data_hash": data_hash(frame),
-        "threshold": trained.threshold,
+        **trained.limits(),
         "parity_max_abs_diff": trained.parity_max_abs_diff,
         "source": source,
     }

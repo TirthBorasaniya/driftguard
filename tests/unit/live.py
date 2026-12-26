@@ -212,7 +212,7 @@ class LiveStack:
         configs = self.policy, self.hold, self.model_config, 1000, self.novelty
         trained, *_ = first_model(frame[known], self.dataset, self.features, *configs)
         store_history(frame, self.offline, self.dataset, self.tables, self.policy["training"])
-        tags = {"threshold": trained.threshold, "trigger_id": "bootstrap"}
+        tags = {**trained.limits(), "trigger_id": "bootstrap"}
         version = self.registry.register(self.dataset, trained.artifacts(), tags)
         self.registry.set_alias(self.name, CHAMPION, version)
         self.start_serving()

@@ -57,6 +57,8 @@ class TrainedModel:
     validation_metrics: dict[str, Any]
     reference: pd.DataFrame
     params: dict[str, Any] = field(default_factory=dict)
+    # score from which an event that raises no alarm goes to review; None sends none there
+    review_threshold: float | None = None
     # what the label-driven strategies know about the model; None for the drift-signal strategy
     quality: dict[str, Any] | None = None
     # files of the unknown-attack detector; none for a source without one
@@ -75,6 +77,13 @@ class TrainedModel:
         if self.quality is not None:
             files[QUALITY_FILE] = json.dumps(self.quality).encode()
         return files
+
+    def limits(self) -> dict[str, float]:
+        """Version tags with the scores from which an event raises an alarm or goes to review."""
+        limits = {"threshold": self.threshold}
+        if self.review_threshold is not None:
+            limits["review_threshold"] = self.review_threshold
+        return limits
 
 
 def train_and_package(

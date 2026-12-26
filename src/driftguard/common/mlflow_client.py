@@ -47,6 +47,12 @@ class ModelRef:
         """Decision threshold stored with the model version."""
         return float(self.tags["threshold"])
 
+    @property
+    def review_threshold(self) -> float | None:
+        """Score from which a passed event goes to review; None if the version stores none."""
+        stored = self.tags.get("review_threshold")
+        return None if stored is None else float(stored)
+
 
 class Registry(Protocol):
     """Subset of registry operations used by serving, training, and the rollout controller."""

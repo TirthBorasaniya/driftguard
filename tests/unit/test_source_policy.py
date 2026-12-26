@@ -6,6 +6,7 @@ import pytest
 
 from driftguard.common.config import load_config
 from driftguard.common.settings import REPO_ROOT, Settings
+from driftguard.data.registry import DATASETS
 from driftguard.recovery.strategies import source_policy
 
 from .fakes import configs_with_detector
@@ -33,12 +34,19 @@ def test_a_source_changes_only_what_its_config_names(policy):
     assert source_policy(policy, "kyoto") == policy
     own = source_policy(policy, "cicids2017")
     assert own["false_alarm_budget"] == 0.001 and policy["false_alarm_budget"] == 0.01
+    assert own["review_budget"] == 0.01 and policy["review_budget"] is None
     # an attack lasts about an hour here, so its hours cannot be held out as a whole
     assert own["training"]["holdout"]["block_minutes"] == 10
     changed = {name for name in policy if own[name] != policy[name]}
-    assert changed == {"false_alarm_budget", "training"}
+    assert changed == {"false_alarm_budget", "review_budget", "training"}
     rest = {name: value for name, value in own["training"].items() if name != "holdout"}
     assert rest == {k: v for k, v in policy["training"].items() if k != "holdout"}
+
+
+@pytest.mark.parametrize("dataset", DATASETS)
+def test_the_events_for_review_lie_below_the_alarm_threshold(policy, dataset):
+    own = source_policy(policy, dataset)
+    assert own["review_budget"] is None or own["review_budget"] > own["false_alarm_budget"]
 
 
 @pytest.mark.parametrize("wrong", [{"false_alarm_buget": 0.1}, {"training": {"hold_out": {}}}])

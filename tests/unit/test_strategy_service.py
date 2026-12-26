@@ -216,11 +216,11 @@ def test_the_window_holds_the_newest_labels_of_each_class_that_were_known(tmp_pa
     assert recent_labelled(offline, DATASET, int(arrays.event_time[0]), 20, 9, tables).empty
 
 
-def test_the_stored_threshold_gives_the_same_decisions_when_the_model_is_served(
+def test_the_stored_limits_give_the_same_decisions_when_the_model_is_served(
     tmp_path, policy, model_config
 ):
     """
-    Many events share a score here. The threshold lies just above one of these groups, so it must
+    Many events share a score here. Both limits lie just above one of these groups, so they must
     come from the exported model: the trained one differs in the last digits.
     """
     arrays, offline = _store(tmp_path)
@@ -233,7 +233,7 @@ def test_the_stored_threshold_gives_the_same_decisions_when_the_model_is_served(
         ),
         validator=SimpleNamespace(validate=lambda frame: ValidationReport(True, [], 1)),
         report_status=statuses.__setitem__,
-        policy=policy,
+        policy=policy | {"review_budget": 0.05},
         model_config=model_config,
         reference_max_rows=300,
         features=FEATURES,
@@ -253,8 +253,10 @@ def test_the_stored_threshold_gives_the_same_decisions_when_the_model_is_served(
     held = held_out(epoch_ms(frame["event_timestamp"]), policy["training"]["holdout"])
     x, label = frame.loc[held, FEATURES].to_numpy(np.float32), frame.loc[held, "label"].to_numpy()
     session = onnx_session(registry.versions["1"]["model.onnx"])
-    alarm = onnx_scores(session, x) >= float(registry.tags["1"]["threshold"])
+    score, limits = onnx_scores(session, x), registry.get_version("", "1")
+    alarm = score >= limits.threshold
     assert alarm[label == 0].mean() <= 0.01
+    assert 0.01 < (score[label == 0] >= limits.review_threshold).mean() <= 0.05
     assert alarm[label == 1].mean() == pytest.approx(model.recall) == quality["recall"]
     assert model.normal.rate.count == alarm[label == 0].sum()
 

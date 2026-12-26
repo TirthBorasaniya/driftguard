@@ -23,7 +23,7 @@ from driftguard.recovery.model import (
     operating_point,
 )
 from driftguard.recovery.parts import BANDS, part_of
-from driftguard.recovery.quality import NORMAL
+from driftguard.recovery.quality import NORMAL, budget_threshold
 from driftguard.recovery.segments import Segmenter
 from driftguard.training.evaluate import evaluate_scores
 from driftguard.training.export import onnx_scores, onnx_session, parity_check, to_onnx_bytes
@@ -54,7 +54,7 @@ def train_recipe(
     novelty: dict[str, Any] | None = None,
 ) -> TrainedModel | None:
     """
-    Train as the evaluation does, and set the threshold on the scores that will be served.
+    Train as the evaluation does, and set the limits on the scores that will be served.
 
     Parameters
     ----------
@@ -98,8 +98,11 @@ def train_recipe(
         seed,
     )
     score, segment = onnx_scores(session, x[held]), segmenter.codes(x[held])
-    budget = float(policy["false_alarm_budget"])
+    budget, review_budget = float(policy["false_alarm_budget"]), policy["review_budget"]
     point = operating_point(score, label[held], segment, len(segmenter.names), budget)
+    review_threshold = None
+    if review_budget is not None:
+        review_threshold = budget_threshold(score[label[held] == NORMAL], float(review_budget))
     reference = frame.loc[~held, features]
     if len(reference) > reference_max_rows:
         reference = reference.sample(reference_max_rows, random_state=seed)
@@ -120,6 +123,7 @@ def train_recipe(
         validation_metrics=evaluate_scores(label[held], score, point["threshold"]),
         reference=reference,
         params={**model_config["lightgbm"], "seed": seed, "scale_pos_weight": weight},
+        review_threshold=review_threshold,
         quality={
             "recall": point["recall"],
             "normal": point["normal"].as_dict(),
@@ -356,7 +360,7 @@ def run_recipe(params: dict[str, Any], deps: RecipeDeps) -> dict[str, Any]:
         "window_end": int(params["window_end_ms"]),
         "train_rows": len(frame),
         "data_hash": data_hash(frame),
-        "threshold": trained.threshold,
+        **trained.limits(),
         "recall": trained.quality["recall"],
         "parity_max_abs_diff": trained.parity_max_abs_diff,
     }

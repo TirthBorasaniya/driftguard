@@ -72,6 +72,8 @@ segments:
 policy:
   # a day holds about 300,000 normal flows, so 1% of false alarms would be 3,000 a day
   false_alarm_budget: 0.001
+  # what lies between both budgets may be an attack that no label has shown yet, so a person looks
+  review_budget: 0.01
   # an attack lasts about an hour here, so shorter blocks are held out
   training: {holdout: {every: 5, block_minutes: 10}}
 

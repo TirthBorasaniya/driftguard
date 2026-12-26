@@ -199,8 +199,12 @@ def live_configs(dataset, o_detector=False):
     )
     model["lightgbm"] = TREES
     novelty["combination"] |= {"rows": 5000, "n_estimators": 20}
-    # trees this small miss attacks when only one normal event in a thousand may alarm
-    policy = source_policy(policy, dataset) | {"false_alarm_budget": 0.01}
+    # trees this small miss attacks when only one normal event in a thousand may alarm; what lies
+    # between both budgets stays as wide as it is
+    policy = source_policy(policy, dataset)
+    if policy["review_budget"] is not None:
+        policy["review_budget"] += 0.01 - policy["false_alarm_budget"]
+    policy["false_alarm_budget"] = 0.01
     o_detector = o_detector or dataset in novelty["sources"]
     return policy, hold, model, novelty if o_detector else None
 
