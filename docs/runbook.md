@@ -43,6 +43,20 @@ error tables; `error_triggered` and `recovery` refuse it, and the orchestrator l
 
 ## Reviews
 
+People answer on the review screen at http://localhost:8002. They need an account:
+
+| Task | Command |
+|---|---|
+| Add an account, or give one another role and password | `make account NAME=<name> ROLE=reviewer`, or `ROLE=viewer` |
+| Who has an account | `make accounts` |
+| Remove one; it is signed out at once | `make account-remove NAME=<name>` |
+
+The first command asks for the password, which has at least 12 characters. A reviewer answers, a viewer
+only reads. A session ends after 12 hours. After five wrong passwords in a row a name is locked for 15
+minutes; a new password lifts the lock.
+
+Scripts use the API with the admin token:
+
 | Task | Command |
 |---|---|
 | List open questions | `make reviews` |
@@ -53,11 +67,11 @@ error tables; `error_triggered` and `recovery` refuse it, and the orchestrator l
 | What serves, is tried, and is held; errors, drift, and open questions | `GET http://localhost:8002/status` |
 | What the strategy did and why | `GET http://localhost:8002/actions?since_ms=0` |
 
-The endpoints need `Authorization: Bearer $ADMIN_TOKEN`. An event in the queue has no final decision
-until its review is answered; the model's opinion is in `model_decision`. Every review has a reason:
-`held part` when a segment hold sent it, `near the threshold` when the model passed it only narrowly,
-`unusual combination` or `extreme values` when the unknown-attack detector is on and the event does not
-look like normal traffic.
+The endpoints need `Authorization: Bearer $ADMIN_TOKEN` or a session. An event in the queue has no final
+decision until its review is answered; the model's opinion is in `model_decision`. Every review has a
+reason: `held part` when a segment hold sent it, `near the threshold` when the model passed it only
+narrowly, `unusual combination` or `extreme values` when the unknown-attack detector is on and the event
+does not look like normal traffic.
 
 An answer decides every event of the group that waits, and later ones until the group asks again. If it
 is refused with `asked again`, look at the group once more: it has grown tenfold since the question that

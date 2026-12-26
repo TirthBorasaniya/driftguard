@@ -22,9 +22,10 @@ break another. This document explains why each component exists and which guaran
    of the traffic that go to review.
 6. The **training flow** builds the newest labelled window, validates it, trains, sets the threshold on
    the scores of the exported model, and registers the version. It decides nothing.
-7. The **review API** lists the questions that wait for a person, takes the answers, and reports the
+7. The **review service** lists the questions that wait for a person, takes the answers, and reports the
    final decision of an event, one by one or as a feed. It also shows what serves, what is held, how
-   good the model is on labelled events, and the latest drift events.
+   good the model is on labelled events, and the latest drift events. People use it through the review
+   screen, a page that it serves itself, and other systems through its API.
 8. The **monitor** reads flows, predictions, and labels, closes windows, computes drift signals, and
    emits `drift.events`. They are recorded; with the `drift_signals` strategy they also start a
    retraining, and the rollout controller then runs a PR-AUC gate and the canary stage.
@@ -41,7 +42,7 @@ break another. This document explains why each component exists and which guaran
 | Serving router | Alias-based model loading, shadow and canary routing, admin API | Gated promotion, one-command rollback |
 | Monitor | Windowed signals and a versioned policy | Drift detection with known delay and false-alarm rate |
 | Orchestrator | Retraining strategy, trials, segment hold | No model serves without winning a trial |
-| Review API | One place for people to decide what the model should not | Every answer is kept, and one counts per event |
+| Review screen and API | One place for people to decide what the model should not | Every answer is kept with the name of who gave it, and one counts per event |
 | Prefect server and worker | Runs training outside the scoring path with a concurrency limit | Bounded retraining |
 | MLflow | Registry with aliases, tags, and run history | Reversible model changes |
 | Prometheus and Grafana | Metrics, alerts, dashboards, and the canary guardrail queries | Observability |
@@ -160,6 +161,27 @@ D-045 and D-047.
 Transactions of a source take turns, so an answer and new events of its group cannot miss each other. A
 batch that is scored twice after a crash is stored once, and its groups ask a little earlier. E10 plays
 the same rule offline. See D-048 to D-050 and `docs/review-groups.md`.
+
+## Review screen
+
+`web/` holds the page: React and TypeScript, built by Vite into static files while the image is built.
+The review service serves them next to its API, so there is no other service, and no other origin that
+would have to be allowed. `scripts/generate_api_types.py` writes `web/src/api-types.ts` from the OpenAPI
+description of the API, and CI fails if the file is not current.
+
+- **Access.** `scripts/account.py` makes accounts in the decision log database, and the person types the
+  password. Signing in gives a random token in a cookie that no script can read and no other site sends;
+  the database holds hashes of tokens and passwords only. A viewer reads, a reviewer also answers, and
+  neither can change a model. Scripts send the admin token instead.
+- **News.** The page asks for the list and the status every 10 seconds while somebody looks at it. An open
+  question stays as it is, so it does not change under the hands of the reviewer. The answer names the
+  question number that was shown, and the service refuses it if the group has asked again.
+- **Mistakes.** An answer is taken once the question has been on the screen for 0.4 seconds, so a double
+  click cannot answer two. An answer can be changed, and the log keeps both.
+- **Reach.** Everything works with the keyboard alone and on a phone, and colours follow the light or dark
+  setting of the system. No state is told by colour alone.
+
+See D-052 and D-053.
 
 ## Unknown-attack detector
 
