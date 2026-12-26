@@ -25,6 +25,7 @@ jobs:
           uv run python scripts/generate_avro_schemas.py --check
           uv run python scripts/build_dashboards.py --check
           uv run python scripts/sync_chart_files.py --check
+          uv run python scripts/generate_api_types.py --check
       - name: README tables match results
         run: uv run python scripts/render_results.py --check
 

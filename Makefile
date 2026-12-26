@@ -41,6 +41,11 @@ clean:
 	find . -path ./.venv -prune -o -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null; true
 	rm -rf .pytest_cache .ruff_cache .tmp/pytest
 
+.PHONY: api-types
+
+api-types:
+	$(PY) scripts/generate_api_types.py
+
 .PHONY: download-cicids schemas schemas-check eval-e1 producer
 
 download-cicids:

@@ -129,6 +129,20 @@ def test_no_response_can_be_framed_or_cached(client):
     assert client.get("/docs").status_code == client.get("/redoc").status_code == 404
 
 
+def test_the_types_of_the_page_are_those_of_the_api(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["generate_api_types.py", "--check"])
+    script = REPO_ROOT / "scripts" / "generate_api_types.py"
+    with pytest.raises(SystemExit) as end:
+        runpy.run_path(str(script), run_name="__main__")
+    assert end.value.code == 0, capsys.readouterr().out
+    type_of = runpy.run_path(str(script))["type_of"]
+    assert type_of({"type": "array", "items": {"anyOf": [{"type": "null"}, {"enum": ["a"]}]}}) == (
+        '(null | "a")[]'
+    )
+    with pytest.raises(ValueError):  # a guess would hide what the page has to handle
+        type_of({"allOf": []})
+
+
 # ----- signing in -----
 
 
