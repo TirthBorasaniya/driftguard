@@ -1,0 +1,31 @@
+# E9 unknown attacks (CICIDS2017): does a detector that learned normal traffic only find attacks that
+# the classifier has never seen? docs/unknown-attacks.md explains every value.
+version: 1
+dataset: cicids2017
+# the configs of the live stack: classifier, detector, and the cap of the reviews
+model_config: configs/model.yaml
+detector_config: configs/novelty.yaml
+hold_config: configs/segment_hold.yaml
+# the detector was developed on these days only; the families of the third day are unknown in a fold
+tuning:
+  folds:
+    - {train: [monday, tuesday], test: wednesday}
+    - {train: [monday, wednesday], test: tuesday}
+  seeds: [1, 2, 3]
+# these days had been seen before the detector existed, but no part of it was tried on them
+test: {train: [monday, tuesday, wednesday], days: [thursday, friday], seeds: [1, 2, 3, 4, 5]}
+# the first one is the detector in use; the others show what its parts and the usual choice do
+detectors: [both_parts, combination, extreme, isolation_forest]
+isolation_forest: {n_estimators: 200, max_samples: 4096, rows: 200000}
+# both comparisons choose among the events of this many minutes
+block_minutes: 10
+# reviewing this many events costs as much as one missed attack
+reviews_per_error: 5
+sensitivity:
+  # share of normal events on which the classifier alarms, and that the detector flags
+  classifier_budget: [0.001, 0.01]
+  detector_budget: [0.0005, 0.001, 0.002, 0.005]
+  cap: [0.02, 0.05, 0.10]
+# events per call and calls of the latency measurement
+latency: {events: 256, calls: 500}
+bootstrap: {resamples: 2000, seed: 17, family_block_minutes: 1}

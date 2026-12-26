@@ -1,0 +1,20 @@
+# Unknown-attack detector: flags events that do not look like normal traffic (DECISIONS D-044). It
+# learns from normal events only and is trained and stored with every model of the sources below.
+version: 1
+# sources with a detector; the normal traffic of Kyoto changes too much from year to year
+sources: [cicids2017]
+# share of the normal events that it may flag, half of it for each part
+budget: 0.001
+# unusual combination: a model tells normal events from mixed ones, which take some of their columns
+# from other normal events
+combination:
+  # normal events, and as many mixed ones
+  rows: 200000
+  # share of its own columns that a mixed event keeps, drawn anew for each one
+  keep: [0.5, 0.95]
+  # more and stronger trees than the classifier: with its settings the result depends on the seed
+  n_estimators: 300
+  learning_rate: 0.15
+# extreme values: the powers of ten of normal events that stay below a value, added up over the most
+# extreme columns
+extreme: {steps_per_decade: 8, decades: 5, largest: 10}
