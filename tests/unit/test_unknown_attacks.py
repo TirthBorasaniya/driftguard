@@ -32,7 +32,6 @@ def test_the_run_uses_the_settings_of_the_live_stack():
     assert settings.cap == load_config(CONFIGS / "segment_hold.yaml").data["cap"] == 0.05
     assert settings.policy["false_alarm_budget"] == settings.novelty["budget"] == 0.001
     assert settings.policy["training"]["holdout"] == {"every": 5, "block_minutes": 10}
-    assert _config()["dataset"] in settings.novelty["sources"]
 
 
 def test_no_test_day_takes_part_in_the_choice_and_every_training_day_does():

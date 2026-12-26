@@ -26,7 +26,7 @@ N = 4000
 @pytest.fixture(scope="module")
 def served(tmp_path_factory):
     """A day of ordinary traffic in which an attack of an unknown kind starts at noon."""
-    policy, hold, model, novelty = live_configs(DATASET)
+    policy, hold, model, novelty = live_configs(DATASET, o_detector=True)
     folder = tmp_path_factory.mktemp("detector")
     stack = LiveStack(folder, "error_triggered", policy, hold, model, 1, DATASET, novelty=novelty)
     span = {"start_time_ms": START_MS - 30 * DAY_MS, "step_ms": 30 * DAY_MS // 6000}

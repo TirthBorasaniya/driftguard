@@ -150,4 +150,16 @@ Reported next to the result, without a part in the criteria:
 
 ## Amendments
 
-None so far.
+None.
+
+## Outcome
+
+E9 ran once, on 25 December 2026 (`results/e9_unknown_attacks.json`, tables in the README).
+
+1. **It finds more: failed.** The interval of the difference lies above zero against the reviews that
+   are spread evenly, but not against those in the same minutes.
+2. **It is not one attack: passed.**
+3. **Its reviews are worth their cost: passed.**
+
+So the detector is switched off (DECISIONS D-046). Its code and this result stay as an experiment.
+These days have now judged the detector as well, so another version of it needs other data.

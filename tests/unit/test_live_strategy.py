@@ -187,8 +187,12 @@ def test_the_consumer_accepts_every_event_of_the_scenario():
             validator.validate(flow_record(row, dataset, names))
 
 
-def live_configs(dataset):
-    """Settings of a source as its live services read them, with small models."""
+def live_configs(dataset, o_detector=False):
+    """
+    Settings of a source as its live services read them, with small models.
+
+    `o_detector` gives it an unknown-attack detector also if the repository's config does not.
+    """
     policy, hold, model, novelty = (
         load_config(REPO_ROOT / "configs" / f"{name}.yaml").data
         for name in ("recovery_policy", "segment_hold", "model", "novelty")
@@ -197,7 +201,8 @@ def live_configs(dataset):
     novelty["combination"] |= {"rows": 5000, "n_estimators": 20}
     # trees this small miss attacks when only one normal event in a thousand may alarm
     policy = source_policy(policy, dataset) | {"false_alarm_budget": 0.01}
-    return policy, hold, model, novelty if dataset in novelty["sources"] else None
+    o_detector = o_detector or dataset in novelty["sources"]
+    return policy, hold, model, novelty if o_detector else None
 
 
 def test_the_synthetic_break_is_held_reviewed_and_repaired(tmp_path):

@@ -53,21 +53,24 @@ error tables; `error_triggered` and `recovery` refuse it, and the orchestrator l
 
 The endpoints need `Authorization: Bearer $ADMIN_TOKEN`. An event in the queue has no final decision
 until its review is answered; the model's opinion is in `model_decision`. Every review has a reason:
-`held part` when a segment hold sent it, `unusual combination` or `extreme values` when it does not
-look like normal traffic. At most 5% of a day's events go to review for all reasons together, so an
-unanswered queue grows by that share at most.
+`held part` when a segment hold sent it, `unusual combination` or `extreme values` when the
+unknown-attack detector is on and the event does not look like normal traffic. At most 5% of a day's
+events go to review for all reasons together, so an unanswered queue grows by that share at most.
 
 ## Unknown-attack detector
 
-The label-driven strategies train it with every model of the sources in `configs/novelty.yaml` and
-store it in the same version, so a promotion or a rollback changes both. A stack whose champion is older than the detector
-gets one with the next retraining, or at once with a new first model:
+It is switched off (DECISIONS D-046). To try it on a source, add the source to `sources` in
+`configs/novelty.yaml` and restart `serving`. The label-driven strategies then train it with every model
+and store it in the same version, so a promotion or a rollback changes both. A new first model brings
+one at once:
 
 ```bash
+docker compose restart serving
 docker compose run --rm bootstrap python scripts/bootstrap.py --o-force-champion
 ```
 
-To switch it off, take the source out of `sources` and register a new model the same way.
+To switch it off again, take the source out and restart `serving`. A detector that is stored with a
+model then stays unused.
 
 ## Decision log
 
@@ -100,7 +103,7 @@ is never lifted automatically.
 | `ScoringUnavailable` | Batches dead-lettered after retries | Check `serving` health and the champion alias |
 | `DecisionLogBehind` | Records cannot be stored or read, and no decision arrives | Check `postgres`, and look for `decision_log_unavailable`, `decision_refused`, or `decision_undecodable` in the log of `consumer`; the writer goes on by itself |
 | `ReviewsWaiting` | Held events wait and nobody has answered for a day | Answer them with `make reviews`, or accept that the hold learns nothing |
-| `UnusualTraffic` | 20 times as many events as normal do not look like normal traffic | Read the newest ones with `make reviews`. If they show an attack, answer them; the labels then start a retraining. If they are a new kind of normal traffic, they stop being unusual once a model has learned from it |
+| `UnusualTraffic` | With the unknown-attack detector on: 20 times as many events as normal do not look like normal traffic | Read the newest ones with `make reviews`. If they show an attack, answer them; the labels then start a retraining. If they are a new kind of normal traffic, they stop being unusual once a model has learned from it |
 | `NoCandidatePasses` | Three retrained models lost their trial within a week and none won | Read the trials in `/actions`; the traffic may have changed in a way that the features do not show. Decide whether the serving model may go on |
 | `DriftDetected` | HIGH severity drift event | With labels, compare with the error rates in `/actions`; with `drift_signals`, watch the retraining run and the gate decision |
 | `RetrainingFailed` | A run failed or could not be submitted | Read the Prefect run logs |

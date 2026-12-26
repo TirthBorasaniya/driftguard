@@ -8,6 +8,8 @@ from driftguard.common.config import load_config
 from driftguard.common.settings import REPO_ROOT, Settings
 from driftguard.recovery.strategies import source_policy
 
+from .fakes import configs_with_detector
+
 pytestmark = pytest.mark.unit
 
 
@@ -58,8 +60,11 @@ def test_training_and_the_strategy_use_the_settings_of_their_source(settings):
     assert training["false_alarm_budget"] == 0.001
 
 
-def test_a_training_run_knows_whether_its_source_has_a_detector(settings):
+def test_a_training_run_knows_whether_its_source_has_a_detector(settings, tmp_path):
     from driftguard.training.deps import build_recipe_deps
 
-    assert build_recipe_deps("cicids2017", settings).novelty["budget"] == 0.001
-    assert build_recipe_deps("kyoto", settings).novelty is None
+    on = settings.model_copy(update={"config_dir": configs_with_detector(tmp_path, "cicids2017")})
+    assert build_recipe_deps("cicids2017", on).novelty["budget"] == 0.001
+    assert build_recipe_deps("kyoto", on).novelty is None
+    off = settings.model_copy(update={"config_dir": configs_with_detector(tmp_path / "off")})
+    assert build_recipe_deps("cicids2017", off).novelty is None

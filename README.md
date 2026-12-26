@@ -5,11 +5,10 @@ in real time, stores one decision per event, and compares it with the label that
 soon as the labelled errors pass a limit it says which traffic type is behind them and trains a new
 model, which serves only after it beats the current one on the same live events in shadow mode, at
 the threshold it would use. Meanwhile the suspicious part of the traffic goes to a review queue and
-the rest is scored as usual. A detector that has learned normal traffic only sends events to the same
-queue that look like nothing it knows, so an attack without any label can be found too. Every model
-change is reversible with one command. It runs on two datasets that exercise two kinds of drift:
-CICIDS2017 (DistriNet improved release), where new attack families appear on later days (abrupt
-drift), and Kyoto 2006+ (AnoShift subsets), which shifts naturally over ten years (gradual drift).
+the rest is scored as usual. Every model change is reversible with one command. It runs on two
+datasets that exercise two kinds of drift: CICIDS2017 (DistriNet improved release), where new attack
+families appear on later days (abrupt drift), and Kyoto 2006+ (AnoShift subsets), which shifts
+naturally over ten years (gradual drift).
 
 <!-- results:headline:start -->
 ## Headline results
@@ -35,7 +34,7 @@ flowchart LR
   C -->|online features| FS[(Redis / Feast online)]
   C -->|predictions.v1, events for review marked| K
   C -->|malformed| DLQ[(flows.dlq)]
-  C -->|POST /score| S[Serving router: champion, challenger shadow, canary, unknown-attack detector]
+  C -->|POST /score| S[Serving router: champion, challenger shadow, canary]
   K -->|predictions, labels| W[Decision writer]
   W --> D[(Postgres: decisions, labels, reviews)]
   D --> O[Orchestrator: retraining strategy, segment hold]
@@ -62,7 +61,7 @@ flowchart LR
 | `postgres` | Decision log, review queue, state of the retraining strategy | not published |
 | `producer` | Replay with event-time order, delayed labels, duplicate injection | n/a |
 | `consumer` | Validation, dedup, stream features, scoring call, routing to review; fills the decision log | 9101 |
-| `serving` | ONNX Runtime router: champion, challenger shadow, canary split; unknown-attack detector | 8001 |
+| `serving` | ONNX Runtime router: champion, challenger shadow, canary split | 8001 |
 | `monitor` | Windowed drift signals and their policy | 9102 |
 | `orchestrator` | Retraining strategy and segment hold | 9103 |
 | `reviews` | Review API: events that wait for a person, verdicts, final decisions | 8002 |
@@ -148,13 +147,14 @@ prediction and wait in the review queue, at most 5% of a day, while the rest is 
 `make reviews` lists them and `make review EVENT=<id> VERDICT=normal` answers one. Good verdicts or a
 new model end the hold.
 
-**Unknown attacks.** The classifier can only know the attacks in its labels. On CICIDS2017 every model
-therefore comes with a detector that is trained on the normal events of the same hours. One part is a
-second LightGBM model that tells normal events from mixed ones, whose columns come from different
-events; it notices values that are ordinary one by one but do not belong together. The other part
-notices values that normal traffic hardly ever reaches. Together they may flag 0.1% of normal events.
-A flagged event that the classifier passes goes to the review queue with the reason, under the same cap
-as the held parts (D-044, D-045).
+**Unknown attacks.** The classifier can only know the attacks in its labels. A detector for the others
+is built and tested, but switched off, because E9 did not show that it finds more than the same number
+of reviews nearest the threshold (D-046). It is trained on the normal events of the same hours as the
+classifier. One part is a second LightGBM model that tells normal events from mixed ones, whose
+columns come from different events; it notices values that are ordinary one by one but do not belong
+together. The other part notices values that normal traffic hardly ever reaches. Where it is switched
+on, an event that it flags and the classifier passes goes to the review queue with the reason, under
+the same cap as the held parts (D-044, D-045).
 
 **Drift signals.** PSI with reference-quantile bins, an Evidently drift share, score PSI, KSWIN
 on scores, and ADWIN on the delayed-label error. A versioned policy (`configs/drift_policy.yaml`)
@@ -665,7 +665,7 @@ The detector does not pass. It finds 61% of the events of an unknown attack on a
 classifier alone 51%, but the same number of reviews nearest the threshold, spent in the same minutes,
 finds 59%, and that difference is not clear. The detector is ahead of reviews spread evenly over the
 day, it stays ahead without the attack that helps it most, and its reviews are worth their cost. All
-three conditions had to hold.
+three conditions had to hold, so it is switched off (D-046).
 
 Four of the eight attacks, the web attacks and the DDoS, set off the classifier although it has never
 seen them. The detector flags most events of the two port scans, but the cap leaves room for only 12%
@@ -762,7 +762,7 @@ alias-based serving and rollback (D-005), Redis for window state instead of a JV
 decision per event (D-031, D-039), retraining on labelled errors with an explanation per traffic type
 (D-028, D-038), a trial that compares ranking and served decisions (D-030, D-037), a segment hold
 that sends the suspicious part of the traffic to review (D-033, D-040), and a detector for unknown
-attacks that learns from normal traffic (D-044, D-045).
+attacks that was tested and switched off (D-044, D-046).
 
 ## Limitations
 
@@ -795,9 +795,9 @@ attacks that learns from normal traffic (D-044, D-045).
   that segment. Such a change is found only when labels arrive.
 - The segment hold is tuned and judged with reviewers who are always right and answer by the next
   day. E7 and E8 also report it for reviewers who are wrong 10% of the time or need 3 days.
-- The unknown-attack detector says that an event is unusual, not that it is an attack. New normal
-  traffic is unusual as well, until a model has learned from it. Kyoto has no detector, because its
-  normal traffic changes too much between training and the years after it.
+- The detector for unknown attacks is switched off (D-046). An attack that the classifier passes is
+  found when its labels arrive, or when its part of the traffic surges far beyond anything seen before.
+- E9 covers eight attacks on two days of one laboratory network, and these days had been seen before.
 - One attack with thousands of events can use up the review cap of a day, so another one that follows
   on the same day finds little room.
 - Verdicts are not used as labels. An unknown attack reaches the classifier only when its labels arrive.

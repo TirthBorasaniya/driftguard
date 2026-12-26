@@ -8,6 +8,7 @@ import pytest
 
 from driftguard.common.config import load_config
 from driftguard.common.mlflow_client import NOVELTY_FILE, NOVELTY_MODEL_FILE
+from driftguard.common.results import load_results
 from driftguard.common.settings import REPO_ROOT, Settings
 from driftguard.novelty.detector import (
     COMBINATION,
@@ -21,6 +22,8 @@ from driftguard.novelty.detector import (
 from driftguard.novelty.package import detector_files, load_detector, novelty_config
 from driftguard.recovery.segments import Segmenter
 from driftguard.training import recipe
+
+from .fakes import configs_with_detector
 
 pytestmark = pytest.mark.unit
 CONFIG = load_config(REPO_ROOT / "configs" / "novelty.yaml").data
@@ -139,10 +142,16 @@ def test_the_reason_names_every_part_that_flags():
 # ----- files of a registered model -----
 
 
-def test_only_the_sources_in_the_config_have_a_detector():
-    settings = Settings(_env_file=None)
-    assert novelty_config(settings, "cicids2017") == CONFIG
+def test_only_the_sources_in_the_config_have_a_detector(tmp_path):
+    settings = Settings(_env_file=None, CONFIG_DIR=configs_with_detector(tmp_path, "cicids2017"))
+    assert novelty_config(settings, "cicids2017") == {**CONFIG, "sources": ["cicids2017"]}
     assert novelty_config(settings, "kyoto") is None
+
+
+def test_the_detector_is_on_only_if_it_passed_its_test():
+    """The protocol of E9 switches it off when one of its criteria fails."""
+    passed = load_results("e9_unknown_attacks")["metrics"]["criteria"]["helps"]
+    assert ("cicids2017" in CONFIG["sources"]) == passed
 
 
 def test_the_thresholds_belong_to_the_scores_of_the_stored_model(tmp_path):

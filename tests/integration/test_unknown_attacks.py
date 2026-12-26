@@ -8,7 +8,7 @@ from driftguard.common.config import load_config
 from driftguard.common.settings import get_settings
 from driftguard.data.synthetic import synthetic_unknown
 
-from .helpers import collect_predictions, log_rows, produce_synthetic, wait_for
+from .helpers import DATASET, collect_predictions, log_rows, produce_synthetic, wait_for
 
 pytestmark = pytest.mark.integration
 CAP = load_config("configs/segment_hold.yaml")["cap"]
@@ -25,6 +25,8 @@ FROM reviews r JOIN decisions d USING (event_id) JOIN wanted USING (event_id) GR
 
 
 def test_an_unknown_attack_waits_for_a_person():
+    if DATASET not in load_config("configs/novelty.yaml")["sources"]:
+        pytest.skip(f"the detector is switched off for {DATASET} in configs/novelty.yaml")
     ids, _ = produce_synthetic(3000, 0.0, rate_eps=500, seed=31, change=synthetic_unknown)
     predictions = collect_predictions(set(ids), timeout_s=120)
     unusual = [p for p in predictions if p["unusual"]]
