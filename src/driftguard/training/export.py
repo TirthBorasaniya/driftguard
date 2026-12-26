@@ -43,6 +43,39 @@ def set_dynamic_batch(model: onnx.ModelProto) -> onnx.ModelProto:
     return model
 
 
+def float32_thresholds(booster: lgb.Booster) -> lgb.Booster:
+    """
+    The same trees with every split threshold rounded down to float32.
+
+    LightGBM compares float32 inputs with float64 thresholds. ONNX stores float32 ones, and the
+    converter rounds to the nearest, which can be the next value of the data: events with that value
+    then take the other branch. Rounded down, every comparison keeps its answer.
+
+    Parameters
+    ----------
+    booster : lgb.Booster
+        Trained trees with numeric splits.
+
+    Returns
+    -------
+    booster : lgb.Booster
+        Gives the same scores for float32 inputs.
+    """
+    lines = []
+    for line in booster.model_to_string().splitlines():
+        name, _, values = line.partition("=")
+        if name == "tree_sizes":
+            continue  # lengths of the text of each tree, which change here; they are optional
+        if name == "threshold":
+            exact = np.array(values.split(), dtype=np.float64)
+            rounded = exact.astype(np.float32)
+            below = np.nextafter(rounded, np.float32(-np.inf))
+            rounded = np.where(rounded > exact, below, rounded)
+            line = "threshold=" + " ".join(repr(float(value)) for value in rounded)
+        lines.append(line)
+    return lgb.Booster(model_str="\n".join(lines) + "\n")
+
+
 def to_onnx_bytes(
     model: lgb.LGBMClassifier, n_features: int, split: int | None = 100, target_opset: int = 15
 ) -> bytes:
@@ -67,7 +100,7 @@ def to_onnx_bytes(
         dynamic batch dimension on the input and both outputs.
     """
     onnx_model = convert_lightgbm(
-        model,
+        float32_thresholds(model.booster_),
         initial_types=[(INPUT_NAME, FloatTensorType([None, n_features]))],
         zipmap=False,
         target_opset=target_opset,

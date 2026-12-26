@@ -52,3 +52,21 @@ def test_scoring_batches_of_any_size_emits_no_shape_warning(fitted, capfd):
     captured = capfd.readouterr()
     output = captured.out + captured.err
     assert "VerifyOutputSizes" not in output and "does not match actual shape" not in output
+
+
+def test_a_value_on_a_split_takes_the_same_branch_in_both_models():
+    """
+    Regression: the converter rounded split thresholds to the nearest float32.
+
+    A threshold between two neighbouring float32 values became the upper one half of the time, and
+    the events with that value then took the other branch.
+    """
+    steps = np.float32(1) + np.arange(8, dtype=np.float32) * np.finfo(np.float32).eps
+    x = np.column_stack([np.tile(steps, 200), np.zeros(1600, dtype=np.float32)])
+    y = np.tile(np.arange(8) % 2, 200)  # every pair of neighbours needs a split between them
+    model = lgb.LGBMClassifier(n_estimators=20, min_child_samples=5, verbose=-1, n_jobs=1)
+    model.fit(x, y)
+    native = model.predict_proba(x)[:, 1]
+    assert len(np.unique(native)) > 1
+    exported = onnx_scores(onnx_session(to_onnx_bytes(model, 2)), x)
+    assert np.max(np.abs(exported - native)) < 1e-6
