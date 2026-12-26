@@ -8,6 +8,7 @@ from driftguard.common.settings import Settings
 from driftguard.data.registry import dataset_config, feature_names, stream_features_enabled
 from driftguard.features.offline import OfflineStore
 from driftguard.recovery.segments import Segmenter
+from driftguard.recovery.strategies import source_policy
 from driftguard.training.flow import RetrainDeps
 from driftguard.training.recipe import RecipeDeps
 from driftguard.training.validate import GXValidator, load_bounds, physical_bounds
@@ -122,7 +123,7 @@ def training_validator(dataset: str, settings: Settings) -> GXValidator:
 def build_recipe_deps(dataset: str, settings: Settings) -> RecipeDeps:
     """Assemble every dependency of a run for the label-driven strategies."""
     offline, tables = OfflineStore(settings.offline_store_dir), offline_tables(dataset)
-    policy = load_config(settings.config_path("recovery_policy.yaml")).data
+    policy = source_policy(load_config(settings.config_path("recovery_policy.yaml")).data, dataset)
     recipe, features = policy["training"], model_features(dataset)
     return RecipeDeps(
         registry=MlflowRegistry(settings.mlflow_tracking_uri),

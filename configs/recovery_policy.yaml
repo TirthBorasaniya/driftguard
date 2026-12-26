@@ -1,7 +1,7 @@
 # Settings of the label-driven retraining strategies; `strategy` in retrain.yaml chooses one of them
 # (DECISIONS D-029 and D-038). Both use the budget, windows, limits, trials, probation, and training
 # recipe below. Only the recovery strategy uses `wait.confirm_days` and
-# `refusals_before_escalation`.
+# `refusals_before_escalation`. The `policy` block of a source in configs/data replaces single values.
 version: 2
 # share of normal events that may raise an alarm; thresholds are set at this budget
 false_alarm_budget: 0.01

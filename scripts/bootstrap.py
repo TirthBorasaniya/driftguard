@@ -16,7 +16,7 @@ from driftguard.data.serde import register_subject, registry_client
 from driftguard.decisions.tables import connect, migrate
 from driftguard.features.offline import OfflineStore
 from driftguard.features.store import build_store, definitions, redis_online_store
-from driftguard.recovery.strategies import DRIFT_SIGNALS, strategy_name
+from driftguard.recovery.strategies import DRIFT_SIGNALS, source_policy, strategy_name
 from driftguard.training.deps import model_features, offline_tables
 from driftguard.training.flow import compare_on_holdout, train_and_package
 from driftguard.training.recipe import first_model, store_history
@@ -112,9 +112,7 @@ def bootstrap_champion(dataset: str, source: str, settings, o_force: bool) -> st
             load_config(settings.config_path(f"{name}.yaml")).data
             for name in ("recovery_policy", "segment_hold")
         )
-        # a source with a short history can cut it into shorter blocks
-        blocks = bootstrap_cfg.get(dataset, {}).get("holdout", policy["training"]["holdout"])
-        policy["training"] = {**policy["training"], "holdout": blocks}
+        policy = source_policy(policy, dataset)
         trained, train_rows, holdout_rows = first_model(
             frame, dataset, features, policy, hold, model_cfg, reference_rows
         )

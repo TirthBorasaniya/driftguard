@@ -68,6 +68,13 @@ segments:
   - {feature: protocol, values: {1: icmp, 6: tcp, 17: udp}}
   - {feature: dst_port, edges: [1024, 49152]}
 
+# settings of recovery_policy.yaml that differ for this source
+policy:
+  # a day holds about 300,000 normal flows, so 1% of false alarms would be 3,000 a day
+  false_alarm_budget: 0.001
+  # an attack lasts about an hour here, so shorter blocks are held out
+  training: {holdout: {every: 5, block_minutes: 10}}
+
 # monitor windows and Great Expectations settings; scripts/fit_gx_bounds.py fits the percentile
 # bounds once, into configs/data/cicids2017_gx_bounds.json
 monitor_windows: count

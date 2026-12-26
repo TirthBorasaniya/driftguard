@@ -18,7 +18,7 @@ from driftguard.orchestrator.triggers import (
     note_drift_event,
     reconcile_runs,
 )
-from driftguard.recovery.strategies import DRIFT_SIGNALS, strategy_name
+from driftguard.recovery.strategies import DRIFT_SIGNALS, source_policy, strategy_name
 
 # ============= Constants =============
 
@@ -127,6 +127,7 @@ def build_strategy(name: str, settings, stop: threading.Event):
         load_config(settings.config_path(f"{file}.yaml")).data
         for file in ("recovery_policy", "segment_hold", "retrain", "model")
     )
+    policy = source_policy(policy, dataset)
     segmenter = Segmenter.from_config(dataset_config(dataset).data, feature_names(dataset))
     redis = Redis.from_url(settings.redis_url, decode_responses=True)
     registry = MlflowRegistry(settings.mlflow_tracking_uri)

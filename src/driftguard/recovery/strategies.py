@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from driftguard.data.registry import dataset_config
 from driftguard.recovery.controller import ErrorTriggered, ModelKeeper, RecoveryController
 
 # ============= Constants =============
@@ -15,6 +16,32 @@ LABEL_DRIVEN: dict[str, type[ModelKeeper]] = {
 
 
 # ============= Choice =============
+
+
+def source_policy(policy: dict[str, Any], dataset: str) -> dict[str, Any]:
+    """
+    The strategy settings for one source.
+
+    Parameters
+    ----------
+    policy : dict
+        `configs/recovery_policy.yaml` content.
+    dataset : str
+        Source; the `policy` block of its config replaces single values.
+
+    Raises
+    ------
+    ValueError
+        If that block names a setting that `policy` does not have.
+    """
+    own = dict(policy)
+    for name, value in dataset_config(dataset).get("policy", {}).items():
+        block = isinstance(value, dict)
+        unknown = {name} - set(policy) or (set(value) - set(policy[name]) if block else set())
+        if unknown:
+            raise ValueError(f"unknown setting in the policy of {dataset}: {', '.join(unknown)}")
+        own[name] = {**policy[name], **value} if block else value
+    return own
 
 
 def strategy_name(retrain_config: dict[str, Any], override: str = "") -> str:
