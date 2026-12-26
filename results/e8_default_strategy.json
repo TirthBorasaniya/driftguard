@@ -1,0 +1,1136 @@
+{
+  "schema_version": 1,
+  "run_id": "2026-12-25T20-58-18Z_e8_default_strategy",
+  "git_sha": "adf926f",
+  "git_dirty": false,
+  "timestamp_utc": "2026-12-25T20:58:18Z",
+  "config_path": "configs/eval/e8.yaml",
+  "config_sha256": "3031f44e8d8cd1e3ce0050360dde1ea501f714cbffcd39221f2291aa4424586f",
+  "environment": {
+    "python": "3.11.17",
+    "platform": "darwin",
+    "packages": {
+      "lightgbm": "4.6.0",
+      "numpy": "1.26.4",
+      "pandas": "2.2.3",
+      "scikit-learn": "1.6.1",
+      "onnxruntime": "1.31.0",
+      "onnxmltools": "1.16.0",
+      "mlflow": "2.22.5",
+      "prefect": "3.4.25",
+      "feast": "0.49.0",
+      "great-expectations": "1.24.0",
+      "evidently": "0.4.40",
+      "river": "0.23.0",
+      "confluent-kafka": "2.16.0",
+      "redis": "4.6.0",
+      "fastapi": "0.143.1"
+    },
+    "hardware": "Apple M4, 10 logical CPUs, 16 GB"
+  },
+  "metrics": {
+    "years": [
+      2008,
+      2009,
+      2010
+    ],
+    "test_scenarios": {
+      "none": 80,
+      "remove": 60,
+      "add": 100,
+      "shift": 200
+    },
+    "first_seed": 30000,
+    "default": "default",
+    "arm_settings": {
+      "default": {
+        "strategy": "error_triggered"
+      },
+      "recovery": {
+        "strategy": "recovery"
+      },
+      "before_fix": {
+        "strategy": "error_triggered",
+        "training": {
+          "holdout": {
+            "every": 5,
+            "block_minutes": 1440
+          }
+        },
+        "gate": {
+          "check_decisions": false
+        }
+      }
+    },
+    "policy_config": {
+      "version": 2,
+      "false_alarm_budget": 0.01,
+      "window": {
+        "min_rows_per_class": 200,
+        "max_rows_per_class_per_day": 500
+      },
+      "limits": {
+        "false_alarm_rate": 0.03,
+        "recall_drop": 0.05
+      },
+      "wait": {
+        "confirm_days": 3,
+        "max_days": 14
+      },
+      "gate": {
+        "min_rows_per_class": 200,
+        "max_rows_per_class": 1000,
+        "resamples": 2000,
+        "confidence": 0.975,
+        "check_decisions": true
+      },
+      "refusals_before_escalation": 2,
+      "probation_days": 14,
+      "training": {
+        "window_days": 365,
+        "max_rows_per_class": 120000,
+        "holdout": {
+          "every": 5,
+          "block_minutes": 60
+        }
+      }
+    },
+    "hold_config": {
+      "version": 1,
+      "cap": 0.05,
+      "band_edges": [
+        0.4,
+        1.0
+      ],
+      "reference_days": 28,
+      "surge": {
+        "factor": 10,
+        "min_share": 0.05
+      },
+      "evidence": {
+        "blame": 0.5,
+        "error_rate": 0.2
+      },
+      "probe": 50,
+      "verdicts": {
+        "min": 30,
+        "newest": 100
+      },
+      "labels": {
+        "days": 3,
+        "min_rows": 50
+      }
+    },
+    "break_days": 30,
+    "events_per_scenario": 100789.46590909091,
+    "after_break": {
+      "all": {
+        "scenarios": 360,
+        "arms": {
+          "default": {
+            "alone": {
+              "events": 14667642.0,
+              "false_alarms": 706155.0,
+              "missed": 327159.0,
+              "reviews": 0.0,
+              "wrong_per_1000_events": 70.4485424446547,
+              "low": 62.073490921631496,
+              "high": 79.44673554811204
+            },
+            "with_hold": {
+              "events": 14667642.0,
+              "false_alarms": 623569.0,
+              "missed": 300766.0,
+              "reviews": 149155.0,
+              "wrong_per_1000_events": 63.01865016885468,
+              "low": 55.23311744097023,
+              "high": 71.44871320675188
+            }
+          },
+          "recovery": {
+            "alone": {
+              "events": 14667642.0,
+              "false_alarms": 714486.0,
+              "missed": 363193.0,
+              "reviews": 0.0,
+              "wrong_per_1000_events": 73.4732276667238,
+              "low": 64.8417517242553,
+              "high": 82.67501600141938
+            },
+            "with_hold": {
+              "events": 14667642.0,
+              "false_alarms": 620792.0,
+              "missed": 328168.0,
+              "reviews": 173004.0,
+              "wrong_per_1000_events": 64.69751579701769,
+              "low": 56.79511907614182,
+              "high": 73.35183069865082
+            }
+          },
+          "before_fix": {
+            "alone": {
+              "events": 14667642.0,
+              "false_alarms": 702728.0,
+              "missed": 376800.0,
+              "reviews": 0.0,
+              "wrong_per_1000_events": 73.59928746556535,
+              "low": 65.30215202905688,
+              "high": 82.47520457777584
+            },
+            "with_hold": {
+              "events": 14667642.0,
+              "false_alarms": 615689.0,
+              "missed": 345127.0,
+              "reviews": 160393.0,
+              "wrong_per_1000_events": 65.50582568077405,
+              "low": 57.60166896871111,
+              "high": 73.81966809853462
+            }
+          }
+        },
+        "hold_alone": {
+          "difference": -7.429892275800029,
+          "low": -8.301287150966827,
+          "high": -6.551876139354611,
+          "verdict": "fewer"
+        },
+        "against": {
+          "recovery": {
+            "alone": {
+              "difference": -3.0246852220690954,
+              "low": -4.884194522399598,
+              "high": -1.1434499757477568,
+              "verdict": "fewer"
+            },
+            "with_hold": {
+              "difference": -1.6788656281630097,
+              "low": -3.321159407853686,
+              "high": 0.03105035437455464,
+              "verdict": "no clear difference"
+            }
+          },
+          "before_fix": {
+            "alone": {
+              "difference": -3.150745020910648,
+              "low": -5.175484636841954,
+              "high": -1.1750520719835096,
+              "verdict": "fewer"
+            },
+            "with_hold": {
+              "difference": -2.487175511919375,
+              "low": -4.311733120699524,
+              "high": -0.7126505463012869,
+              "verdict": "fewer"
+            }
+          }
+        }
+      },
+      "remove": {
+        "scenarios": 60,
+        "arms": {
+          "default": {
+            "alone": {
+              "events": 1262731.0,
+              "false_alarms": 14051.0,
+              "missed": 5058.0,
+              "reviews": 0.0,
+              "wrong_per_1000_events": 15.133072681354935,
+              "low": 11.600308522605344,
+              "high": 21.198541877546994
+            },
+            "with_hold": {
+              "events": 1262731.0,
+              "false_alarms": 14050.0,
+              "missed": 4929.0,
+              "reviews": 385.0,
+              "wrong_per_1000_events": 15.030121221384444,
+              "low": 11.52375350733624,
+              "high": 21.16716759512875
+            }
+          },
+          "recovery": {
+            "alone": {
+              "events": 1262731.0,
+              "false_alarms": 14402.0,
+              "missed": 6924.0,
+              "reviews": 0.0,
+              "wrong_per_1000_events": 16.888791041005568,
+              "low": 12.308707685671658,
+              "high": 24.610803835570852
+            },
+            "with_hold": {
+              "events": 1262731.0,
+              "false_alarms": 14396.0,
+              "missed": 6663.0,
+              "reviews": 512.0,
+              "wrong_per_1000_events": 16.677344580912322,
+              "low": 12.254932504075152,
+              "high": 24.372010818209752
+            }
+          },
+          "before_fix": {
+            "alone": {
+              "events": 1262731.0,
+              "false_alarms": 21751.0,
+              "missed": 5062.0,
+              "reviews": 0.0,
+              "wrong_per_1000_events": 21.234134586067817,
+              "low": 12.527101495989148,
+              "high": 35.315150710674175
+            },
+            "with_hold": {
+              "events": 1262731.0,
+              "false_alarms": 21726.0,
+              "missed": 4893.0,
+              "reviews": 980.0,
+              "wrong_per_1000_events": 21.080499330419542,
+              "low": 12.422881827316203,
+              "high": 35.22327873983684
+            }
+          }
+        },
+        "hold_alone": {
+          "difference": -0.10295145997049104,
+          "low": -0.2972510651060254,
+          "high": -0.00383375496381469,
+          "verdict": "fewer"
+        },
+        "against": {
+          "recovery": {
+            "alone": {
+              "difference": -1.7557183596506327,
+              "low": -4.050573469047667,
+              "high": -0.1601802605599296,
+              "verdict": "fewer"
+            },
+            "with_hold": {
+              "difference": -1.647223359527878,
+              "low": -3.821246060573507,
+              "high": -0.1633255054416619,
+              "verdict": "fewer"
+            }
+          },
+          "before_fix": {
+            "alone": {
+              "difference": -6.101061904712882,
+              "low": -18.490591705863984,
+              "high": 0.14833987727293105,
+              "verdict": "no clear difference"
+            },
+            "with_hold": {
+              "difference": -6.050378109035098,
+              "low": -18.443638677506463,
+              "high": 0.14769286267574663,
+              "verdict": "no clear difference"
+            }
+          }
+        }
+      },
+      "add": {
+        "scenarios": 100,
+        "arms": {
+          "default": {
+            "alone": {
+              "events": 5321966.0,
+              "false_alarms": 293614.0,
+              "missed": 11687.0,
+              "reviews": 0.0,
+              "wrong_per_1000_events": 57.366206398161886,
+              "low": 49.70403467795676,
+              "high": 65.89332244937016
+            },
+            "with_hold": {
+              "events": 5321966.0,
+              "false_alarms": 240104.0,
+              "missed": 11682.0,
+              "reviews": 57160.0,
+              "wrong_per_1000_events": 47.31071186850874,
+              "low": 40.74199857659951,
+              "high": 54.577754051010146
+            }
+          },
+          "recovery": {
+            "alone": {
+              "events": 5321966.0,
+              "false_alarms": 318927.0,
+              "missed": 16587.0,
+              "reviews": 0.0,
+              "wrong_per_1000_events": 63.043243793740885,
+              "low": 55.328591980543756,
+              "high": 71.71025594181773
+            },
+            "with_hold": {
+              "events": 5321966.0,
+              "false_alarms": 254681.0,
+              "missed": 16357.0,
+              "reviews": 68051.0,
+              "wrong_per_1000_events": 50.928172032666126,
+              "low": 44.3689289658227,
+              "high": 58.10913983449082
+            }
+          },
+          "before_fix": {
+            "alone": {
+              "events": 5321966.0,
+              "false_alarms": 305684.0,
+              "missed": 12827.0,
+              "reviews": 0.0,
+              "wrong_per_1000_events": 59.8483718234953,
+              "low": 51.97917651907544,
+              "high": 68.57334809842857
+            },
+            "with_hold": {
+              "events": 5321966.0,
+              "false_alarms": 247693.0,
+              "missed": 12371.0,
+              "reviews": 62215.0,
+              "wrong_per_1000_events": 48.86615209492131,
+              "low": 42.194651981886736,
+              "high": 56.2458301816123
+            }
+          }
+        },
+        "hold_alone": {
+          "difference": -10.055494529653146,
+          "low": -11.616507775518807,
+          "high": -8.665979859092598,
+          "verdict": "fewer"
+        },
+        "against": {
+          "recovery": {
+            "alone": {
+              "difference": -5.677037395578999,
+              "low": -9.796642779132178,
+              "high": -1.0379768826182652,
+              "verdict": "fewer"
+            },
+            "with_hold": {
+              "difference": -3.617460164157386,
+              "low": -7.234650330012153,
+              "high": 0.3891994006396556,
+              "verdict": "no clear difference"
+            }
+          },
+          "before_fix": {
+            "alone": {
+              "difference": -2.482165425333413,
+              "low": -5.031797398910642,
+              "high": -0.13993276585267206,
+              "verdict": "fewer"
+            },
+            "with_hold": {
+              "difference": -1.5554402264125713,
+              "low": -3.681270812103837,
+              "high": 0.44524511826844726,
+              "verdict": "no clear difference"
+            }
+          }
+        }
+      },
+      "shift": {
+        "scenarios": 200,
+        "arms": {
+          "default": {
+            "alone": {
+              "events": 8082945.0,
+              "false_alarms": 398490.0,
+              "missed": 310414.0,
+              "reviews": 0.0,
+              "wrong_per_1000_events": 87.70367731068318,
+              "low": 73.90956939133369,
+              "high": 101.741864205873
+            },
+            "with_hold": {
+              "events": 8082945.0,
+              "false_alarms": 369415.0,
+              "missed": 284155.0,
+              "reviews": 91610.0,
+              "wrong_per_1000_events": 80.85790513234966,
+              "low": 67.48364420593708,
+              "high": 94.49198079337975
+            }
+          },
+          "recovery": {
+            "alone": {
+              "events": 8082945.0,
+              "false_alarms": 381157.0,
+              "missed": 339682.0,
+              "reviews": 0.0,
+              "wrong_per_1000_events": 89.18024309209082,
+              "low": 74.66729975754443,
+              "high": 103.95093937813567
+            },
+            "with_hold": {
+              "events": 8082945.0,
+              "false_alarms": 351715.0,
+              "missed": 305148.0,
+              "reviews": 104441.0,
+              "wrong_per_1000_events": 81.2653061476974,
+              "low": 67.40207628864546,
+              "high": 95.23448329255088
+            }
+          },
+          "before_fix": {
+            "alone": {
+              "events": 8082945.0,
+              "false_alarms": 375293.0,
+              "missed": 358911.0,
+              "reviews": 0.0,
+              "wrong_per_1000_events": 90.83372458924315,
+              "low": 77.3401896067794,
+              "high": 104.58210498349547
+            },
+            "with_hold": {
+              "events": 8082945.0,
+              "false_alarms": 346270.0,
+              "missed": 327863.0,
+              "reviews": 97198.0,
+              "wrong_per_1000_events": 83.40190363784487,
+              "low": 70.38705408813249,
+              "high": 96.51040100052431
+            }
+          }
+        },
+        "hold_alone": {
+          "difference": -6.845772178333519,
+          "low": -7.9668556217973805,
+          "high": -5.739826396979013,
+          "verdict": "fewer"
+        },
+        "against": {
+          "recovery": {
+            "alone": {
+              "difference": -1.4765657814076434,
+              "low": -3.583699826541771,
+              "high": 0.46588171675594914,
+              "verdict": "no clear difference"
+            },
+            "with_hold": {
+              "difference": -0.40740101534774453,
+              "low": -2.3193798483752057,
+              "high": 1.4588179892718278,
+              "verdict": "no clear difference"
+            }
+          },
+          "before_fix": {
+            "alone": {
+              "difference": -3.130047278559971,
+              "low": -6.063087391421488,
+              "high": -0.21986999659510909,
+              "verdict": "fewer"
+            },
+            "with_hold": {
+              "difference": -2.5439985054952103,
+              "low": -5.100812970686896,
+              "high": -0.06818210147968692,
+              "verdict": "fewer"
+            }
+          }
+        }
+      }
+    },
+    "reactions": {
+      "default": {
+        "alone": {
+          "harmful_breaks": 270,
+          "mean_days_to_useful_action": 17.677681669238684,
+          "no_useful_action": {
+            "value": 0.3148148148148148,
+            "low": 0.2623427614671799,
+            "high": 0.372482438454985,
+            "n": 270
+          },
+          "hidden_attacks": {
+            "all": {
+              "no_action": {
+                "value": 0.05263157894736842,
+                "low": 0.022688112905531667,
+                "high": 0.11734886184125905,
+                "n": 95
+              },
+              "no_useful_action": {
+                "value": 0.3368421052631579,
+                "low": 0.24979252086907375,
+                "high": 0.43657390521504996,
+                "n": 95
+              }
+            },
+            "harmful": {
+              "no_action": {
+                "value": 0.011494252873563218,
+                "low": 0.0020319077151360536,
+                "high": 0.06227197900391289,
+                "n": 87
+              },
+              "no_useful_action": {
+                "value": 0.28735632183908044,
+                "low": 0.20285727581482496,
+                "high": 0.38983971016876107,
+                "n": 87
+              }
+            }
+          },
+          "quiet_actions_per_100_days": 1.00091519346736
+        },
+        "with_hold": {
+          "harmful_breaks": 270,
+          "mean_days_to_useful_action": 10.263337063786008,
+          "no_useful_action": {
+            "value": 0.15555555555555556,
+            "low": 0.11718971995771878,
+            "high": 0.20358515189750775,
+            "n": 270
+          },
+          "hidden_attacks": {
+            "all": {
+              "no_action": {
+                "value": 0.021052631578947368,
+                "low": 0.005792506812287309,
+                "high": 0.07354119556368864,
+                "n": 95
+              },
+              "no_useful_action": {
+                "value": 0.14736842105263157,
+                "low": 0.08986080618409027,
+                "high": 0.23228598567514475,
+                "n": 95
+              }
+            },
+            "harmful": {
+              "no_action": {
+                "value": 0.0,
+                "low": 0.0,
+                "high": 0.04228750758302656,
+                "n": 87
+              },
+              "no_useful_action": {
+                "value": 0.08045977011494253,
+                "low": 0.039520270874102335,
+                "high": 0.15688189066108088,
+                "n": 87
+              }
+            }
+          },
+          "quiet_actions_per_100_days": 1.00091519346736
+        }
+      },
+      "recovery": {
+        "alone": {
+          "harmful_breaks": 270,
+          "mean_days_to_useful_action": 18.855675376028806,
+          "no_useful_action": {
+            "value": 0.2962962962962963,
+            "low": 0.2449959490277243,
+            "high": 0.3533117708866569,
+            "n": 270
+          },
+          "hidden_attacks": {
+            "all": {
+              "no_action": {
+                "value": 0.06315789473684211,
+                "low": 0.029264888183650153,
+                "high": 0.1310065106867455,
+                "n": 95
+              },
+              "no_useful_action": {
+                "value": 0.3368421052631579,
+                "low": 0.24979252086907375,
+                "high": 0.43657390521504996,
+                "n": 95
+              }
+            },
+            "harmful": {
+              "no_action": {
+                "value": 0.022988505747126436,
+                "low": 0.00632708504899073,
+                "high": 0.07999318080608057,
+                "n": 87
+              },
+              "no_useful_action": {
+                "value": 0.2988505747126437,
+                "low": 0.21284090577319809,
+                "high": 0.40187245934641036,
+                "n": 87
+              }
+            }
+          },
+          "quiet_actions_per_100_days": 0.6039041390752786
+        },
+        "with_hold": {
+          "harmful_breaks": 270,
+          "mean_days_to_useful_action": 10.654124734953703,
+          "no_useful_action": {
+            "value": 0.16296296296296298,
+            "low": 0.1236924889290685,
+            "high": 0.21168937492927145,
+            "n": 270
+          },
+          "hidden_attacks": {
+            "all": {
+              "no_action": {
+                "value": 0.021052631578947368,
+                "low": 0.005792506812287309,
+                "high": 0.07354119556368864,
+                "n": 95
+              },
+              "no_useful_action": {
+                "value": 0.14736842105263157,
+                "low": 0.08986080618409027,
+                "high": 0.23228598567514475,
+                "n": 95
+              }
+            },
+            "harmful": {
+              "no_action": {
+                "value": 0.0,
+                "low": 0.0,
+                "high": 0.04228750758302656,
+                "n": 87
+              },
+              "no_useful_action": {
+                "value": 0.09195402298850575,
+                "low": 0.04733289201200557,
+                "high": 0.17108564865919998,
+                "n": 87
+              }
+            }
+          },
+          "quiet_actions_per_100_days": 0.6039041390752786
+        }
+      },
+      "before_fix": {
+        "alone": {
+          "harmful_breaks": 270,
+          "mean_days_to_useful_action": 18.12158035729595,
+          "no_useful_action": {
+            "value": 0.2962962962962963,
+            "low": 0.2449959490277243,
+            "high": 0.3533117708866569,
+            "n": 270
+          },
+          "hidden_attacks": {
+            "all": {
+              "no_action": {
+                "value": 0.042105263157894736,
+                "low": 0.01649377274798564,
+                "high": 0.10330877787520015,
+                "n": 95
+              },
+              "no_useful_action": {
+                "value": 0.3684210526315789,
+                "low": 0.2783009452086157,
+                "high": 0.4687687532463228,
+                "n": 95
+              }
+            },
+            "harmful": {
+              "no_action": {
+                "value": 0.0,
+                "low": 0.0,
+                "high": 0.04228750758302656,
+                "n": 87
+              },
+              "no_useful_action": {
+                "value": 0.3218390804597701,
+                "low": 0.23300721326285093,
+                "high": 0.4257389101288022,
+                "n": 87
+              }
+            }
+          },
+          "quiet_actions_per_100_days": 1.0512405383902999
+        },
+        "with_hold": {
+          "harmful_breaks": 270,
+          "mean_days_to_useful_action": 10.458545081147118,
+          "no_useful_action": {
+            "value": 0.15185185185185185,
+            "low": 0.11395060504852243,
+            "high": 0.19952077080514738,
+            "n": 270
+          },
+          "hidden_attacks": {
+            "all": {
+              "no_action": {
+                "value": 0.021052631578947368,
+                "low": 0.005792506812287309,
+                "high": 0.07354119556368864,
+                "n": 95
+              },
+              "no_useful_action": {
+                "value": 0.15789473684210525,
+                "low": 0.09808516207005971,
+                "high": 0.24429605391278023,
+                "n": 95
+              }
+            },
+            "harmful": {
+              "no_action": {
+                "value": 0.0,
+                "low": 0.0,
+                "high": 0.04228750758302656,
+                "n": 87
+              },
+              "no_useful_action": {
+                "value": 0.10344827586206896,
+                "low": 0.05538511006871372,
+                "high": 0.18504980973851423,
+                "n": 87
+              }
+            }
+          },
+          "quiet_actions_per_100_days": 1.0512405383902999
+        }
+      }
+    },
+    "costs": {
+      "default": {
+        "trainings": 2.2818181818181817,
+        "model_changes": 1.175,
+        "labels_used": 107805.22727272728
+      },
+      "recovery": {
+        "trainings": 1.3454545454545455,
+        "model_changes": 0.75,
+        "labels_used": 98179.35227272728
+      },
+      "before_fix": {
+        "trainings": 2.1340909090909093,
+        "model_changes": 1.15,
+        "labels_used": 108213.50681818182
+      }
+    },
+    "causes": {
+      "without_labels": {
+        "value": 0.4527777777777778,
+        "low": 0.4021273641917411,
+        "high": 0.5044253411966446,
+        "n": 360,
+        "median_days": 1.0234622569444445
+      },
+      "with_labels": {
+        "value": 0.6833333333333333,
+        "low": 0.6335605392119646,
+        "high": 0.7292348398684201,
+        "n": 360,
+        "median_days": 4.686389999999999
+      },
+      "first": {
+        "value": 0.8388888888888889,
+        "low": 0.7973665902532997,
+        "high": 0.8732551710771085,
+        "n": 360,
+        "median_days": 1.8114316840277778
+      }
+    },
+    "routes": {
+      "without_labels": {
+        "reviews": 52770,
+        "avoided": 47727,
+        "share_of_reviews": 0.2477906856622308,
+        "share_of_avoided": 0.34661389302443807
+      },
+      "labels": {
+        "reviews": 160192,
+        "avoided": 89968,
+        "share_of_reviews": 0.7522093143377692,
+        "share_of_avoided": 0.6533861069755619
+      }
+    },
+    "variants": {
+      "0.02": {
+        "injected": {
+          "events": 44347365.0,
+          "errors": 1713011.0,
+          "errors_avoided": 62976.0,
+          "reviews": 105148.0,
+          "review_share": 0.002371008965245173,
+          "review_yield": 0.5989272263856659,
+          "net_per_1000_events": 0.9458600302408046,
+          "low": 0.8211735419920381,
+          "high": 1.0745717586564856
+        }
+      },
+      "0.05": {
+        "injected": {
+          "events": 44347365.0,
+          "errors": 1713011.0,
+          "errors_avoided": 137695.0,
+          "reviews": 212962.0,
+          "review_share": 0.00480213424179768,
+          "review_yield": 0.6465707497112161,
+          "net_per_1000_events": 2.1444926885734925,
+          "low": 1.8596114767141918,
+          "high": 2.4364309069963137
+        }
+      },
+      "0.1": {
+        "injected": {
+          "events": 44347365.0,
+          "errors": 1713011.0,
+          "errors_avoided": 239129.0,
+          "reviews": 361005.0,
+          "review_share": 0.008140393459679058,
+          "review_yield": 0.6623980277281478,
+          "net_per_1000_events": 3.7641018806867104,
+          "low": 3.2520755602742,
+          "high": 4.276438503870202
+        }
+      },
+      "nearest_threshold": {
+        "injected": {
+          "events": 44347365.0,
+          "errors": 1713011.0,
+          "errors_avoided": 86315.0,
+          "reviews": 212944.0,
+          "review_share": 0.004801728355224713,
+          "review_yield": 0.4053413103914644,
+          "net_per_1000_events": 0.9859931926056937,
+          "low": 0.8747072021536699,
+          "high": 1.101184895449914
+        }
+      }
+    },
+    "still_helps": {
+      "right, next day": {
+        "2": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 137695.0,
+            "reviews": 212962.0,
+            "review_share": 0.00480213424179768,
+            "review_yield": 0.6465707497112161,
+            "net_per_1000_events": 0.7038524160341882,
+            "low": 0.5458858529508269,
+            "high": 0.8548880094521849
+          },
+          "helps": true
+        },
+        "5": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 137695.0,
+            "reviews": 212962.0,
+            "review_share": 0.00480213424179768,
+            "review_yield": 0.6465707497112161,
+            "net_per_1000_events": 2.1444926885734925,
+            "low": 1.8596114767141918,
+            "high": 2.4364309069963137
+          },
+          "helps": true
+        },
+        "10": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 137695.0,
+            "reviews": 212962.0,
+            "review_share": 0.00480213424179768,
+            "review_yield": 0.6465707497112161,
+            "net_per_1000_events": 2.6247061127532607,
+            "low": 2.2858064352832455,
+            "high": 2.9708768702764172
+          },
+          "helps": true
+        },
+        "20": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 137695.0,
+            "reviews": 212962.0,
+            "review_share": 0.00480213424179768,
+            "review_yield": 0.6465707497112161,
+            "net_per_1000_events": 2.8648128248431446,
+            "low": 2.4973642717257807,
+            "high": 3.2428225575589633
+          },
+          "helps": true
+        }
+      },
+      "10% wrong, next day": {
+        "2": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 121373.0,
+            "reviews": 229673.0,
+            "review_share": 0.0051789548262901304,
+            "review_yield": 0.528460027952785,
+            "net_per_1000_events": 0.14739319912242813,
+            "low": -0.014377719886684648,
+            "high": 0.29206113515623644
+          },
+          "helps": false
+        },
+        "5": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 121373.0,
+            "reviews": 229673.0,
+            "review_share": 0.0051789548262901304,
+            "review_yield": 0.528460027952785,
+            "net_per_1000_events": 1.7010796470094671,
+            "low": 1.4594727312351974,
+            "high": 1.9423148747435748
+          },
+          "helps": true
+        },
+        "10": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 121373.0,
+            "reviews": 229673.0,
+            "review_share": 0.0051789548262901304,
+            "review_yield": 0.528460027952785,
+            "net_per_1000_events": 2.2189751296384803,
+            "low": 1.9295223072391487,
+            "high": 2.515803816663936
+          },
+          "helps": true
+        },
+        "20": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 121373.0,
+            "reviews": 229673.0,
+            "review_share": 0.0051789548262901304,
+            "review_yield": 0.528460027952785,
+            "net_per_1000_events": 2.4779228709529866,
+            "low": 2.1621214500636237,
+            "high": 2.80564780163677
+          },
+          "helps": true
+        }
+      },
+      "right, after 3 days": {
+        "2": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 130327.0,
+            "reviews": 222274.0,
+            "review_share": 0.005012112895546331,
+            "review_yield": 0.5863348839720345,
+            "net_per_1000_events": 0.4327201852917304,
+            "low": 0.2873079001207098,
+            "high": 0.5775109414710032
+          },
+          "helps": true
+        },
+        "5": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 130327.0,
+            "reviews": 222274.0,
+            "review_share": 0.005012112895546331,
+            "review_yield": 0.5863348839720345,
+            "net_per_1000_events": 1.9363540539556297,
+            "low": 1.6614167996864526,
+            "high": 2.2217596001782955
+          },
+          "helps": true
+        },
+        "10": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 130327.0,
+            "reviews": 222274.0,
+            "review_share": 0.005012112895546331,
+            "review_yield": 0.5863348839720345,
+            "net_per_1000_events": 2.4375653435102627,
+            "low": 2.1075322269684973,
+            "high": 2.7818519582587276
+          },
+          "helps": true
+        },
+        "20": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 130327.0,
+            "reviews": 222274.0,
+            "review_share": 0.005012112895546331,
+            "review_yield": 0.5863348839720345,
+            "net_per_1000_events": 2.6881709882875793,
+            "low": 2.3262337685418144,
+            "high": 3.062553675104648
+          },
+          "helps": true
+        }
+      },
+      "10% wrong, after 3 days": {
+        "2": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 112161.0,
+            "reviews": 237595.0,
+            "review_share": 0.005357590016904048,
+            "review_yield": 0.47206801489930345,
+            "net_per_1000_events": -0.14964812452780452,
+            "low": -0.29978747623864416,
+            "high": -0.007422889203178391
+          },
+          "helps": false
+        },
+        "5": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 112161.0,
+            "reviews": 237595.0,
+            "review_share": 0.005357590016904048,
+            "review_yield": 0.47206801489930345,
+            "net_per_1000_events": 1.4576288805434099,
+            "low": 1.226544352255235,
+            "high": 1.697103419613825
+          },
+          "helps": true
+        },
+        "10": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 112161.0,
+            "reviews": 237595.0,
+            "review_share": 0.005357590016904048,
+            "review_yield": 0.47206801489930345,
+            "net_per_1000_events": 1.9933878822338147,
+            "low": 1.710165100871042,
+            "high": 2.286049434729396
+          },
+          "helps": true
+        },
+        "20": {
+          "injected": {
+            "events": 44347365.0,
+            "errors": 1713011.0,
+            "errors_avoided": 112161.0,
+            "reviews": 237595.0,
+            "review_share": 0.005357590016904048,
+            "review_yield": 0.47206801489930345,
+            "net_per_1000_events": 2.261267383079017,
+            "low": 1.9490687601755456,
+            "high": 2.5818887917832867
+          },
+          "helps": true
+        }
+      }
+    },
+    "hold_helps": true,
+    "configs": {
+      "e6": "921a832588ae706585f10245ff066038090b26041bcea076e24231f84fadeb12",
+      "e7": "1bfa1ddf603d51e3443de2425145a244a4dd39a3def7caff2a48053709d0a12f",
+      "e8": "3031f44e8d8cd1e3ce0050360dde1ea501f714cbffcd39221f2291aa4424586f"
+    }
+  },
+  "notes": "Scenarios are real days from 2008 to 2010 in random order with one injected break, drawn with seeds that neither tuning nor E7 used. Reviewers are assumed to be right and to answer by the next day unless a row says otherwise."
+}

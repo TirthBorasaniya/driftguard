@@ -15,6 +15,7 @@ improved release), where new attack families appear on later days (abrupt drift)
 
 | Guarantee | Measured result | Evidence |
 |---|---|---|
+| Default retraining strategy with segment hold on unused injected breaks | 360 injected breaks with unused seeds: 63.0 [55.2, 71.4] wrong decisions per 1,000 events in the 30 days after a break; compared with no hold -7.4 [-8.3, -6.6], fewer; compared with the recovery policy -1.7 [-3.3, +0.0], no clear difference; 10.3 days to a useful action on harmful breaks (30 if none) | `results/e8_default_strategy.json` |
 | Recovery policy versus monthly retraining | Kyoto 2011 to 2015: ROC-AUC -0.0017 [-0.0030, +0.0025], tie; recall at 1% false alarms -0.0044 [-0.0123, +0.0025], tie; 28 model changes instead of 60 | `results/e6_recovery.json` |
 | Recovery policy versus error-triggered retraining | Kyoto 2011 to 2015: ROC-AUC -0.0024 [-0.0058, -0.0002], worse, within margin; recall at 1% false alarms -0.0068 [-0.0160, -0.0017], worse, within margin; 28 model changes instead of 63 | `results/e6_recovery.json` |
 | Named cause of a break and time to a useful action, injected breaks | Cause of 86% of 360 breaks named rightly; mean days to a useful action on the 264 harmful ones (30 if none): 10.7 with the segment hold, 19.1 without | `results/e7_injected_breaks.json` |
@@ -503,7 +504,75 @@ labelled errors with the segment hold beside it, is compared with the recovery p
 before the training split and the trial were changed. Rules and arms are in
 `docs/evaluation-protocol.md`. Reproduce with `make eval-e8`.
 
+The default makes 63.0 wrong decisions per 1,000 events in the 30 days after a break, and 70.4
+without the segment hold. The changes to the training split and the trial take off 2.5: the default
+misses 20.5 attacks per 1,000 events instead of 23.5, with about as many false alarms. No gain had
+been expected here, because no injected traffic fills a single day.
+
+Against the recovery policy the result depends on the hold. Without it the default is clearly
+better. With the hold beside both, the remaining difference of 1.7 is not clear, and the recovery
+policy needs 41% fewer trainings, 36% fewer model changes, and 9% fewer labels. The default stays,
+because it is not clearly worse on any kind of break and does better after the two real breaks (E6
+and the replay below). `recovery` with the hold is the alternative where trainings or labels are
+expensive.
+
+Shifted segments remain the hard case: with the hold, 81 of 1,000 decisions are still wrong there.
+Holds that start without labels find 35% of the wrong decisions that reviews catch on these breaks,
+far more than on real traffic.
+
 <!-- results:e8_default_strategy:start -->
+440 scenarios with unused seeds. Wrong decisions (false alarms and missed attacks) per 1,000 events in the 30 days after the break, with a 95% interval over scenarios:
+
+|  | All breaks (360) | Segment removed (60) | Segment added (100) | Segment shifted (200) |
+|---|---|---|---|---|
+| Default, with segment hold | 63.0 [55.2, 71.4] | 15.0 [11.5, 21.2] | 47.3 [40.7, 54.6] | 80.9 [67.5, 94.5] |
+| Recovery policy, with segment hold | 64.7 [56.8, 73.4] | 16.7 [12.3, 24.4] | 50.9 [44.4, 58.1] | 81.3 [67.4, 95.2] |
+| Default before the fix, with segment hold | 65.5 [57.6, 73.8] | 21.1 [12.4, 35.2] | 48.9 [42.2, 56.2] | 83.4 [70.4, 96.5] |
+| Default, without hold | 70.4 [62.1, 79.4] | 15.1 [11.6, 21.2] | 57.4 [49.7, 65.9] | 87.7 [73.9, 101.7] |
+| Recovery policy, without hold | 73.5 [64.8, 82.7] | 16.9 [12.3, 24.6] | 63.0 [55.3, 71.7] | 89.2 [74.7, 104.0] |
+| Default before the fix, without hold | 73.6 [65.3, 82.5] | 21.2 [12.5, 35.3] | 59.8 [52.0, 68.6] | 90.8 [77.3, 104.6] |
+
+Differences on the same scenarios, per 1,000 events:
+
+|  | All breaks (360) | Segment removed (60) | Segment added (100) | Segment shifted (200) |
+|---|---|---|---|---|
+| Default minus recovery policy, both with segment hold | -1.7 [-3.3, +0.0], no clear difference | -1.6 [-3.8, -0.2], fewer | -3.6 [-7.2, +0.4], no clear difference | -0.4 [-2.3, +1.5], no clear difference |
+| Default minus default before the fix, both with segment hold | -2.5 [-4.3, -0.7], fewer | -6.1 [-18.4, +0.1], no clear difference | -1.6 [-3.7, +0.4], no clear difference | -2.5 [-5.1, -0.1], fewer |
+| Default minus recovery policy, both without hold | -3.0 [-4.9, -1.1], fewer | -1.8 [-4.1, -0.2], fewer | -5.7 [-9.8, -1.0], fewer | -1.5 [-3.6, +0.5], no clear difference |
+| Default minus default before the fix, both without hold | -3.2 [-5.2, -1.2], fewer | -6.1 [-18.5, +0.1], no clear difference | -2.5 [-5.0, -0.1], fewer | -3.1 [-6.1, -0.2], fewer |
+| Default with minus without segment hold | -7.4 [-8.3, -6.6], fewer | -0.1 [-0.3, -0.0], fewer | -10.1 [-11.6, -8.7], fewer | -6.8 [-8.0, -5.7], fewer |
+
+Speed on the 270 harmful breaks and cost per scenario of 100,789 events:
+
+|  | Mean days to a useful action (30 if none), with / without hold | No useful action, with / without hold | Resets and retrainings per 100 quiet days | Trainings / model changes | Labels used |
+|---|---|---|---|---|---|
+| Default | 10.3 / 17.7 | 16% / 31% | 1.00 | 2.28 / 1.18 | 107,805 |
+| Recovery policy | 10.7 / 18.9 | 16% / 30% | 0.60 | 1.35 / 0.75 | 98,179 |
+| Default before the fix | 10.5 / 18.1 | 15% / 30% | 1.05 | 2.13 / 1.15 | 108,214 |
+
+The default names the changed segment first in 84% [80%, 87%] of the breaks: 45% [40%, 50%] without labels and 68% [63%, 73%] by a labelled hold or at a retraining.
+
+What the reviews beside the default are worth when 5 of them cost as much as one wrong decision:
+
+|  | Events reviewed | Reviews that avoided a wrong decision | Wrong decisions avoided | Net wrong decisions avoided per 1,000 events |
+|---|---|---|---|---|
+| Hold, at most 2% reviewed, test scenarios | 0.24% | 60% | 3.7% | +0.95 [+0.82, +1.07] |
+| Hold, at most 5% reviewed, test scenarios | 0.48% | 65% | 8.0% | +2.14 [+1.86, +2.44] |
+| Hold, at most 10% reviewed, test scenarios | 0.81% | 66% | 14.0% | +3.76 [+3.25, +4.28] |
+| Same reviews nearest the threshold, test scenarios | 0.48% | 41% | 5.0% | +0.99 [+0.87, +1.10] |
+
+Holds that started without labels sent 24.8% of the reviews and found 34.7% of the wrong decisions.
+
+Does the hold still help when a wrong decision is worth more or fewer reviews, or when reviewers are worse? Net wrong decisions avoided per 1,000 events:
+
+|  | Worth 2 reviews | Worth 5 reviews | Worth 10 reviews | Worth 20 reviews |
+|---|---|---|---|---|
+| Reviewers right, next day | yes (+0.7) | yes (+2.1) | yes (+2.6) | yes (+2.9) |
+| Reviewers 10% wrong, next day | no (+0.1) | yes (+1.7) | yes (+2.2) | yes (+2.5) |
+| Reviewers right, after 3 days | yes (+0.4) | yes (+1.9) | yes (+2.4) | yes (+2.7) |
+| Reviewers 10% wrong, after 3 days | no (-0.1) | yes (+1.5) | yes (+2.0) | yes (+2.3) |
+
+_Source: `results/e8_default_strategy.json`, run `2026-12-25T20-58-18Z_e8_default_strategy`, git `adf926f`, hardware: Apple M4, 10 logical CPUs, 16 GB._
 <!-- results:e8_default_strategy:end -->
 
 #### Diagnostic replay of 2011 to 2015
@@ -512,7 +581,62 @@ What the changes do on the years that suggested them. This is not a test: the ye
 the default was chosen on them. The untouched test will be Wikipedia edits. Reproduce with
 `make eval-e8-diagnostic`.
 
+The default ties with monthly retraining and with the recovery policy on ranking, and it catches
+more attacks than both. In August 2014 the recovery policy no longer serves a threshold that misses
+most attacks: in the 30 days from 23 August it misses 5.2% of them. In the 30 days after both breaks
+it still makes more wrong decisions than the default, 5,233 instead of 2,403 and 19,627 instead of
+14,339, both with the hold. The changes also make the default retrain more often: 116 trainings and
+75 model changes in five years, instead of 101 and 63 in E6. The hold avoids 14% of its wrong
+decisions, and holds that start without labels find 1.2% of these.
+
 <!-- results:e8_diagnostic:start -->
+**Diagnostic, not a test.** 2011 to 2015 had been seen, and August 2014 suggested the changes that are replayed here. Mean over months and 3 seeds:
+
+| Arm | ROC-AUC | Recall at 1% false alarms | False alarms served: share of normal events (count) | Recall served | Model changes / trainings | Labels used / reviews |
+|---|---|---|---|---|---|---|
+| Monthly, always deploy | 0.983 | 0.888 | 4.9% (47,039) | 0.939 | 60.0 / 60.0 | 6,290,781 / 0 |
+| Error-triggered, ranking gate | 0.983 | 0.894 | 4.3% (42,564) | 0.942 | 74.7 / 115.7 | 7,003,168 / 0 |
+| Error-triggered with segment hold | 0.983 | 0.894 | 4.3% (42,266) | 0.950 | 74.7 / 115.7 | 7,003,168 / 81,858 |
+| Recovery policy | 0.981 | 0.888 | 4.1% (51,315) | 0.935 | 38.3 / 46.3 | 4,769,995 / 0 |
+| Recovery policy with segment hold | 0.981 | 0.888 | 4.1% (50,520) | 0.946 | 38.3 / 46.3 | 4,769,995 / 120,983 |
+
+|  | ROC-AUC | Recall at 1% false alarms | False alarms served | Recall served |
+|---|---|---|---|---|
+| Error-triggered minus monthly, always deploy | +0.0004 [-0.0018, +0.0052], tie | +0.0060 [-0.0045, +0.0131], tie | -0.0061 [-0.0134, +0.0004], no clear difference | +0.0030 [+0.0006, +0.0054], higher |
+| Error-triggered minus recovery policy | +0.0025 [-0.0005, +0.0070], tie | +0.0062 [-0.0006, +0.0135], tie | +0.0019 [-0.0069, +0.0094], no clear difference | +0.0075 [+0.0031, +0.0125], higher |
+
+Break of 2013-06-01, errors and reviews in the first 30 days (share of normal events, attacks, and all events):
+
+| Arm | Days to the first useful action | Days until ROC-AUC is back at the target | False alarms | Missed attacks | Reviews |
+|---|---|---|---|---|---|
+| Monthly, always deploy | 0 | 0 | 342 (12.7%) | 1,310 (0.5%) | 0 (0.0%) |
+| Error-triggered, ranking gate | 5 | 0 | 382 (14.2%) | 2,378 (1.0%) | 0 (0.0%) |
+| Error-triggered with segment hold | 5 | 0 | 382 (14.2%) | 2,021 (0.8%) | 359 (0.1%) |
+| Recovery policy | 7 | 0 | 211 (7.8%) | 5,860 (2.4%) | 0 (0.0%) |
+| Recovery policy with segment hold | 0 | 0 | 211 (7.8%) | 5,022 (2.1%) | 846 (0.3%) |
+
+Break of 2014-08-23, errors and reviews in the first 30 days (share of normal events, attacks, and all events):
+
+| Arm | Days to the first useful action | Days until ROC-AUC is back at the target | False alarms | Missed attacks | Reviews |
+|---|---|---|---|---|---|
+| Monthly, always deploy | 9 | 7 | 13,429 (33.0%) | 5,987 (7.6%) | 0 (0.0%) |
+| Error-triggered, ranking gate | 5 | 5 | 10,097 (24.8%) | 4,852 (6.2%) | 0 (0.0%) |
+| Error-triggered with segment hold | 2 | 5 | 9,808 (24.1%) | 4,531 (5.8%) | 1,197 (1.0%) |
+| Recovery policy | 7 | 6 | 16,574 (40.7%) | 4,042 (5.2%) | 0 (0.0%) |
+| Recovery policy with segment hold | 2 | 6 | 15,788 (38.8%) | 3,840 (4.9%) | 2,076 (1.7%) |
+
+The segment hold beside error-triggered retraining:
+
+|  | Events reviewed | Reviews that avoided a wrong decision | Wrong decisions avoided | Net wrong decisions avoided per 1,000 events |
+|---|---|---|---|---|
+| Hold, at most 2% reviewed, 2011 to 2015 | 0.52% | 75% | 6.9% | +2.88 [+2.30, +3.52] |
+| Hold, at most 5% reviewed, 2011 to 2015 | 1.05% | 76% | 14.0% | +5.90 [+4.63, +7.27] |
+| Hold, at most 10% reviewed, 2011 to 2015 | 1.63% | 77% | 21.9% | +9.22 [+7.14, +11.42] |
+| Same reviews nearest the threshold, 2011 to 2015 | 1.05% | 42% | 7.6% | +2.26 [+2.12, +2.40] |
+
+Holds that started without labels sent 1.4% of the reviews and found 1.2% of the wrong decisions.
+
+_Source: `results/e8_diagnostic.json`, run `2026-12-25T21-12-41Z_e8_diagnostic`, git `adf926f`, hardware: Apple M4, 10 logical CPUs, 16 GB._
 <!-- results:e8_diagnostic:end -->
 
 ## Design decisions

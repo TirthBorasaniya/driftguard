@@ -1,0 +1,1199 @@
+{
+  "schema_version": 1,
+  "run_id": "2026-12-25T21-12-41Z_e8_diagnostic",
+  "git_sha": "adf926f",
+  "git_dirty": false,
+  "timestamp_utc": "2026-12-25T21:12:41Z",
+  "config_path": "configs/eval/e8.yaml",
+  "config_sha256": "3031f44e8d8cd1e3ce0050360dde1ea501f714cbffcd39221f2291aa4424586f",
+  "environment": {
+    "python": "3.11.17",
+    "platform": "darwin",
+    "packages": {
+      "lightgbm": "4.6.0",
+      "numpy": "1.26.4",
+      "pandas": "2.2.3",
+      "scikit-learn": "1.6.1",
+      "onnxruntime": "1.31.0",
+      "onnxmltools": "1.16.0",
+      "mlflow": "2.22.5",
+      "prefect": "3.4.25",
+      "feast": "0.49.0",
+      "great-expectations": "1.24.0",
+      "evidently": "0.4.40",
+      "river": "0.23.0",
+      "confluent-kafka": "2.16.0",
+      "redis": "4.6.0",
+      "fastapi": "0.143.1"
+    },
+    "hardware": "Apple M4, 10 logical CPUs, 16 GB"
+  },
+  "metrics": {
+    "years": [
+      2011,
+      2012,
+      2013,
+      2014,
+      2015
+    ],
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "budget": 0.01,
+    "arms": {
+      "monthly": {
+        "roc_auc": 0.9829258301032812,
+        "recall_at_budget": 0.888401598729473,
+        "false_alarm_rate": 0.04931823175405229,
+        "recall": 0.9394436731211431,
+        "auprc": 0.9956349638961042,
+        "attack_share": 0.7437034680762608,
+        "left_out": 0.0,
+        "model_changes": 60.0,
+        "threshold_resets": 0.0,
+        "trainings": 60.0,
+        "labels_used": 6290780.666666667,
+        "false_alarms": 47039.0,
+        "reviews": 0.0,
+        "model_changes_range": [
+          60,
+          60
+        ],
+        "months_below_target": {
+          "roc_auc": 3.0,
+          "recall_at_budget": 17.666666666666668
+        }
+      },
+      "error_triggered": {
+        "roc_auc": 0.9832807350620737,
+        "recall_at_budget": 0.8944122116677589,
+        "false_alarm_rate": 0.043176078423966785,
+        "recall": 0.9424687105570465,
+        "auprc": 0.9958635062171785,
+        "attack_share": 0.7437034680762608,
+        "left_out": 0.0002974553549340416,
+        "model_changes": 74.66666666666667,
+        "threshold_resets": 0.0,
+        "trainings": 115.66666666666667,
+        "labels_used": 7003167.666666667,
+        "false_alarms": 42564.333333333336,
+        "reviews": 0.0,
+        "model_changes_range": [
+          69,
+          81
+        ],
+        "months_below_target": {
+          "roc_auc": 3.6666666666666665,
+          "recall_at_budget": 16.333333333333332
+        }
+      },
+      "error_triggered_hold": {
+        "roc_auc": 0.9832807350620737,
+        "recall_at_budget": 0.8944122116677589,
+        "false_alarm_rate": 0.04281806227263627,
+        "recall": 0.9497104733728535,
+        "auprc": 0.9958635062171785,
+        "attack_share": 0.7437034680762608,
+        "left_out": 0.0002974553549340416,
+        "model_changes": 74.66666666666667,
+        "threshold_resets": 0.0,
+        "trainings": 115.66666666666667,
+        "labels_used": 7003167.666666667,
+        "false_alarms": 42265.666666666664,
+        "reviews": 81857.66666666667,
+        "model_changes_range": [
+          69,
+          81
+        ],
+        "months_below_target": {
+          "roc_auc": 3.6666666666666665,
+          "recall_at_budget": 16.333333333333332
+        }
+      },
+      "policy": {
+        "roc_auc": 0.9807319603685177,
+        "recall_at_budget": 0.8882095835791066,
+        "false_alarm_rate": 0.041276050398783425,
+        "recall": 0.9350030026785888,
+        "auprc": 0.9949011650585334,
+        "attack_share": 0.7437034680762608,
+        "left_out": 0.00011910163339382922,
+        "model_changes": 38.333333333333336,
+        "threshold_resets": 5.333333333333333,
+        "trainings": 46.333333333333336,
+        "labels_used": 4769995.333333333,
+        "false_alarms": 51315.333333333336,
+        "reviews": 0.0,
+        "model_changes_range": [
+          35,
+          40
+        ],
+        "months_below_target": {
+          "roc_auc": 4.666666666666667,
+          "recall_at_budget": 15.666666666666666
+        }
+      },
+      "policy_hold": {
+        "roc_auc": 0.9807319603685177,
+        "recall_at_budget": 0.8882095835791066,
+        "false_alarm_rate": 0.0405605361440995,
+        "recall": 0.9463112694917769,
+        "auprc": 0.9949011650585334,
+        "attack_share": 0.7437034680762608,
+        "left_out": 0.00011910163339382922,
+        "model_changes": 38.333333333333336,
+        "threshold_resets": 5.333333333333333,
+        "trainings": 46.333333333333336,
+        "labels_used": 4769995.333333333,
+        "false_alarms": 50519.666666666664,
+        "reviews": 120983.33333333333,
+        "model_changes_range": [
+          35,
+          40
+        ],
+        "months_below_target": {
+          "roc_auc": 4.666666666666667,
+          "recall_at_budget": 15.666666666666666
+        }
+      }
+    },
+    "per_year": {
+      "monthly": [
+        {
+          "period": "2011",
+          "roc_auc": 0.9984805508583336,
+          "recall_at_budget": 0.9621131077498172,
+          "false_alarm_rate": 0.01655129419400043,
+          "recall": 0.9792106073959768,
+          "auprc": 0.998429060123529,
+          "attack_share": 0.6844477508372341,
+          "left_out": 0.0
+        },
+        {
+          "period": "2012",
+          "roc_auc": 0.998955142918192,
+          "recall_at_budget": 0.9767093172072889,
+          "false_alarm_rate": 0.01229681431999206,
+          "recall": 0.9783073206906443,
+          "auprc": 0.9969521656784488,
+          "attack_share": 0.4811862431680079,
+          "left_out": 0.0
+        },
+        {
+          "period": "2013",
+          "roc_auc": 0.9968063579115523,
+          "recall_at_budget": 0.937862646165082,
+          "false_alarm_rate": 0.06146640093958682,
+          "recall": 0.9854498380762217,
+          "auprc": 0.999407401054752,
+          "attack_share": 0.7977997135609233,
+          "left_out": 0.0
+        },
+        {
+          "period": "2014",
+          "roc_auc": 0.9569636354810478,
+          "recall_at_budget": 0.8081416353392363,
+          "false_alarm_rate": 0.11972327714137136,
+          "recall": 0.9379711561112192,
+          "auprc": 0.9891520432708713,
+          "attack_share": 0.8813427195270189,
+          "left_out": 0.0
+        },
+        {
+          "period": "2015",
+          "roc_auc": 0.9634234633472804,
+          "recall_at_budget": 0.7571812871859398,
+          "false_alarm_rate": 0.03655337217531078,
+          "recall": 0.8162794433316536,
+          "auprc": 0.9942341493529194,
+          "attack_share": 0.8737409132881206,
+          "left_out": 0.0
+        }
+      ],
+      "error_triggered": [
+        {
+          "period": "2011",
+          "roc_auc": 0.9981900960693252,
+          "recall_at_budget": 0.9560752842675603,
+          "false_alarm_rate": 0.01910943275218642,
+          "recall": 0.9800023938783805,
+          "auprc": 0.9981034599016336,
+          "attack_share": 0.6844477508372341,
+          "left_out": 0.0
+        },
+        {
+          "period": "2012",
+          "roc_auc": 0.9987185045150214,
+          "recall_at_budget": 0.9730027689699963,
+          "false_alarm_rate": 0.010866602274617061,
+          "recall": 0.9721045688029599,
+          "auprc": 0.9967006799386328,
+          "attack_share": 0.4811862431680079,
+          "left_out": 0.0
+        },
+        {
+          "period": "2013",
+          "roc_auc": 0.9967763510174977,
+          "recall_at_budget": 0.942255912521299,
+          "false_alarm_rate": 0.05971654133302187,
+          "recall": 0.9863971113012915,
+          "auprc": 0.999426635609048,
+          "attack_share": 0.7977997135609233,
+          "left_out": 0.0008871877221800002
+        },
+        {
+          "period": "2014",
+          "roc_auc": 0.9590180225528803,
+          "recall_at_budget": 0.8348291317563294,
+          "false_alarm_rate": 0.09179016935129922,
+          "recall": 0.948785097578043,
+          "auprc": 0.991301461008612,
+          "attack_share": 0.8813427195270189,
+          "left_out": 0.0006000890524902078
+        },
+        {
+          "period": "2015",
+          "roc_auc": 0.9637007011556443,
+          "recall_at_budget": 0.7658979608236087,
+          "false_alarm_rate": 0.03439764640870941,
+          "recall": 0.8250543812245572,
+          "auprc": 0.993785294627966,
+          "attack_share": 0.8737409132881206,
+          "left_out": 0.0
+        }
+      ],
+      "error_triggered_hold": [
+        {
+          "period": "2011",
+          "roc_auc": 0.9981900960693252,
+          "recall_at_budget": 0.9560752842675603,
+          "false_alarm_rate": 0.01910943275218642,
+          "recall": 0.9811964535345974,
+          "auprc": 0.9981034599016336,
+          "attack_share": 0.6844477508372341,
+          "left_out": 0.0
+        },
+        {
+          "period": "2012",
+          "roc_auc": 0.9987185045150214,
+          "recall_at_budget": 0.9730027689699963,
+          "false_alarm_rate": 0.010850357229355866,
+          "recall": 0.9728376182352392,
+          "auprc": 0.9967006799386328,
+          "attack_share": 0.4811862431680079,
+          "left_out": 0.0
+        },
+        {
+          "period": "2013",
+          "roc_auc": 0.9967763510174977,
+          "recall_at_budget": 0.942255912521299,
+          "false_alarm_rate": 0.059630158910120724,
+          "recall": 0.9867866844428939,
+          "auprc": 0.999426635609048,
+          "attack_share": 0.7977997135609233,
+          "left_out": 0.0008871877221800002
+        },
+        {
+          "period": "2014",
+          "roc_auc": 0.9590180225528803,
+          "recall_at_budget": 0.8348291317563294,
+          "false_alarm_rate": 0.09010271606280892,
+          "recall": 0.9546997724871304,
+          "auprc": 0.991301461008612,
+          "attack_share": 0.8813427195270189,
+          "left_out": 0.0006000890524902078
+        },
+        {
+          "period": "2015",
+          "roc_auc": 0.9637007011556443,
+          "recall_at_budget": 0.7658979608236087,
+          "false_alarm_rate": 0.03439764640870941,
+          "recall": 0.8530318381644072,
+          "auprc": 0.993785294627966,
+          "attack_share": 0.8737409132881206,
+          "left_out": 0.0
+        }
+      ],
+      "policy": [
+        {
+          "period": "2011",
+          "roc_auc": 0.9980709361478921,
+          "recall_at_budget": 0.9524308584342395,
+          "false_alarm_rate": 0.019683526436937732,
+          "recall": 0.980560410162312,
+          "auprc": 0.9980651961010647,
+          "attack_share": 0.6844477508372341,
+          "left_out": 0.0
+        },
+        {
+          "period": "2012",
+          "roc_auc": 0.9982195720798774,
+          "recall_at_budget": 0.9639420854595918,
+          "false_alarm_rate": 0.010751191916525198,
+          "recall": 0.968134157222916,
+          "auprc": 0.9959579180431367,
+          "attack_share": 0.4811862431680079,
+          "left_out": 0.0
+        },
+        {
+          "period": "2013",
+          "roc_auc": 0.9961070538930874,
+          "recall_at_budget": 0.9359615330284107,
+          "false_alarm_rate": 0.02324128331675703,
+          "recall": 0.9615645853339613,
+          "auprc": 0.9992574059975967,
+          "attack_share": 0.7977997135609233,
+          "left_out": 0.0
+        },
+        {
+          "period": "2014",
+          "roc_auc": 0.9517726676019768,
+          "recall_at_budget": 0.839448962089806,
+          "false_alarm_rate": 0.10729601664374168,
+          "recall": 0.936067794577413,
+          "auprc": 0.9878629703798885,
+          "attack_share": 0.8813427195270189,
+          "left_out": 0.0005955081669691461
+        },
+        {
+          "period": "2015",
+          "roc_auc": 0.9594895721197552,
+          "recall_at_budget": 0.7492644788834852,
+          "false_alarm_rate": 0.04540823367995552,
+          "recall": 0.8286880660963417,
+          "auprc": 0.9933623347709811,
+          "attack_share": 0.8737409132881206,
+          "left_out": 0.0
+        }
+      ],
+      "policy_hold": [
+        {
+          "period": "2011",
+          "roc_auc": 0.9980709361478921,
+          "recall_at_budget": 0.9524308584342395,
+          "false_alarm_rate": 0.019683526436937732,
+          "recall": 0.9828625407687928,
+          "auprc": 0.9980651961010647,
+          "attack_share": 0.6844477508372341,
+          "left_out": 0.0
+        },
+        {
+          "period": "2012",
+          "roc_auc": 0.9982195720798774,
+          "recall_at_budget": 0.9639420854595918,
+          "false_alarm_rate": 0.010749942297658953,
+          "recall": 0.9728850612092932,
+          "auprc": 0.9959579180431367,
+          "attack_share": 0.4811862431680079,
+          "left_out": 0.0
+        },
+        {
+          "period": "2013",
+          "roc_auc": 0.9961070538930874,
+          "recall_at_budget": 0.9359615330284107,
+          "false_alarm_rate": 0.023218917263608405,
+          "recall": 0.9684473827693796,
+          "auprc": 0.9992574059975967,
+          "attack_share": 0.7977997135609233,
+          "left_out": 0.0
+        },
+        {
+          "period": "2014",
+          "roc_auc": 0.9517726676019768,
+          "recall_at_budget": 0.839448962089806,
+          "false_alarm_rate": 0.10374206104233687,
+          "recall": 0.9479835770783731,
+          "auprc": 0.9878629703798885,
+          "attack_share": 0.8813427195270189,
+          "left_out": 0.0005955081669691461
+        },
+        {
+          "period": "2015",
+          "roc_auc": 0.9594895721197552,
+          "recall_at_budget": 0.7492644788834852,
+          "false_alarm_rate": 0.04540823367995552,
+          "recall": 0.8593777856330458,
+          "auprc": 0.9933623347709811,
+          "attack_share": 0.8737409132881206,
+          "left_out": 0.0
+        }
+      ]
+    },
+    "against": {
+      "monthly": {
+        "roc_auc": {
+          "difference": 0.0003549049587926086,
+          "low": -0.0017778655242731286,
+          "high": 0.005179757691185286,
+          "margin": 0.01,
+          "verdict": "tie"
+        },
+        "recall_at_budget": {
+          "difference": 0.006010612938285867,
+          "low": -0.004472600331544723,
+          "high": 0.013126861545302852,
+          "margin": 0.03,
+          "verdict": "tie"
+        },
+        "false_alarm_rate": {
+          "difference": -0.006142153330085501,
+          "low": -0.013381121869527767,
+          "high": 0.00042019899724866894,
+          "margin": null,
+          "verdict": "no clear difference"
+        },
+        "recall": {
+          "difference": 0.0030250374359033104,
+          "low": 0.0005591082613887974,
+          "high": 0.005437614204780199,
+          "margin": null,
+          "verdict": "higher"
+        }
+      },
+      "policy": {
+        "roc_auc": {
+          "difference": 0.002548774693556034,
+          "low": -0.0005228775549213305,
+          "high": 0.007043819837470096,
+          "margin": 0.01,
+          "verdict": "tie"
+        },
+        "recall_at_budget": {
+          "difference": 0.006202628088652187,
+          "low": -0.000571430694359166,
+          "high": 0.013527043429598196,
+          "margin": 0.03,
+          "verdict": "tie"
+        },
+        "false_alarm_rate": {
+          "difference": 0.0019000280251833654,
+          "low": -0.0068887149113716325,
+          "high": 0.009442974637019163,
+          "margin": null,
+          "verdict": "no clear difference"
+        },
+        "recall": {
+          "difference": 0.007465707878457686,
+          "low": 0.0030528152818253837,
+          "high": 0.012510811096436326,
+          "margin": null,
+          "verdict": "higher"
+        }
+      }
+    },
+    "breaks": {
+      "monthly": [
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 0.0,
+            "false_alarms": 338,
+            "missed": 1369,
+            "reviews": 0,
+            "false_alarms_rate": 0.12523156724712856,
+            "missed_rate": 0.005663647985040357,
+            "reviews_rate": 0.0,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 7,
+            "first_useful_action": 9.0,
+            "false_alarms": 13416,
+            "missed": 6052,
+            "reviews": 0,
+            "false_alarms_rate": 0.3297205632972056,
+            "missed_rate": 0.07718600142842567,
+            "reviews_rate": 0.0,
+            "events": 119097,
+            "days": 30.0
+          }
+        },
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 0.0,
+            "false_alarms": 348,
+            "missed": 1277,
+            "reviews": 0,
+            "false_alarms_rate": 0.1289366432011856,
+            "missed_rate": 0.00528303760182362,
+            "reviews_rate": 0.0,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 7,
+            "first_useful_action": 9.0,
+            "false_alarms": 13481,
+            "missed": 5635,
+            "reviews": 0,
+            "false_alarms_rate": 0.3313180466465138,
+            "missed_rate": 0.07186766656463627,
+            "reviews_rate": 0.0,
+            "events": 119097,
+            "days": 30.0
+          }
+        },
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 0.0,
+            "false_alarms": 339,
+            "missed": 1285,
+            "reviews": 0,
+            "false_alarms_rate": 0.12560207484253427,
+            "missed_rate": 0.005316134156885945,
+            "reviews_rate": 0.0,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 7,
+            "first_useful_action": 9.0,
+            "false_alarms": 13391,
+            "missed": 6273,
+            "reviews": 0,
+            "false_alarms_rate": 0.3291061466243948,
+            "missed_rate": 0.08000459136822773,
+            "reviews_rate": 0.0,
+            "events": 119097,
+            "days": 30.0
+          }
+        }
+      ],
+      "error_triggered": [
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 5.0,
+            "false_alarms": 386,
+            "missed": 1899,
+            "reviews": 0,
+            "false_alarms_rate": 0.14301593182660244,
+            "missed_rate": 0.007856294757919385,
+            "reviews_rate": 0.0,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 5,
+            "first_useful_action": 5.0,
+            "false_alarms": 10051,
+            "missed": 4636,
+            "reviews": 0,
+            "false_alarms_rate": 0.24702007913686747,
+            "missed_rate": 0.05912661973268034,
+            "reviews_rate": 0.0,
+            "events": 119097,
+            "days": 30.0
+          }
+        },
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 5.0,
+            "false_alarms": 381,
+            "missed": 2951,
+            "reviews": 0,
+            "false_alarms_rate": 0.1411633938495739,
+            "missed_rate": 0.012208491748615116,
+            "reviews_rate": 0.0,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 5,
+            "first_useful_action": 5.0,
+            "false_alarms": 10093,
+            "missed": 5030,
+            "reviews": 0,
+            "false_alarms_rate": 0.24805229914718965,
+            "missed_rate": 0.06415161718192021,
+            "reviews_rate": 0.0,
+            "events": 119097,
+            "days": 30.0
+          }
+        },
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 5.0,
+            "false_alarms": 379,
+            "missed": 2285,
+            "reviews": 0,
+            "false_alarms_rate": 0.1404223786587625,
+            "missed_rate": 0.009453203539676564,
+            "reviews_rate": 0.0,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 5,
+            "first_useful_action": 5.0,
+            "false_alarms": 10147,
+            "missed": 4890,
+            "reviews": 0,
+            "false_alarms_rate": 0.24937943916046107,
+            "missed_rate": 0.06236608509335782,
+            "reviews_rate": 0.0,
+            "events": 119097,
+            "days": 30.0
+          }
+        }
+      ],
+      "error_triggered_hold": [
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 5.0,
+            "false_alarms": 386,
+            "missed": 1899,
+            "reviews": 0,
+            "false_alarms_rate": 0.14301593182660244,
+            "missed_rate": 0.007856294757919385,
+            "reviews_rate": 0.0,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 5,
+            "first_useful_action": 2.0,
+            "false_alarms": 9762,
+            "missed": 4636,
+            "reviews": 589,
+            "false_alarms_rate": 0.2399174223991742,
+            "missed_rate": 0.05912661973268034,
+            "reviews_rate": 0.004945548586446342,
+            "events": 119097,
+            "days": 30.0
+          }
+        },
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 0.0,
+            "false_alarms": 381,
+            "missed": 1879,
+            "reviews": 1076,
+            "false_alarms_rate": 0.1411633938495739,
+            "missed_rate": 0.007773553370263572,
+            "reviews_rate": 0.004402330452998167,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 5,
+            "first_useful_action": 2.0,
+            "false_alarms": 9804,
+            "missed": 4550,
+            "reviews": 1545,
+            "false_alarms_rate": 0.24094964240949643,
+            "missed_rate": 0.058029792878277725,
+            "reviews_rate": 0.012972618957656364,
+            "events": 119097,
+            "days": 30.0
+          }
+        },
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 5.0,
+            "false_alarms": 379,
+            "missed": 2285,
+            "reviews": 0,
+            "false_alarms_rate": 0.1404223786587625,
+            "missed_rate": 0.009453203539676564,
+            "reviews_rate": 0.0,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 5,
+            "first_useful_action": 2.0,
+            "false_alarms": 9858,
+            "missed": 4408,
+            "reviews": 1456,
+            "false_alarms_rate": 0.24227678242276782,
+            "missed_rate": 0.05621875318845016,
+            "reviews_rate": 0.01222532893355836,
+            "events": 119097,
+            "days": 30.0
+          }
+        }
+      ],
+      "policy": [
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 7.0,
+            "false_alarms": 197,
+            "missed": 6993,
+            "reviews": 0,
+            "false_alarms_rate": 0.07298999629492404,
+            "missed_rate": 0.0289305261938548,
+            "reviews_rate": 0.0,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 6,
+            "first_useful_action": 7.0,
+            "false_alarms": 12157,
+            "missed": 4484,
+            "reviews": 0,
+            "false_alarms_rate": 0.29877853965445206,
+            "missed_rate": 0.05718804203652689,
+            "reviews_rate": 0.0,
+            "events": 119097,
+            "days": 30.0
+          }
+        },
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 7.0,
+            "false_alarms": 209,
+            "missed": 5272,
+            "reviews": 0,
+            "false_alarms_rate": 0.07743608743979252,
+            "missed_rate": 0.021810629786072143,
+            "reviews_rate": 0.0,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 6,
+            "first_useful_action": 7.0,
+            "false_alarms": 12183,
+            "missed": 4398,
+            "reviews": 0,
+            "false_alarms_rate": 0.29941753299417534,
+            "missed_rate": 0.056091215182124274,
+            "reviews_rate": 0.0,
+            "events": 119097,
+            "days": 30.0
+          }
+        },
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 8.0,
+            "false_alarms": 227,
+            "missed": 5315,
+            "reviews": 0,
+            "false_alarms_rate": 0.08410522415709522,
+            "missed_rate": 0.02198852376953214,
+            "reviews_rate": 0.0,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 17,
+            "first_useful_action": 18.0,
+            "false_alarms": 25383,
+            "missed": 3243,
+            "reviews": 0,
+            "false_alarms_rate": 0.6238295362382954,
+            "missed_rate": 0.04136057545148454,
+            "reviews_rate": 0.0,
+            "events": 119097,
+            "days": 30.0
+          }
+        }
+      ],
+      "policy_hold": [
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 0.0,
+            "false_alarms": 197,
+            "missed": 5736,
+            "reviews": 1272,
+            "false_alarms_rate": 0.07298999629492404,
+            "missed_rate": 0.02373022997968699,
+            "reviews_rate": 0.005204241948153967,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 6,
+            "first_useful_action": 2.0,
+            "false_alarms": 11688,
+            "missed": 4484,
+            "reviews": 978,
+            "false_alarms_rate": 0.28725208287252085,
+            "missed_rate": 0.05718804203652689,
+            "reviews_rate": 0.008211793747953349,
+            "events": 119097,
+            "days": 30.0
+          }
+        },
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 0.0,
+            "false_alarms": 209,
+            "missed": 4691,
+            "reviews": 587,
+            "false_alarms_rate": 0.07743608743979252,
+            "missed_rate": 0.019406992474670794,
+            "reviews_rate": 0.0024016431002880337,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 6,
+            "first_useful_action": 2.0,
+            "false_alarms": 11716,
+            "missed": 4398,
+            "reviews": 978,
+            "false_alarms_rate": 0.28794022954606896,
+            "missed_rate": 0.056091215182124274,
+            "reviews_rate": 0.008211793747953349,
+            "events": 119097,
+            "days": 30.0
+          }
+        },
+        {
+          "2013-06-01": {
+            "recovery_days": 0,
+            "first_useful_action": 0.0,
+            "false_alarms": 227,
+            "missed": 4640,
+            "reviews": 678,
+            "false_alarms_rate": 0.08410522415709522,
+            "missed_rate": 0.019196001936148472,
+            "reviews_rate": 0.002773959151610369,
+            "events": 244416,
+            "days": 30.0
+          },
+          "2014-08-23": {
+            "recovery_days": 17,
+            "first_useful_action": 2.0,
+            "false_alarms": 23959,
+            "missed": 2637,
+            "reviews": 4272,
+            "false_alarms_rate": 0.5888323625549903,
+            "missed_rate": 0.03363177226813591,
+            "reviews_rate": 0.0358699211567042,
+            "events": 119097,
+            "days": 30.0
+          }
+        }
+      ]
+    },
+    "hold": {
+      "variants": {
+        "0.02": {
+          "real_years": {
+            "events": 7818887.0,
+            "errors": 446092.33333333425,
+            "errors_avoided": 30604.66666666668,
+            "reviews": 40579.66666666665,
+            "review_share": 0.005189954358806649,
+            "review_yield": 0.7541872366291827,
+            "net_per_1000_events": 2.876206464338639,
+            "low": 2.299636923894181,
+            "high": 3.521502529830212
+          }
+        },
+        "0.05": {
+          "real_years": {
+            "events": 7818887.0,
+            "errors": 446092.33333333425,
+            "errors_avoided": 62475.999999999985,
+            "reviews": 81857.66666666669,
+            "review_share": 0.01046922236715618,
+            "review_yield": 0.7632272277489786,
+            "net_per_1000_events": 5.8965510905409735,
+            "low": 4.630943790273226,
+            "high": 7.265004899560904
+          }
+        },
+        "0.1": {
+          "real_years": {
+            "events": 7818887.0,
+            "errors": 446092.33333333425,
+            "errors_avoided": 97557.66666666669,
+            "reviews": 127409.00000000001,
+            "review_share": 0.01629503022616902,
+            "review_yield": 0.7657046728776357,
+            "net_per_1000_events": 9.21817474362613,
+            "low": 7.138572804734799,
+            "high": 11.423557624770005
+          }
+        },
+        "nearest_threshold": {
+          "real_years": {
+            "events": 7818887.0,
+            "errors": 446092.33333333425,
+            "errors_avoided": 34056.999999999985,
+            "reviews": 81857.66666666658,
+            "review_share": 0.010469222367156167,
+            "review_yield": 0.41605143887968166,
+            "net_per_1000_events": 2.2618905563754366,
+            "low": 2.1206076418427386,
+            "high": 2.4028471885114344
+          }
+        }
+      },
+      "still_helps": {
+        "right, next day": {
+          "2": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 62475.999999999985,
+              "reviews": 81857.66666666669,
+              "review_share": 0.01046922236715618,
+              "review_yield": 0.7632272277489786,
+              "net_per_1000_events": 2.7557843803941204,
+              "low": 2.105676907935679,
+              "high": 3.462594105440807
+            },
+            "helps": true
+          },
+          "5": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 62475.999999999985,
+              "reviews": 81857.66666666669,
+              "review_share": 0.01046922236715618,
+              "review_yield": 0.7632272277489786,
+              "net_per_1000_events": 5.8965510905409735,
+              "low": 4.630943790273226,
+              "high": 7.265004899560904
+            },
+            "helps": true
+          },
+          "10": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 62475.999999999985,
+              "reviews": 81857.66666666669,
+              "review_share": 0.01046922236715618,
+              "review_yield": 0.7632272277489786,
+              "net_per_1000_events": 6.9434733272565925,
+              "low": 5.466500582686601,
+              "high": 8.524077635533695
+            },
+            "helps": true
+          },
+          "20": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 62475.999999999985,
+              "reviews": 81857.66666666669,
+              "review_share": 0.01046922236715618,
+              "review_yield": 0.7632272277489786,
+              "net_per_1000_events": 7.4669344456144024,
+              "low": 5.880361367377228,
+              "high": 9.152901554483083
+            },
+            "helps": true
+          }
+        },
+        "10% wrong, next day": {
+          "2": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 55386.66666666663,
+              "reviews": 84996.66666666666,
+              "review_share": 0.010870686156056054,
+              "review_yield": 0.6516333973881325,
+              "net_per_1000_events": 1.6483590737829181,
+              "low": 1.174052071030314,
+              "high": 2.184733115841234
+            },
+            "helps": true
+          },
+          "5": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 55386.66666666663,
+              "reviews": 84996.66666666666,
+              "review_share": 0.010870686156056054,
+              "review_yield": 0.6516333973881325,
+              "net_per_1000_events": 4.909564920599735,
+              "low": 3.7880183877071674,
+              "high": 6.16994040184037
+            },
+            "helps": true
+          },
+          "10": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 55386.66666666663,
+              "reviews": 84996.66666666666,
+              "review_share": 0.010870686156056054,
+              "review_yield": 0.6516333973881325,
+              "net_per_1000_events": 5.99663353620534,
+              "low": 4.649400723487017,
+              "high": 7.501828160969605
+            },
+            "helps": true
+          },
+          "20": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 55386.66666666663,
+              "reviews": 84996.66666666666,
+              "review_share": 0.010870686156056054,
+              "review_yield": 0.6516333973881325,
+              "net_per_1000_events": 6.540167844008142,
+              "low": 5.091307235345009,
+              "high": 8.162663370702175
+            },
+            "helps": true
+          }
+        },
+        "right, after 3 days": {
+          "2": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 62570.66666666665,
+              "reviews": 82978.33333333336,
+              "review_share": 0.010612550524561021,
+              "review_yield": 0.7540602968646429,
+              "net_per_1000_events": 2.6962277367609957,
+              "low": 2.049145685717295,
+              "high": 3.4198928662770287
+            },
+            "helps": true
+          },
+          "5": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 62570.66666666665,
+              "reviews": 82978.33333333336,
+              "review_share": 0.010612550524561021,
+              "review_yield": 0.7540602968646429,
+              "net_per_1000_events": 5.879992894129302,
+              "low": 4.60304084070011,
+              "high": 7.284015996744109
+            },
+            "helps": true
+          },
+          "10": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 62570.66666666665,
+              "reviews": 82978.33333333336,
+              "review_share": 0.010612550524561021,
+              "review_yield": 0.7540602968646429,
+              "net_per_1000_events": 6.9412479465854044,
+              "low": 5.453699682911389,
+              "high": 8.581128628785592
+            },
+            "helps": true
+          },
+          "20": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 62570.66666666665,
+              "reviews": 82978.33333333336,
+              "review_share": 0.010612550524561021,
+              "review_yield": 0.7540602968646429,
+              "net_per_1000_events": 7.471875472813456,
+              "low": 5.864803410807929,
+              "high": 9.234331984801376
+            },
+            "helps": true
+          }
+        },
+        "10% wrong, after 3 days": {
+          "2": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 55371.999999999956,
+              "reviews": 85744.0,
+              "review_share": 0.0109662666822017,
+              "review_yield": 0.6457827952976296,
+              "net_per_1000_events": 1.5986930109106268,
+              "low": 1.1187402215959354,
+              "high": 2.1354222190375127
+            },
+            "helps": true
+          },
+          "5": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 55371.999999999956,
+              "reviews": 85744.0,
+              "review_share": 0.0109662666822017,
+              "review_yield": 0.6457827952976296,
+              "net_per_1000_events": 4.888573015571136,
+              "low": 3.7731380123768377,
+              "high": 6.134071131669152
+            },
+            "helps": true
+          },
+          "10": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 55371.999999999956,
+              "reviews": 85744.0,
+              "review_share": 0.0109662666822017,
+              "review_yield": 0.6457827952976296,
+              "net_per_1000_events": 5.985199683791306,
+              "low": 4.635928699795639,
+              "high": 7.477252348763293
+            },
+            "helps": true
+          },
+          "20": {
+            "real_years": {
+              "events": 7818887.0,
+              "errors": 446092.33333333425,
+              "errors_avoided": 55371.999999999956,
+              "reviews": 85744.0,
+              "review_share": 0.0109662666822017,
+              "review_yield": 0.6457827952976296,
+              "net_per_1000_events": 6.5335130179013925,
+              "low": 5.077145163542938,
+              "high": 8.149650299329526
+            },
+            "helps": true
+          }
+        }
+      }
+    },
+    "routes": {
+      "without_labels": {
+        "reviews": 3396,
+        "avoided": 2314,
+        "share_of_reviews": 0.013828881839615918,
+        "share_of_avoided": 0.012346074225836055
+      },
+      "labels": {
+        "reviews": 242177,
+        "avoided": 185114,
+        "share_of_reviews": 0.986171118160384,
+        "share_of_avoided": 0.987653925774164
+      }
+    },
+    "configs": {
+      "e6": "921a832588ae706585f10245ff066038090b26041bcea076e24231f84fadeb12",
+      "e7": "1bfa1ddf603d51e3443de2425145a244a4dd39a3def7caff2a48053709d0a12f",
+      "e8": "3031f44e8d8cd1e3ce0050360dde1ea501f714cbffcd39221f2291aa4424586f"
+    }
+  },
+  "notes": "Diagnostic only. The years 2011 to 2015 had been seen, and the break of August 2014 suggested the changes that are replayed here."
+}
