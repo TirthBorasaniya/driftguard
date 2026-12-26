@@ -233,7 +233,7 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9102/healthz')"]
       <<: *http-health
 
-  # lists held traffic and takes the verdicts on it
+  # the review screen and its API: questions about traffic for people, and their answers
   reviews:
     <<: *app
     command: ["uvicorn", "driftguard.decisions.api:app", "--host", "0.0.0.0", "--port", "8002", "--workers", "1"]

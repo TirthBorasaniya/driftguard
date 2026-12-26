@@ -4,6 +4,7 @@
 !configs
 !flows
 !scripts
+!web
 !prefect.yaml
 !pyproject.toml
 !uv.lock
@@ -13,5 +14,7 @@
 **/*.md
 **/__pycache__
 **/*.egg-info
+web/node_modules
+web/dist
 
 !README.md

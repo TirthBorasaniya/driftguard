@@ -129,6 +129,24 @@ def test_no_response_can_be_framed_or_cached(client):
     assert client.get("/docs").status_code == client.get("/redoc").status_code == 404
 
 
+def test_the_review_screen_is_served_next_to_the_api(log, redis, tmp_path):
+    settings = Settings(_env_file=None, ADMIN_TOKEN=TOKEN, DATASET="kyoto")
+    with TestClient(create_app(settings, log.engine, redis, tmp_path / "none")) as browser:
+        assert browser.get("/").status_code == 404  # nobody has built the page
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<title>review</title>")
+    (tmp_path / "assets" / "index-1a2b.js").write_text("let page;")
+    with TestClient(create_app(settings, log.engine, redis, tmp_path)) as browser:
+        page, script = browser.get("/"), browser.get("/assets/index-1a2b.js")
+        assert page.status_code == script.status_code == 200 and "review" in page.text
+        assert page.headers["cache-control"] == "no-store"
+        assert "default-src 'self'" in page.headers["content-security-policy"]
+        assert "immutable" in script.headers["cache-control"]
+        assert browser.get("/groups").json() == {"detail": "sign in first"}
+        for missing in ("/assets/none.js", "/..%2f..%2fpyproject.toml"):
+            assert browser.get(missing).status_code == 404
+
+
 def test_the_types_of_the_page_are_those_of_the_api(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["generate_api_types.py", "--check"])
     script = REPO_ROOT / "scripts" / "generate_api_types.py"

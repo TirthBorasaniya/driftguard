@@ -4,10 +4,12 @@ import math
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.staticfiles import StaticFiles
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from redis.exceptions import RedisError
 from sqlalchemy import Engine, text
@@ -18,7 +20,7 @@ from driftguard.common.clock import DAY_MS, MINUTE_MS, day_start
 from driftguard.common.config import load_config
 from driftguard.common.logging import configure_logging, get_logger
 from driftguard.common.metrics import REVIEWS_ANSWERED
-from driftguard.common.settings import Settings, get_settings
+from driftguard.common.settings import REPO_ROOT, Settings, get_settings
 from driftguard.data.registry import dataset_config, feature_names
 from driftguard.decisions import shapes
 from driftguard.decisions.accounts import (
@@ -44,6 +46,8 @@ MAX_LISTED, MAX_DECISIONS = 500, 5000
 # a hold that started before a group explains it; older ones are not looked for
 LOOK_BACK_MS = 60 * DAY_MS
 COOKIE = "driftguard_session"
+# the review screen as `npm run build` leaves it
+PAGE = REPO_ROOT / "web" / "dist"
 # the page loads nothing from elsewhere, no other page can frame it, and no response is cached
 HEADERS = {
     "Cache-Control": "no-store",
@@ -68,6 +72,17 @@ class Caller:
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
+
+
+class Page(StaticFiles):
+    """The review screen; its assets change their names with their content, so they can be kept."""
+
+    async def get_response(self, path: str, scope) -> Response:
+        """The file, with a lifetime if it is an asset."""
+        response = await super().get_response(path, scope)
+        if path.startswith("assets/"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
 
 
 # ============= Shapes =============
@@ -160,7 +175,10 @@ def _position(after: str) -> tuple[int, str]:
 
 
 def create_app(
-    settings: Settings | None = None, engine: Engine | None = None, redis_client=None
+    settings: Settings | None = None,
+    engine: Engine | None = None,
+    redis_client=None,
+    page: Path = PAGE,
 ) -> FastAPI:
     """
     Build the review application.
@@ -173,6 +191,8 @@ def create_app(
         Decision log database; defaults to `DECISION_LOG_URL`.
     redis_client : redis.Redis or None
         Counters of the questions; defaults to `REDIS_URL`. Nothing but these counters needs it.
+    page : Path
+        Folder with the built review screen; without it the API answers alone.
     """
     settings = settings or get_settings()
     dataset = settings.dataset
@@ -390,6 +410,9 @@ def create_app(
             **known,
         )
 
+    # last, because it takes every path that is left
+    if page.is_dir():
+        app.mount("/", Page(directory=page, html=True))
     return app
 
 

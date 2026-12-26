@@ -6,6 +6,7 @@ export UV_PYTHON_INSTALL_DIR := $(CURDIR)/.cache/uv-python
 # a shell that was set up for another project must not make uv install into the environment there
 export UV_PROJECT_ENVIRONMENT := $(CURDIR)/.venv
 export MPLCONFIGDIR := $(CURDIR)/.cache/matplotlib
+export npm_config_cache := $(CURDIR)/.cache/npm
 export PYTHONPATH := $(CURDIR)/src
 # the application image runs as the host user, so bind-mounted results/ and data/ stay writable
 export HOST_UID ?= $(shell id -u)
@@ -41,7 +42,18 @@ clean:
 	find . -path ./.venv -prune -o -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null; true
 	rm -rf .pytest_cache .ruff_cache .tmp/pytest
 
-.PHONY: api-types
+.PHONY: web web-check api-types
+
+web/node_modules: web/package-lock.json
+	cd web && npm ci --ignore-scripts
+	@touch web/node_modules
+
+# the review screen for a review service outside Docker; the image builds its own
+web: web/node_modules
+	cd web && npm run build
+
+web-check: web/node_modules
+	cd web && npm run check && npm test
 
 api-types:
 	$(PY) scripts/generate_api_types.py

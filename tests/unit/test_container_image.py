@@ -1,11 +1,14 @@
 """Static checks of the application image and Compose wiring (no container runtime needed)."""
 
+import json
 import re
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
+
+from driftguard.decisions.api import PAGE
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -96,9 +99,35 @@ def test_build_context_allows_exactly_what_the_image_copies():
     lines = (ROOT / ".dockerignore").read_text().splitlines()
     rules = [line for line in lines if line and not line.startswith("#")]
     copies = re.findall(r"^COPY (?!--from)(.+)$", DOCKERFILE, re.M)
-    sources = {source for copy in copies for source in copy.split()[:-1]}
+    sources = {source.split("/")[0] for copy in copies for source in copy.split()[:-1]}
     assert rules[0] == "*" and {rule[1:] for rule in rules if rule.startswith("!")} == sources
     assert "**/.*" in rules  # hidden files never enter the image, at any depth
+    # what somebody has installed or built on another system stays out
+    assert {"web/node_modules", "web/dist"} <= set(rules)
+
+
+def test_the_image_builds_the_review_screen_with_the_node_that_tests_it():
+    """And without letting a package run its own scripts."""
+    (version,) = re.findall(r"^FROM node:([\d.]+)-", DOCKERFILE, re.M)
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
+    steps = workflow["jobs"]["review-screen"]["steps"]
+    (setup,) = (step["with"] for step in steps if "setup-node" in step.get("uses", ""))
+    assert setup["node-version"] == version
+    installs = re.findall(r"npm (?:ci|install).*", DOCKERFILE + str(steps))
+    assert len(installs) == 2 and all("--ignore-scripts" in line for line in installs)
+    # where the review service looks for the page
+    assert "COPY --from=web /web/dist ./web/dist" in DOCKERFILE
+    assert PAGE == ROOT / "web" / "dist"
+
+
+def test_every_package_of_the_review_screen_is_pinned():
+    package = json.loads((ROOT / "web" / "package.json").read_text())
+    versions = {**package["dependencies"], **package["devDependencies"]}
+    assert versions and all(re.fullmatch(r"\d+\.\d+\.\d+", v) for v in versions.values())
+    lock = json.loads((ROOT / "web" / "package-lock.json").read_text())["packages"]
+    loaded = [entry for name, entry in lock.items() if name]
+    assert all(entry["resolved"].startswith("https://registry.npmjs.org/") for entry in loaded)
+    assert all(entry["integrity"].startswith("sha512-") for entry in loaded)
 
 
 @pytest.mark.parametrize(("uid", "gid"), [(0, 0), (0, 1001), (1001, 0)])

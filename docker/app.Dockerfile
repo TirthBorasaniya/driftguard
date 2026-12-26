@@ -1,4 +1,14 @@
 # One image for every DriftGuard Python service; the command selects the service.
+
+# the review screen; Node and the packages stay in this stage, and the image gets the built files
+FROM node:26.15.0-bookworm-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+# no package may run a script of its own while it is installed
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY web ./
+RUN npm run build
+
 FROM python:3.11.9-slim-bookworm AS base
 
 # the service user takes the host uid and gid (docker-compose.yml passes HOST_UID and HOST_GID), so
@@ -31,6 +41,7 @@ COPY configs ./configs
 COPY flows ./flows
 COPY scripts ./scripts
 COPY prefect.yaml ./
+COPY --from=web /web/dist ./web/dist
 RUN uv sync --frozen --no-dev \
     && { [ "${APP_UID}" -ne 0 ] && [ "${APP_GID}" -ne 0 ] \
          || { echo 'APP_UID and APP_GID must not be 0; do not run compose as root' >&2; exit 1; }; } \
