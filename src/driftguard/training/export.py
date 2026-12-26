@@ -11,6 +11,8 @@ from onnxmltools.convert.common.data_types import FloatTensorType
 
 # ============= Constants =============
 
+# without a name the converter makes up a new one, and the same model is never the same file
+GRAPH_NAME = "driftguard"
 INPUT_NAME = "input"
 BATCH_AXIS = "batch"
 
@@ -97,15 +99,20 @@ def to_onnx_bytes(
     -------
     payload : bytes
         Serialized ONNX model with outputs `label` and `probabilities` (no ZipMap) and a
-        dynamic batch dimension on the input and both outputs.
+        dynamic batch dimension on the input and both outputs. The same trees give the same bytes.
     """
     onnx_model = convert_lightgbm(
         float32_thresholds(model.booster_),
+        name=GRAPH_NAME,
         initial_types=[(INPUT_NAME, FloatTensorType([None, n_features]))],
         zipmap=False,
         target_opset=target_opset,
         split=split,
     )
+    # the converter takes the opsets from a set, so their order changes from process to process
+    opsets = sorted(onnx_model.opset_import, key=lambda opset: opset.domain)
+    del onnx_model.opset_import[:]
+    onnx_model.opset_import.extend(opsets)
     return set_dynamic_batch(onnx_model).SerializeToString()
 
 

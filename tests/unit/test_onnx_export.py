@@ -4,6 +4,7 @@ import lightgbm as lgb
 import numpy as np
 import onnx
 import pytest
+from onnxmltools import convert_lightgbm
 
 from driftguard.training.export import (
     BATCH_AXIS,
@@ -26,6 +27,26 @@ def fitted():
     y = (x[:, 0] + rng.normal(size=2000) > 0).astype(int)
     model = lgb.LGBMClassifier(n_estimators=30, verbose=-1, n_jobs=1).fit(x, y)
     return model, to_onnx_bytes(model, N_FEATURES)
+
+
+def test_the_same_model_always_gives_the_same_file(fitted, monkeypatch):
+    """
+    So the checksum of a registered model says whether two of them are the same.
+
+    The converter takes the opsets from a set, so another process can list them the other way round.
+    """
+    model, payload = fitted
+    assert to_onnx_bytes(model, N_FEATURES) == payload
+
+    def other_order(*args, **kwargs):
+        converted = convert_lightgbm(*args, **kwargs)
+        opsets = list(converted.opset_import)[::-1]
+        del converted.opset_import[:]
+        converted.opset_import.extend(opsets)
+        return converted
+
+    monkeypatch.setattr("driftguard.training.export.convert_lightgbm", other_order)
+    assert to_onnx_bytes(model, N_FEATURES) == payload
 
 
 def test_every_input_and_output_has_a_dynamic_batch_dimension(fitted):
