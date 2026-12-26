@@ -117,8 +117,15 @@ class LiveLog(SqlDecisionLog):
         pairs = zip(segments, bands, strict=True)
         return np.array([code[s] * len(BANDS) + int(b) for s, b in pairs], dtype=np.int64)
 
-    def part_counts(self, first_ms: int, end_ms: int, edges: Sequence[float]) -> np.ndarray:
-        """Decided events per part with an event time in [first_ms, end_ms)."""
+    def part_counts(
+        self, first_ms: int, end_ms: int, edges: Sequence[float], model: str, threshold: float
+    ) -> np.ndarray:
+        """
+        Events per part with an event time in [first_ms, end_ms) that this model decided.
+
+        What another model decided, or the same one at another threshold, is left out: its score
+        bands mean something else.
+        """
         band = self._band(edges).label("band")
         query = (
             select(decisions.c.segment, band, func.count())
@@ -126,6 +133,8 @@ class LiveLog(SqlDecisionLog):
                 decisions.c.source == self.source,
                 decisions.c.event_time >= int(first_ms),
                 decisions.c.event_time < int(end_ms),
+                decisions.c.model_version == model,
+                decisions.c.threshold == float(threshold),
                 decisions.c.segment.in_(self.segments),
             )
             .group_by(decisions.c.segment, "band")

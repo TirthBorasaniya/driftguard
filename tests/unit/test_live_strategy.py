@@ -278,11 +278,8 @@ def test_the_synthetic_break_is_held_reviewed_and_repaired(tmp_path):
     assert errors["missed"]["n"] > 10
 
 
-def test_the_scenario_driver_sees_a_break_and_the_recovery(tmp_path):
-    """
-    The driver of the demo against the in-process services, which find out by themselves when a day
-    is over. The strategy is killed on every morning after the break.
-    """
+def scenario_stack(tmp_path):
+    """An in-process stack for the driver of the demo, and the history of its first model."""
     dataset = "cicids2017"
     policy, hold, model, novelty = live_configs(dataset)
     policy["gate"] |= {"resamples": 300, "min_rows_per_class": 100}
@@ -291,7 +288,11 @@ def test_the_scenario_driver_sees_a_break_and_the_recovery(tmp_path):
     stack = LiveStack(tmp_path, "error_triggered", policy, hold, model, 1, dataset, **options)
     span = {"start_time_ms": FIRST_DAY_MS - 31 * DAY_MS, "step_ms": 30 * DAY_MS // 6000}
     past = synthetic_flows(dataset, 6000, attack_rate=0.1, seed=7, **span)
-    stack.bootstrap(replay_features(past, stack.behaviour(), 500), np.ones(len(past), bool))
+    return stack, replay_features(past, stack.behaviour(), 500)
+
+
+def driver_of(stack, api, settings, say, **options):
+    """The driver of the demo; the services find out by themselves when a day is over."""
 
     def send(messages):
         stack.score([record for kind, _, record in messages if kind == FLOW])
@@ -308,22 +309,18 @@ def test_the_scenario_driver_sees_a_break_and_the_recovery(tmp_path):
         model = stack.models.get(alias)
         return model is not None and model.version == version
 
-    settings = Settings(_env_file=None, ADMIN_TOKEN="a-long-review-token", DATASET=dataset)
+    services = {"settings": settings, "api": api, "send": send, "loaded": loaded}
+    return LiveBreak(stack.dataset, per_day=600, say=say, timeout_s=20.0, **services, **options)
+
+
+def test_the_scenario_driver_sees_a_break_and_the_recovery(tmp_path):
+    """The strategy is killed on every morning after the break."""
+    stack, past = scenario_stack(tmp_path)
+    stack.bootstrap(past, np.ones(len(past), bool))
+    settings = Settings(_env_file=None, ADMIN_TOKEN="a-long-review-token", DATASET=stack.dataset)
     told = []
     with TestClient(create_app(settings, stack.engine, stack.redis)) as api:
-        driver = LiveBreak(
-            dataset,
-            days=9,
-            break_day=3,
-            per_day=600,
-            say=told.append,
-            timeout_s=20.0,
-            settings=settings,
-            api=api,
-            send=send,
-            loaded=loaded,
-            tag="test",
-        )
+        driver = driver_of(stack, api, settings, told.append, days=9, break_day=3, tag="test")
         report = driver.run(lambda number: stack.start_strategy() if number > 0 else None)
         burst = driver.burst(300)
         queue = api.get("/groups").json()["groups"]
@@ -334,7 +331,7 @@ def test_the_scenario_driver_sees_a_break_and_the_recovery(tmp_path):
     alarms, reviewed = report["false_alarms"], report["reviews"]
     # a stream this small needs a second round, which ends after the scenario
     assert alarms[-1] < 0.1 and alarms[0] > 0.3 and alarms[5] < alarms[0] / 2
-    rule = Questions(dataset_config(dataset)["reviews"]["groups"])
+    rule = Questions(dataset_config(stack.dataset)["reviews"]["groups"])
     assert sum(reviewed.values()) > 0 and max(report["answers"].values()) <= rule.most(600)
     assert any("udp/<1024" in line for line in told)
     # the burst is one group, the first in the queue; it has asked at 1, 10, and 100 events
@@ -342,6 +339,27 @@ def test_the_scenario_driver_sees_a_break_and_the_recovery(tmp_path):
     assert burst["waiting"] > 250 and burst["question"] == 3
     assert burst["review_threshold"] <= burst["low_score"] < burst["threshold"]
     assert all(group["waiting"] < 10 for group in queue[1:])
+
+
+def test_a_new_first_model_can_play_the_scenario_again(tmp_path):
+    """
+    Regression: a hold began before the second break. A model that knows the new traffic had decided
+    the last day of the first run, and to the new first model that day looked like a surge.
+    """
+    stack, past = scenario_stack(tmp_path)
+    settings = Settings(_env_file=None, ADMIN_TOKEN="a-long-review-token", DATASET=stack.dataset)
+    for number, days in enumerate((7, 3)):
+        stack.bootstrap(past, np.ones(len(past), bool))
+        first_model = stack.registry.get_alias(stack.name, CHAMPION).version
+        with TestClient(create_app(settings, stack.engine, stack.redis)) as api:
+            options = {"days": days, "break_day": 1, "tag": f"run-{number}"}
+            driver = driver_of(stack, api, settings, lambda line: None, **options)
+            report = driver.run()
+        holds = [action for action in report["actions"] if action["kind"] == "hold"]
+        assert holds and all(action["at_ms"] > driver.break_ms for action in holds)
+        assert holds[0]["evidence"]["part"].startswith("udp/")
+        if number == 0:
+            assert report["status"]["model"]["version"] != first_model
 
 
 def test_the_copies_of_a_burst_are_near_identical_and_come_from_many_hosts():

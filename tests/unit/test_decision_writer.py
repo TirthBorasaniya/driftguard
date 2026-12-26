@@ -242,7 +242,7 @@ def test_parts_are_counted_in_the_database_as_the_hold_computes_them(log):
     n = 400
     score, threshold = rng.random(n).round(2), rng.choice([0.5, 0.8], n)
     segment, time = rng.integers(0, 2, n), rng.integers(0, 3, n) * DAY_MS
-    o_review = rng.random(n) < 0.3
+    o_review, version = rng.random(n) < 0.3, rng.choice(["1", "2"], n)
     batch = [
         _prediction(
             i,
@@ -252,15 +252,17 @@ def test_parts_are_counted_in_the_database_as_the_hold_computes_them(log):
             decision=int(score[i] >= threshold[i]),
             segment=SEGMENTS[segment[i]],
             review=bool(o_review[i]),
+            model_version=str(version[i]),
         )
         for i in range(n)
     ]
     log.store(batch, [], {})
     part = part_of(segment, score, threshold, EDGES)
     size = {"minlength": len(SEGMENTS) * len(BANDS)}
-    own = (time >= DAY_MS) & (time < 2 * DAY_MS)
+    # what another model decided, or this one at another threshold, does not count
+    own = (time >= DAY_MS) & (time < 2 * DAY_MS) & (version == "2") & (threshold == 0.5)
     np.testing.assert_array_equal(
-        log.part_counts(DAY_MS, 2 * DAY_MS, EDGES), np.bincount(part[own], **size)
+        log.part_counts(DAY_MS, 2 * DAY_MS, EDGES, "2", 0.5), np.bincount(part[own], **size)
     )
     later = (time >= DAY_MS) & o_review
     np.testing.assert_array_equal(

@@ -28,6 +28,7 @@ from driftguard.orchestrator.runs import SUBMIT_ATTEMPTS, Stopped, TrainingRuns
 from driftguard.orchestrator.strategy import KINDS, REPLACED, StrategyService, labels_stored
 from driftguard.orchestrator.triggers import PAUSE_KEY, SIGNAL_ONLY, TriggerStore, note_drift_event
 from driftguard.recovery.controller import PROMOTE, RETRAIN
+from driftguard.recovery.hold import SURGE, explain_shift
 from driftguard.recovery.segments import Segmenter
 from driftguard.serving import admin
 from driftguard.training.export import onnx_scores, onnx_session
@@ -433,6 +434,24 @@ def test_decisions_of_the_replaced_model_say_nothing_about_the_new_one(promoted)
     host.serving = version, threshold + 0.1, since_ms  # as if none of them came from this model
     host.rows_per_class = 10**6
     assert host.read(0, 1 << 62).event_time.max() < since_ms
+
+
+def test_a_day_that_the_replaced_model_decided_starts_no_hold(promoted):
+    """
+    One of the two models passes the new traffic and the other one alarms on it. A day of the first
+    therefore looks like a surge in the eyes of the second.
+    """
+    stack, days, _ = promoted
+    replaced = stack.service.keeper.model
+    admin.rollback(stack.registry, stack.redis, DATASET, stack.folder / "promotions.jsonl")
+    stack.service.reconcile()  # it looks for another champion every few seconds
+    service, (day, _) = stack.service, next(days)
+    span = service.now_ms, day * DAY_MS, service.edges
+    counts = service.log.part_counts(*span, replaced.version, replaced.threshold)
+    surge = service.hold_config["surge"]
+    assert explain_shift(counts, service.hold.seen, **surge).kind == SURGE
+    stack.step(day * DAY_MS)
+    assert service.keeper.model.version != replaced.version and not service.hold.holds
 
 
 def test_another_strategy_starts_from_the_present_champion(promoted):

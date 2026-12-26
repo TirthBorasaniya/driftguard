@@ -87,7 +87,8 @@ back on demand, and the strategy goes on from there.
 
 **Segment hold and reviews.** Beside the strategy, the hold watches parts of the traffic: a traffic
 type within a score band. A part that suddenly surges is reviewed on trial, also without labels; a part
-in which labels show most of the wrong decisions is held at once. Held events are marked in their
+in which labels show most of the wrong decisions is held at once. Only what the serving model decided
+counts, because the score bands of another one mean something else. Held events are marked in their
 prediction and wait in the review queue, at most 5% of a day, while the rest is scored as usual. Good
 verdicts or a new model end the hold.
 

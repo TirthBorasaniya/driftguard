@@ -102,6 +102,7 @@ def test_a_change_of_one_segment_is_named(day, cause, kind, part):
         NORMAL // 10,
         _day(mail=500, web=300, web_alarm=150, dns=25),  # a small segment that stays small
         _day(mail=250, web=300, web_alarm=150, dns=10),  # less, but not silent
+        _day(),  # another model decided every event, so nothing is known
     ],
 )
 def test_ordinary_days_are_not_explained(day):

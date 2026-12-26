@@ -377,9 +377,14 @@ class StrategyService:
             self._count_reviews()
             part = part_of(rows.segment, rows.score, rows.threshold, self.edges)
             wrong = (rows.decision != rows.label).astype(np.int64)
+            # another model can have decided part of the day, until an operator replaced it
+            model = self.keeper.model
+            counts = self.log.part_counts(
+                before_ms, day_ms, self.edges, model.version, model.threshold
+            )
             self.hold.step(
                 day_ms,
-                self.log.part_counts(before_ms, day_ms, self.edges),
+                counts,
                 (verdicts.part, verdicts.wrong),
                 (rows.event_time, part, wrong, rows.weight),
             )

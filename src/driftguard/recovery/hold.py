@@ -97,9 +97,11 @@ def explain_shift(day: np.ndarray, seen: Seen, factor: float, min_share: float) 
     Returns
     -------
     shift : Shift or None
-        None when no segment surged or collapsed.
+        None when no segment surged or collapsed, and for a day without events.
     """
-    total = max(day.sum(), 1)
+    if not day.any():
+        return None
+    total = day.sum()
     share = day / total
     surged = (
         (share >= min_share)
