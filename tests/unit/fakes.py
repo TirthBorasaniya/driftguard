@@ -2,12 +2,15 @@
 
 import io
 import json
+import shutil
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import yaml
 
 from driftguard.common.mlflow_client import FEATURES_FILE, MODEL_FILE, REFERENCE_FILE, ModelRef
+from driftguard.common.settings import REPO_ROOT
 from driftguard.training.export import to_onnx_bytes
 from driftguard.training.train import train_model
 
@@ -87,3 +90,11 @@ def model_artifacts(
         FEATURES_FILE: json.dumps(features).encode(),
         REFERENCE_FILE: buffer.getvalue(),
     }
+
+
+def configs_with_detector(folder: Path, *sources: str) -> Path:
+    """A copy of the repository's configs in which these sources have an unknown-attack detector."""
+    configs = shutil.copytree(REPO_ROOT / "configs", folder / "configs")
+    path = configs / "novelty.yaml"
+    path.write_text(yaml.safe_dump({**yaml.safe_load(path.read_text()), "sources": [*sources]}))
+    return configs

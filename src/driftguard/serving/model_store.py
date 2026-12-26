@@ -72,11 +72,21 @@ class LoadedModel:
 
 
 def load_model(
-    alias: str, version: str, threshold: float, model_dir: Path, warmup_rows: int
+    alias: str,
+    version: str,
+    threshold: float,
+    model_dir: Path,
+    warmup_rows: int,
+    o_detector: bool = True,
 ) -> LoadedModel:
-    """Create a session from a downloaded model directory and run a warmup batch."""
+    """
+    Create a session from a downloaded model directory and run a warmup batch.
+
+    Without `o_detector` the unknown-attack detector that is stored with the model stays unused.
+    """
     features = json.loads((model_dir / FEATURES_FILE).read_text())
-    session, detector = onnx_session(model_dir / MODEL_FILE), load_detector(model_dir)
+    session = onnx_session(model_dir / MODEL_FILE)
+    detector = load_detector(model_dir) if o_detector else None
     loaded = LoadedModel(alias, version, threshold, features, session, detector)
     names, zeros = tuple(features), np.zeros((warmup_rows, len(features)), dtype=np.float32)
     loaded.score(names, zeros)
@@ -103,12 +113,17 @@ class ModelStore:
         Dataset served.
     warmup_rows : int
         Rows in the warmup batch.
+    o_detector : bool
+        Use the unknown-attack detectors that are stored with the models.
     """
 
-    def __init__(self, registry: Registry, dataset: str, warmup_rows: int = 256):
+    def __init__(
+        self, registry: Registry, dataset: str, warmup_rows: int = 256, o_detector: bool = True
+    ):
         self.registry = registry
         self.dataset = dataset
         self.warmup_rows = warmup_rows
+        self.o_detector = o_detector
         self._models: dict[str, LoadedModel] = {}
         self._lock = threading.Lock()
 
@@ -154,7 +169,14 @@ class ModelStore:
                 continue
             with tempfile.TemporaryDirectory() as tmp:
                 model_dir = self.registry.download(ref, Path(tmp))
-                loaded = load_model(alias, ref.version, ref.threshold, model_dir, self.warmup_rows)
+                loaded = load_model(
+                    alias,
+                    ref.version,
+                    ref.threshold,
+                    model_dir,
+                    self.warmup_rows,
+                    self.o_detector,
+                )
             with self._lock:
                 self._models[alias] = loaded
             if current is not None:

@@ -11,6 +11,7 @@ from driftguard.common.auth import token_check
 from driftguard.common.config import load_config
 from driftguard.common.logging import configure_logging, get_logger
 from driftguard.common.settings import Settings, get_settings
+from driftguard.novelty.package import novelty_config
 from driftguard.serving import admin
 from driftguard.serving.model_store import AliasWatcher, ModelStore
 from driftguard.serving.router import MODES, NoChampionError, Router
@@ -98,7 +99,13 @@ def create_app(
             from redis import Redis
 
             redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
-        store = ModelStore(registry, settings.dataset, int(rollout_cfg["warmup_rows"]))
+        store = ModelStore(
+            registry,
+            settings.dataset,
+            int(rollout_cfg["warmup_rows"]),
+            # the switch in configs/novelty.yaml also counts for models that brought a detector
+            o_detector=novelty_config(settings, settings.dataset) is not None,
+        )
         app.state.store = store
         app.state.registry = registry
         app.state.redis = redis_client

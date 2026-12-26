@@ -1,5 +1,7 @@
 """Tests for the serving router: scoring, shadow, canary split, admin token, rollback, watcher."""
 
+from contextlib import contextmanager
+
 import fakeredis
 import numpy as np
 import pytest
@@ -14,7 +16,7 @@ from driftguard.novelty.package import detector_files
 from driftguard.serving.app import create_app
 from driftguard.serving.router import MODE_KEY, canary_bucket, routes_to_canary
 
-from .fakes import FakeRegistry, model_artifacts
+from .fakes import FakeRegistry, configs_with_detector, model_artifacts
 
 pytestmark = pytest.mark.unit
 FEATURES = ["a", "b", "c"]
@@ -23,8 +25,9 @@ TOKEN = "test-admin-token"
 TAGS = {"threshold": 0.5}
 
 
-@pytest.fixture
-def env(tmp_path, repo_root):
+@contextmanager
+def serving(folder, configs):
+    """The application with a tiny champion and the configs of this folder."""
     registry = FakeRegistry()
     v1 = registry.register("cicids2017", model_artifacts(FEATURES, 1), {"threshold": 0.5})
     registry.set_alias(NAME, CHAMPION, v1)
@@ -33,12 +36,25 @@ def env(tmp_path, repo_root):
         _env_file=None,
         ADMIN_TOKEN=TOKEN,
         DATASET="cicids2017",
-        CONFIG_DIR=repo_root / "configs",
-        PROMOTIONS_LOG_PATH=tmp_path / "promotions.jsonl",
+        CONFIG_DIR=configs,
+        PROMOTIONS_LOG_PATH=folder / "promotions.jsonl",
     )
     app = create_app(settings, registry, redis, o_start_watcher=False)
     with TestClient(app) as client:
         yield client, registry, redis, settings, app
+
+
+@pytest.fixture
+def env(tmp_path, repo_root):
+    with serving(tmp_path, repo_root / "configs") as stack:
+        yield stack
+
+
+@pytest.fixture
+def env_on(tmp_path):
+    """The same with the unknown-attack detector switched on."""
+    with serving(tmp_path, configs_with_detector(tmp_path, "cicids2017")) as stack:
+        yield stack
 
 
 def body(n=4, names=None, extra_feature=False):
@@ -260,8 +276,8 @@ def with_detector(seed=1, budget=0.01):
     return {**model_artifacts(FEATURES, seed), **files}
 
 
-def test_the_response_says_which_events_are_unusual_and_why(env):
-    client, registry, _, _, app = env
+def test_the_response_says_which_events_are_unusual_and_why(env_on):
+    client, registry, _, _, app = env_on
     request = body(3)
     request["events"][1]["features"] = [0.1, 1e6, 0.1]
     assert [r["unusual"] for r in client.post("/score", json=request).json()["results"]] == [
@@ -277,8 +293,8 @@ def test_the_response_says_which_events_are_unusual_and_why(env):
     assert scrape(client, "driftguard_unusual_events_total") == before + 1
 
 
-def test_a_canary_is_judged_by_its_own_detector_and_a_shadow_by_none(env):
-    client, registry, redis, _, app = env
+def test_a_canary_is_judged_by_its_own_detector_and_a_shadow_by_none(env_on):
+    client, registry, redis, _, app = env_on
     registry.set_alias(NAME, CHALLENGER, registry.register("cicids2017", with_detector(), TAGS))
     app.state.store.refresh()
     request = body(60)
@@ -294,3 +310,14 @@ def test_a_canary_is_judged_by_its_own_detector_and_a_shadow_by_none(env):
     shadow = client.post("/score/shadow", json=request).json()
     assert set(shadow["results"][0]) == {"event_id", "score"}
     assert scrape(client, "driftguard_unusual_events_total") == before
+
+
+def test_a_stored_detector_rests_while_its_source_is_switched_off(tmp_path):
+    """The switch counts for the models that exist, not only for the next one that is trained."""
+    request = body(2)
+    request["events"][1]["features"] = [0.1, 1e6, 0.1]
+    with serving(tmp_path, configs_with_detector(tmp_path)) as (client, registry, _, _, app):
+        registry.set_alias(NAME, CHAMPION, registry.register("cicids2017", with_detector(), TAGS))
+        app.state.store.refresh()
+        results = client.post("/score", json=request).json()["results"]
+        assert results[0]["model_version"] == "2" and [r["unusual"] for r in results] == [None] * 2
