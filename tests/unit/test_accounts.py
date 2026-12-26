@@ -1,10 +1,16 @@
-"""Tests for the accounts of the review screen: passwords, sessions, and the lock."""
+"""Tests for the accounts of the review screen: passwords, sessions, the lock, and the command."""
+
+import getpass
+import io
+import runpy
+import sys
 
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.pool import StaticPool
 
 from driftguard.common.clock import MINUTE_MS
+from driftguard.common.settings import REPO_ROOT, Settings, get_settings
 from driftguard.decisions import accounts as module
 from driftguard.decisions.accounts import (
     LOCK_MS,
@@ -166,3 +172,54 @@ def test_a_name_that_no_account_can_have_is_never_stored(engine, people):
             people.sign_in(name, PASSWORD, 0)
     with engine.connect() as connection:
         assert connection.execute(select(sign_in_attempts)).all() == []
+
+
+# ----- command -----
+
+
+class Terminal(io.StringIO):
+    """An input at which a person sits."""
+
+    def isatty(self):
+        return True
+
+
+@pytest.fixture
+def command(tmp_path, monkeypatch, capsys):
+    """The command against a database that nobody has prepared; returns its code and its output."""
+    url = f"sqlite:///{tmp_path / 'log.db'}"
+    settings = Settings(_env_file=None, DECISION_LOG_URL=url)
+    get_settings.cache_clear()
+    monkeypatch.setattr("driftguard.common.settings.get_settings", lambda: settings)
+
+    def run(*args, typed="", stdin=io.StringIO):
+        monkeypatch.setattr(sys, "argv", ["account.py", *args])
+        monkeypatch.setattr(sys, "stdin", stdin(typed))
+        with pytest.raises(SystemExit) as end:
+            runpy.run_path(str(REPO_ROOT / "scripts" / "account.py"), run_name="__main__")
+        return end.value.code, capsys.readouterr().out.strip()
+
+    run.engine = create_engine(url)
+    return run
+
+
+def test_the_command_adds_lists_and_removes_accounts(command):
+    assert command("ana", "--role", REVIEWER, typed=f"{PASSWORD}\n")[0] == 0
+    assert command("ben", "--role", VIEWER, typed=PASSWORD)[1] == "ben can sign in as a viewer"
+    assert command() == (0, "ana  reviewer\nben  viewer")
+    assert Accounts(command.engine).sign_in("ana", PASSWORD, 0)[1].role == REVIEWER
+    assert command("ana", "--remove")[0] == 0 and command() == (0, "ben  viewer")
+    code, text = command("ana", "--remove")
+    assert code == 1 and "no account" in text
+    code, text = command("ana", "--role", REVIEWER, typed="short\n")
+    assert code == 1 and "at least 12" in text
+    for wrong in (("ana",), ("ana", "--role", REVIEWER, "--remove")):
+        assert command(*wrong)[0] == 2
+
+
+def test_a_person_types_the_password_twice(command, monkeypatch):
+    typed = [PASSWORD, WRONG, PASSWORD, PASSWORD]
+    monkeypatch.setattr(getpass, "getpass", lambda prompt: typed.pop(0))
+    code, text = command("ana", "--role", REVIEWER, stdin=Terminal)
+    assert code == 1 and "differ" in text
+    assert command("ana", "--role", REVIEWER, stdin=Terminal)[0] == 0 and typed == []

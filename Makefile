@@ -230,6 +230,21 @@ review:
 		(echo "usage: make review GROUP=<id> VERDICT=normal|attack|unsure [QUESTION=1]" && exit 1)
 	$(PY) scripts/review.py $(GROUP) $(VERDICT) --question $(or $(QUESTION),1)
 
+.PHONY: accounts account account-remove
+
+accounts:
+	docker compose exec reviews python scripts/account.py
+
+# asks for the password; an account that exists gets the new role and password
+account:
+	@test -n "$(NAME)" -a -n "$(ROLE)" || \
+		(echo "usage: make account NAME=<name> ROLE=reviewer|viewer" && exit 1)
+	docker compose exec reviews python scripts/account.py $(NAME) --role $(ROLE)
+
+account-remove:
+	@test -n "$(NAME)" || (echo "usage: make account-remove NAME=<name>" && exit 1)
+	docker compose exec reviews python scripts/account.py $(NAME) --remove
+
 .PHONY: env
 
 env:
