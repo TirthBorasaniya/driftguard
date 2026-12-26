@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from driftguard.benchmark import recovery_eval as e6
-from driftguard.benchmark.live_break import FIRST_DAY_MS, STRENGTHS, LiveBreak
+from driftguard.benchmark.live_break import FIRST_DAY_MS, STRENGTHS, LiveBreak, o_first_model
 from driftguard.common.clock import DAY_MS
 from driftguard.common.config import load_config
-from driftguard.common.mlflow_client import CHAMPION, model_name
+from driftguard.common.mlflow_client import CHAMPION, ModelRef, model_name
 from driftguard.common.promotions import read_promotions
 from driftguard.common.settings import REPO_ROOT, Settings
 from driftguard.consumer.validation import FlowValidator
@@ -365,6 +365,19 @@ def test_a_new_first_model_can_play_the_scenario_again(tmp_path):
         assert holds[0]["evidence"]["part"].startswith("udp/")
         if number == 0:
             assert report["status"]["model"]["version"] != first_model
+
+
+@pytest.mark.parametrize(
+    ("tags", "o_first"),
+    [
+        ({"trigger_id": "bootstrap", "source": "synthetic"}, True),
+        ({"trigger_id": "bootstrap", "source": "dataset"}, False),
+        ({"trigger_id": "cicids2017-2017-07-21"}, False),  # it can have learned the new traffic
+    ],
+)
+def test_the_scenario_needs_a_model_that_does_not_know_its_break(tags, o_first):
+    assert o_first_model(ModelRef(NAME, "1", tags, "")) == o_first
+    assert not o_first_model(None)
 
 
 def test_an_attack_loses_everything_but_its_protocol_and_port_with_its_strength():

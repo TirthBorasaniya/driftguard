@@ -4,7 +4,7 @@ import argparse
 import sys
 from datetime import UTC, datetime
 
-from driftguard.benchmark.live_break import LiveBreak
+from driftguard.benchmark.live_break import NEW_FIRST_MODEL, LiveBreak, o_first_model
 from driftguard.common.mlflow_client import CHAMPION, MlflowRegistry, model_name
 from driftguard.common.settings import get_settings
 
@@ -25,12 +25,8 @@ def main() -> int:
     champion = MlflowRegistry(get_settings().mlflow_tracking_uri).get_alias(
         model_name(DATASET), CHAMPION
     )
-    if champion is None or champion.tags.get("source", "synthetic") != "synthetic":
-        say(
-            "the demo needs a first model that was trained on synthetic traffic; run "
-            "docker compose run --rm bootstrap python scripts/bootstrap.py --source synthetic "
-            "--o-force-champion"
-        )
+    if not o_first_model(champion):
+        say(f"the demo needs a model that does not know its new traffic; {NEW_FIRST_MODEL}")
         return 1
     scenario = LiveBreak(DATASET, days=args.days, break_day=4, per_day=args.per_day, say=say)
     say(f"model version {champion.version} serves; new normal traffic over UDP appears on day 0")

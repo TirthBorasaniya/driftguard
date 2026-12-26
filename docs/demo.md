@@ -36,6 +36,17 @@ Every line that the demo prints comes from the review API: the share of false al
 what they decided, and the actions of the strategy with their reasons. The Grafana dashboard Model lifecycle
 (http://localhost:3000) shows the same from the metrics.
 
+## Playing it again
+
+The model that serves at the end has learned the new traffic, so the demo asks for a new first model:
+
+```bash
+docker compose run --rm bootstrap python scripts/bootstrap.py --source synthetic --o-force-champion
+```
+
+The 28 days before the second run contain the new traffic already. It is no surge any more, and the hold
+of step 3 starts on the same morning from the first labels instead.
+
 ## Drift signals
 
 `make demo-drift` shows the strategy that needs no labels to start: a covariate shift in a stationary

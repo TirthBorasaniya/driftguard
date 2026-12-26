@@ -12,7 +12,7 @@ import pandas as pd
 from driftguard.common.clock import DAY_MS, MINUTE_MS, day_start
 from driftguard.common.kafka import producer_config
 from driftguard.common.metrics import scrape_metric
-from driftguard.common.mlflow_client import CHALLENGER, CHAMPION
+from driftguard.common.mlflow_client import CHALLENGER, CHAMPION, ModelRef
 from driftguard.common.settings import Settings, get_settings
 from driftguard.data.synthetic import synthetic_break, synthetic_burst, synthetic_strengths
 from driftguard.producer.labels import FLOW, PlanConfig
@@ -37,9 +37,25 @@ ATTACKS, STRENGTHS = 8, np.linspace(0.25, 1.0, 25)
 # events that follow the burst
 AFTERWARDS = 40
 TCP = 6
+# what to do before the scenario is played again
+NEW_FIRST_MODEL = (
+    "register a new first model: docker compose run --rm bootstrap python scripts/bootstrap.py "
+    "--source synthetic --o-force-champion"
+)
 
 
 # ============= Scenario =============
+
+
+def o_first_model(champion: ModelRef | None) -> bool:
+    """
+    Whether the break of the scenario is one for this champion.
+
+    A first model from the synthetic history has not seen the new traffic. A retrained model can
+    have learned it, and one from a real dataset does not know the traffic of the quiet days.
+    """
+    # only the bootstrap stores where the history of a model came from
+    return champion is not None and champion.tags.get("source") == "synthetic"
 
 
 class LiveBreak:
