@@ -639,6 +639,19 @@ Holds that started without labels sent 1.4% of the reviews and found 1.2% of the
 _Source: `results/e8_diagnostic.json`, run `2026-12-25T21-12-41Z_e8_diagnostic`, git `adf926f`, hardware: Apple M4, 10 logical CPUs, 16 GB._
 <!-- results:e8_diagnostic:end -->
 
+### E9 Unknown attacks (CICIDS2017)
+
+The classifier knows only the attacks of its training days. Beside it runs a detector that has learned
+normal traffic only: it flags events with an unusual combination of values or with extreme ones, and
+sends them to the review queue under the cap that the segment hold uses. The test asks how many
+events of unknown attacks both find together, compared with the classifier alone and with the same
+number of reviews on the events nearest its threshold. Thursday and Friday had been seen before, so
+they are not an untouched test; the detector was developed on the other days. Rules and success
+criteria are in `docs/unknown-attacks.md`. Reproduce with `make eval-e9`.
+
+<!-- results:e9_unknown_attacks:start -->
+<!-- results:e9_unknown_attacks:end -->
+
 ## Design decisions
 
 `DECISIONS.md` records each significant choice with its alternatives. The main ones:

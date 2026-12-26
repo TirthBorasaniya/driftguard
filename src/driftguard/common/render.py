@@ -1200,6 +1200,198 @@ def render_e8_diagnostic(doc: dict[str, Any]) -> str:
     )
 
 
+E9_ARMS = {
+    "classifier_alone": "Classifier alone",
+    "nearest_same_time": "Same reviews nearest the threshold, same time",
+    "nearest_evenly": "Same reviews nearest the threshold, spread evenly",
+    "detector": "With detector",
+}
+E9_DETECTORS = {
+    "both_parts": "Both parts (in use)",
+    "combination": "Unusual combination only",
+    "extreme": "Extreme values only",
+    "isolation_forest": "Isolation forest",
+}
+E9_CRITERIA = {
+    "finds_more": "finds more than both kinds of reviews nearest the threshold",
+    "not_one_attack": "still does without the attack that helps it most",
+    "worth_the_reviews": "its reviews are worth their cost",
+}
+
+
+def _points(item: dict[str, Any]) -> str:
+    """Difference of two shares in percentage points with its interval."""
+    low, high = 100 * item["low"], 100 * item["high"]
+    return f"{100 * item['difference']:+.1f} [{low:+.1f}, {high:+.1f}]"
+
+
+def _e9_reviews(m: dict[str, Any]) -> str:
+    """What the reviews of every arm hit and what they are worth."""
+    rows = []
+    for arm, title in E9_ARMS.items():
+        if arm == "classifier_alone":
+            continue
+        one, worth = m["test"]["arms"][arm], m["test"]["benefit"][arm]
+        hits = [
+            f"{one['reviewed'][name]:,.0f}" for name in ("attacks", "attempted", "other_normal")
+        ]
+        rows.append(
+            [
+                title,
+                f"{one['reviews']:,.0f} ({one['review_share']:.2%})",
+                " / ".join(hits),
+                f"{worth['net_per_1000_events']:+.2f} [{worth['low']:+.2f}, {worth['high']:+.2f}]",
+                f"{one['quiet_review_share']:.2%}",
+            ]
+        )
+    return table(
+        [
+            "",
+            "Reviews (share of events)",
+            "Attacks / attempted / other normal among them",
+            "Net missed attacks avoided per 1,000 events",
+            "Share of events reviewed while no attack runs",
+        ],
+        rows,
+    )
+
+
+def render_e9_unknown_attacks(doc: dict[str, Any]) -> str:
+    """
+    Render E9: unknown attacks found by the classifier, the detector, and other reviews.
+
+    Parameters
+    ----------
+    doc : dict[str, Any]
+        Results document (`results/<name>.json`) with its `metrics` block.
+
+    Returns
+    -------
+    markdown : str
+        Tables for the share found per attack, the reviews, the time to the first find, the
+        sensitivity, and the choice of the detector, and one line per criterion.
+    """
+    m = doc["metrics"]
+    test, budgets = m["test"], m["budgets"]
+    arms = test["arms"]
+    days = " and ".join(day.capitalize() for day in m["days"]["test"])
+    found, first = [], []
+    for family, item in m["families"].items():
+        each = [arms[arm]["families"][family] for arm in E9_ARMS]
+        found.append([f"{family} ({item['events']:,})", *(f"{one['found']:.0%}" for one in each)])
+        first.append([family, *(fmt(one["first_find_minutes"], 1) for one in each)])
+    means = [arms[arm]["mean_share_found"] for arm in E9_ARMS]
+    found.append(["**Mean over the attacks**", *(f"**{mean:.0%}**" for mean in means)])
+    against = [
+        [
+            f"Detector minus {E9_ARMS[arm][0].lower()}{E9_ARMS[arm][1:]}",
+            _points(item),
+            f"{100 * item['without_one_family']['difference']:+.1f} "
+            f"(without {item['without_one_family']['family']})",
+        ]
+        for arm, item in test["against"].items()
+    ]
+    variants = [
+        [
+            E9_DETECTORS[row["detector"]],
+            f"{row['classifier_budget']:.1%}",
+            f"{row['detector_budget']:.2%}",
+            f"{row['cap']:.0%}",
+            *(f"{row['mean_share_found'][arm]:.0%}" for arm in E9_ARMS),
+            f"{row['review_share']:.2%}",
+        ]
+        for row in m["sensitivity"]
+    ]
+    choice = m["choice"]["detectors"]
+    tuned = list(next(iter(choice.values()))["families"])
+    chosen = [
+        [
+            title,
+            f"{choice[name]['mean']:.0%}",
+            *(f"{choice[name]['families'][family]:.0%}" for family in tuned),
+            f"{choice[name]['normal_flagged']:.2%}",
+            f"{m['flagged'][name]['mean']:.0%}",
+        ]
+        for name, title in E9_DETECTORS.items()
+    ]
+    verdicts = [
+        f"- {text}: {'yes' if m['criteria'][name] else '**no**'}"
+        for name, text in E9_CRITERIA.items()
+    ]
+    alone, both = (m["latency"][name] for name in ("classifier_alone", "detector"))
+    return "\n".join(
+        [
+            f"**{days} had been seen before the detector existed**; it was developed without "
+            f"them. {m['events']:,} events with {len(m['families'])} attacks of families that the "
+            f"classifier has never seen, mean over {len(m['seeds']['test'])} seeds. The classifier "
+            f"may flag {budgets['classifier']:.1%} of normal events, the detector "
+            f"{budgets['detector']:.1%}, and at most {budgets['cap']:.0%} of a day goes to review. "
+            "Share of the events of each attack that raise an alarm or go to review:",
+            "",
+            table(["Attack (events)", *E9_ARMS.values()], found),
+            "",
+            "Difference of the means in percentage points with a 95% interval over blocks of time "
+            "and seeds, and what is left of it without one attack:",
+            "",
+            table(["", "Difference", "Smallest without one attack"], against),
+            "",
+            "What the reviews hit, and what they are worth when "
+            "5 of them cost as much as one missed attack:",
+            "",
+            _e9_reviews(m),
+            "",
+            f"The classifier raises an alarm on {test['false_alarm_rate']:.2%} of the normal "
+            "events of these days.",
+            "",
+            "The detector",
+            "",
+            *verdicts,
+            "",
+            "Minutes from the first event of an attack to the first one that is found:",
+            "",
+            table(["Attack", *E9_ARMS.values()], first),
+            "",
+            "Mean share found with other settings; each row changes one of them:",
+            "",
+            table(
+                [
+                    "Detector",
+                    "Classifier may flag",
+                    "Detector may flag",
+                    "Cap",
+                    *E9_ARMS.values(),
+                    "Events reviewed",
+                ],
+                variants,
+            ),
+            "",
+            "Choice of the detector on Tuesday and Wednesday, each unknown to models trained on "
+            f"the other days: share of the attack events flagged at {m['choice']['budget']:.1%} "
+            "of normal events. The last column has the same for the test days and had no part in "
+            "the choice:",
+            "",
+            table(["Detector", "Mean", *tuned, "Normal events flagged", f"Mean on {days}"], chosen),
+            "",
+            f"Scoring {m['latency']['events']} events on one thread takes {alone['p50_ms']:.1f} ms "
+            f"(p99 {alone['p99_ms']:.1f} ms) with the classifier alone and {both['p50_ms']:.1f} ms "
+            f"(p99 {both['p99_ms']:.1f} ms) with the detector.",
+        ]
+    )
+
+
+def _headline_e9(doc: dict[str, Any]) -> str:
+    m = doc["metrics"]
+    arms, against = m["test"]["arms"], m["test"]["against"]
+    alone, ours = (arms[arm]["mean_share_found"] for arm in ("classifier_alone", "detector"))
+    met = "all criteria met" if m["criteria"]["helps"] else "not every criterion met"
+    return (
+        f"{len(m['families'])} attacks on days that had been seen before: {ours:.0%} of their "
+        f"events found on average, classifier alone {alone:.0%}; compared with the same reviews "
+        f"nearest the threshold {_points(against['nearest_same_time'])} points at the same time "
+        f"and {_points(against['nearest_evenly'])} spread evenly; {met}"
+    )
+
+
 RENDERERS: dict[str, tuple[str, Renderer | None]] = {
     "e1_model_quality": ("make eval-e1", render_e1_model_quality),
     "e2_drift_detection": ("make benchmark-drift", render_e2_drift_detection),
@@ -1213,6 +1405,7 @@ RENDERERS: dict[str, tuple[str, Renderer | None]] = {
     "e7_injected_breaks": ("make eval-e7", render_e7_injected_breaks),
     "e8_default_strategy": ("make eval-e8", render_e8_default_strategy),
     "e8_diagnostic": ("make eval-e8-diagnostic", render_e8_diagnostic),
+    "e9_unknown_attacks": ("make eval-e9", render_e9_unknown_attacks),
 }
 
 
@@ -1257,6 +1450,12 @@ HEADLINE_ROWS: list[tuple[str, str, str, Callable[[dict[str, Any]], str]]] = [
         "e8_default_strategy",
         "make eval-e8",
         _headline_e8,
+    ),
+    (
+        "Unknown attacks found with a detector that learned normal traffic only",
+        "e9_unknown_attacks",
+        "make eval-e9",
+        _headline_e9,
     ),
     (
         "Recovery policy versus monthly retraining",
