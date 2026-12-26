@@ -87,7 +87,7 @@ class LiveBreak:
         self.api = api or httpx.Client(base_url=self.settings.reviews_url, timeout=30.0)
         token = self.settings.admin_token.get_secret_value()
         self.api.headers["Authorization"] = f"Bearer {token}"
-        newest = self._get("/strategy")["newest_event_ms"]
+        newest = self._get("/status")["newest_event_ms"]
         self.start_ms = FIRST_DAY_MS if newest is None else day_start(newest) + DAY_MS
         self.break_ms = self.start_ms + break_day * DAY_MS
         tag = tag or uuid.uuid4().hex[:8]
@@ -144,7 +144,7 @@ class LiveBreak:
         raise TimeoutError(f"{what} within {timeout_s:.0f} s")
 
     def _judged(self, day_ms: int) -> bool:
-        return self._get("/strategy").get("day_ms", 0) >= day_ms
+        return (self._get("/status")["judged_ms"] or 0) >= day_ms
 
     def _loaded(self, alias: str, version: str) -> bool:
         url, labels = f"{self.settings.serving_url}/metrics", {"alias": alias, "version": version}
@@ -153,25 +153,35 @@ class LiveBreak:
 
     def _serves(self) -> bool:
         """Whether the router has the model that should serve, and the one that runs in shadow."""
-        state = self._get("/strategy")
-        shadow = state["shadow"]
-        return self.loaded(CHAMPION, state["serving"]["version"]) and (
-            shadow is None or self.loaded(CHALLENGER, shadow)
+        status = self._get("/status")
+        trial = status["trial"]
+        return self.loaded(CHAMPION, status["model"]["version"]) and (
+            trial is None or self.loaded(CHALLENGER, trial["version"])
         )
 
-    def _answer_reviews(self) -> int:
-        """Decide everything in the queue as a reviewer who is always right."""
-        answered = 0
-        while reviews := self._get("/reviews", limit=500)["reviews"]:
-            own = [row for row in reviews if row["event_id"] in self.label_of]
-            for row in own:
-                verdict = "attack" if self.label_of[row["event_id"]] else "normal"
-                body = {"verdict": verdict, "reviewer": "scenario"}
-                self.api.post(f"/reviews/{row['event_id']}", json=body).raise_for_status()
-            answered += len(own)
-            if len(own) < len(reviews):
+    def _answer_reviews(self) -> tuple[int, int]:
+        """
+        Answer every question as a reviewer who is right about the newest event of a group.
+
+        Returns
+        -------
+        answers, decided : tuple of int
+            Answers that were given, and the events that they decided.
+        """
+        answers = decided = 0
+        while groups := self._get("/groups", limit=500)["groups"]:
+            own = [group for group in groups if group["newest_event"] in self.label_of]
+            for group in own:
+                verdict = "attack" if self.label_of[group["newest_event"]] else "normal"
+                body = {"verdict": verdict, "question": group["question"], "reviewer": "scenario"}
+                response = self.api.post(f"/groups/{group['id']}/answer", json=body)
+                if response.status_code == httpx.codes.CONFLICT:
+                    continue  # the group has asked again and is listed once more
+                answers += 1
+                decided += response.raise_for_status().json()["decided"]
+            if len(own) < len(groups):
                 break  # events of somebody else are not ours to decide
-        return answered
+        return answers, decided
 
     def false_alarms(self, day_ms: int) -> float:
         """Share of a sample of the day's normal events on which the model alarmed."""
@@ -210,8 +220,8 @@ class LiveBreak:
         Returns
         -------
         report : dict
-            Actions of the strategy and of the hold, and the false alarms and reviews per day,
-            counted from the break.
+            Actions of the strategy and of the hold, and per day, counted from the break, the false
+            alarms, the answers, and the events that these decided (`reviews`).
 
         Raises
         ------
@@ -223,7 +233,7 @@ class LiveBreak:
         days: dict[int, list[tuple[str, str, dict]]] = {}
         for kind, event_id, record, clock_ms in iter_messages(self.frame, self.dataset, plan):
             days.setdefault(day_start(clock_ms), []).append((kind, event_id, record))
-        report: dict[str, Any] = {"false_alarms": {}, "reviews": {}}
+        report: dict[str, Any] = {"false_alarms": {}, "reviews": {}, "answers": {}}
         for day_ms, messages in sorted(days.items()):
             number = (day_ms - self.break_ms) // DAY_MS
             morning = max(1, int(MORNING * len(messages)))
@@ -248,14 +258,15 @@ class LiveBreak:
             )
             shared = self.false_alarms(day_ms)
             report["false_alarms"][number] = shared
-            report["reviews"][number] = self._answer_reviews()
+            answers, report["reviews"][number] = self._answer_reviews()
+            report["answers"][number] = answers
             self.say(
                 f"day {number:+d}: {shared:.0%} of normal traffic raises an alarm, "
-                f"{report['reviews'][number]} events were reviewed"
+                f"{answers} answers decided {report['reviews'][number]} events in review"
             )
             self._tell()
         report["actions"] = self._get("/actions", since_ms=self.start_ms)["actions"]
-        report["strategy"] = self._get("/strategy")
+        report["status"] = self._get("/status")
         return report
 
     def _decided(self, event_id: str) -> bool:

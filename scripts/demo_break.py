@@ -39,7 +39,7 @@ def main() -> int:
     except TimeoutError as exc:
         say(f"stopped, {exc}; look at its log")
         return 1
-    serving = report["strategy"]["serving"]
+    serving = report["status"]["model"]
     say(f"model version {serving['version']} serves now, threshold {serving['threshold']:.3f}")
     return 0
 

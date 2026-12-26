@@ -141,9 +141,9 @@ DECISION_LOG_FAILURES = Counter(
 REVIEWS_REQUESTED = Counter(
     f"{PREFIX}reviews_requested_total", "Events sent to review instead of the model", ["dataset"]
 )
-REVIEWS_OPEN = Gauge(f"{PREFIX}reviews_open", "Events that wait for a reviewer", ["dataset"])
+REVIEWS_OPEN = Gauge(f"{PREFIX}reviews_open", "Questions that wait for a reviewer", ["dataset"])
 REVIEWS_ANSWERED = Counter(
-    f"{PREFIX}reviews_answered_total", "Reviews that a person answered", ["dataset", "verdict"]
+    f"{PREFIX}reviews_answered_total", "Answers that a person gave", ["dataset", "verdict"]
 )
 HELD_PARTS = Gauge(f"{PREFIX}held_parts", "Parts of the traffic that go to review", ["dataset"])
 STRATEGY_ACTIONS = Counter(

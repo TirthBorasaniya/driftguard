@@ -308,3 +308,18 @@ def review_router(redis_client, dataset: str, cap: float | None) -> ReviewRouter
     if questions is None:
         return ReviewRouter(redis_client, dataset, cap)
     return QuestionRouter(redis_client, dataset, questions, o_single=cap is not None)
+
+
+def day_so_far(redis_client, dataset: str, day: int, cap: float) -> tuple[int, int]:
+    """
+    Questions that were asked on a day, and for how many more it has room by now.
+
+    `cap` is the cap of `ReviewRouter`, for a source in which every event asks for itself.
+    """
+    counts = redis_client.hgetall(DAY_KEY.format(dataset=dataset, day=day))
+    events, questions = int(counts.get("events", 0)), _questions(dataset)
+    if questions is None:
+        asked, most = int(counts.get("reviews", 0)), int(cap * events + 1e-9)
+    else:
+        asked, most = int(counts.get("questions", 0)), questions.most(events)
+    return asked, max(most - asked, 0)

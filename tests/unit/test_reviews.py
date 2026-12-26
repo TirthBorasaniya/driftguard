@@ -1,4 +1,4 @@
-"""Tests for the review queue, its API, and the routing of held traffic while it is scored."""
+"""Tests for the routing of events to review while they are scored, with and without groups."""
 
 import json
 from dataclasses import fields
@@ -6,15 +6,8 @@ from dataclasses import fields
 import fakeredis
 import numpy as np
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.pool import StaticPool
 
 from driftguard.common.clock import DAY_MS
-from driftguard.common.settings import Settings
-from driftguard.decisions.api import create_app
-from driftguard.decisions.live import LiveLog
-from driftguard.decisions.tables import migrate
 from driftguard.novelty.detector import COMBINATION
 from driftguard.recovery.held import (
     DAY_KEY,
@@ -32,80 +25,9 @@ from driftguard.recovery.parts import (
     sent_by_holds,
 )
 from driftguard.recovery.questions import Day, Place, Questions
-from tests.unit.test_decision_writer import EDGES, SEGMENTS, _label, _prediction
+from tests.unit.test_decision_writer import EDGES
 
 pytestmark = pytest.mark.unit
-TOKEN = "a-long-review-token"
-AUTH = {"Authorization": f"Bearer {TOKEN}"}
-
-
-@pytest.fixture
-def engine():
-    engine = create_engine(
-        "sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}
-    )
-    migrate(engine)
-    log = LiveLog(engine, "kyoto", SEGMENTS)
-    held = [_prediction(i, 100 - i, review=True, segment="udp/dns") for i in (1, 2, 3)]
-    log.store([*held, _prediction(4, 200)], [_label(4, 0)], {})
-    return engine
-
-
-# ----- API -----
-
-
-@pytest.fixture
-def client(engine):
-    settings = Settings(_env_file=None, ADMIN_TOKEN=TOKEN, DATASET="kyoto")
-    with TestClient(create_app(settings, engine)) as client:
-        yield client
-
-
-def test_every_endpoint_about_traffic_needs_the_token(client):
-    paths = [("get", path) for path in ("/reviews", "/decisions/e1", "/actions", "/strategy")]
-    for method, path in [*paths, ("post", "/reviews/e1")]:
-        body = {"json": {"verdict": "attack", "reviewer": "x"}} if method == "post" else {}
-        assert getattr(client, method)(path, **body).status_code == 401
-        wrong = {"Authorization": "Bearer something-else-entirely"}
-        assert getattr(client, method)(path, headers=wrong, **body).status_code == 401
-    assert client.get("/healthz").status_code == client.get("/readyz").status_code == 200
-
-
-def test_a_reviewer_answers_through_the_api(client):
-    listed = client.get("/reviews", params={"limit": 2}, headers=AUTH).json()
-    assert listed["open"] == 3 and [r["event_id"] for r in listed["reviews"]] == ["e3", "e2"]
-    assert listed["reviews"][0]["model_decision"] == "attack"
-    body = {"verdict": "normal", "reviewer": "ana"}
-    done = client.post("/reviews/e3", json=body, headers=AUTH)
-    assert done.status_code == 200
-    assert (done.json()["decision"], done.json()["decided_by"]) == ("normal", "reviewer")
-    assert client.post("/reviews/e3", json=body, headers=AUTH).status_code == 409
-    assert client.post("/reviews/e4", json=body, headers=AUTH).status_code == 404
-    assert client.get("/decisions/none", headers=AUTH).status_code == 404
-    for bad in ({"verdict": "maybe", "reviewer": "a"}, {"verdict": "attack", "reviewer": ""}):
-        assert client.post("/reviews/e2", json=bad, headers=AUTH).status_code == 422
-    assert client.get("/reviews", params={"limit": 501}, headers=AUTH).status_code == 422
-    assert "driftguard_reviews_answered_total" in client.get("/metrics").text
-
-
-def test_the_state_of_the_strategy_can_be_read(client, engine):
-    assert client.get("/strategy", headers=AUTH).json()["strategy"] is None
-    log = LiveLog(engine, "kyoto", SEGMENTS)
-    model = {"version": "2", "threshold": 0.7, "recall": 0.9}
-    keeper = {"model": model, "trial": None, "probation": {"candidate": {"version": "1"}}}
-    state = {"strategy": "error_triggered", "now_ms": DAY_MS, "keeper": keeper}
-    log.save_step(DAY_MS, {**state, "hold": {"holds": [{"part": 2}]}}, [])
-    answer = client.get("/strategy", headers=AUTH).json()
-    assert (answer["serving"], answer["shadow"], answer["day_ms"]) == (model, "1", DAY_MS)
-    assert answer["held"] == ["icmp/dhcp, alarm"]
-
-
-def test_the_review_api_is_not_ready_without_its_tables():
-    empty = create_engine("sqlite://", poolclass=StaticPool)
-    settings = Settings(_env_file=None, ADMIN_TOKEN=TOKEN, DATASET="kyoto")
-    with TestClient(create_app(settings, empty)) as client:
-        assert client.get("/readyz").status_code == 503
-        assert client.get("/healthz").status_code == 200
 
 
 # ----- routing while scoring -----

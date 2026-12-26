@@ -1,53 +1,132 @@
-"""Review API: the queue of held events, the verdicts on them, and what became of an event."""
+"""Review API: questions for people, their answers, final decisions, and the state of the system."""
 
 import time
 from contextlib import asynccontextmanager
-from typing import Literal
+from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
-from pydantic import BaseModel, Field
+from redis.exceptions import RedisError
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from driftguard.common.auth import token_check
+from driftguard.common.clock import DAY_MS, day_start
+from driftguard.common.config import load_config
 from driftguard.common.logging import configure_logging, get_logger
 from driftguard.common.metrics import REVIEWS_ANSWERED
 from driftguard.common.settings import Settings, get_settings
 from driftguard.data.registry import dataset_config, feature_names
+from driftguard.decisions import shapes
 from driftguard.decisions.live import LiveLog
-from driftguard.decisions.reviews import AnsweredError, ReviewQueue
+from driftguard.decisions.reviews import AnsweredError, OutdatedError, ReviewQueue
 from driftguard.decisions.tables import connect
+from driftguard.recovery.held import day_so_far
 from driftguard.recovery.parts import part_name
 from driftguard.recovery.segments import Segmenter
 
 # ============= Constants =============
 
 logger = get_logger("reviews")
-VERDICTS = {"normal": 0, "attack": 1}
-NAMES = {value: name for name, value in VERDICTS.items()}
-MAX_LISTED = 500
+VERDICTS = {"normal": 0, "attack": 1, "unsure": None}
+NAMES = {0: "normal", 1: "attack"}
+MAX_LISTED, MAX_DECISIONS = 500, 5000
+# a hold that started before a group explains it; older ones are not looked for
+LOOK_BACK_MS = 60 * DAY_MS
 
 
-# ============= Schemas =============
+# ============= Shapes =============
 
 
-class Answer(BaseModel):
-    """What a reviewer decided about one event."""
-
-    verdict: Literal["normal", "attack"]
-    reviewer: str = Field(min_length=1, max_length=64)
+def _group(row: dict[str, Any]) -> dict[str, Any]:
+    return {**row, "model_decision": NAMES[row["decision"]]}
 
 
-def named(row: dict, *columns: str) -> dict:
-    """The same row with 0 and 1 in these columns replaced by their names."""
-    return {**row, **{c: NAMES.get(row[c]) for c in columns}}
+def _outcome(row: dict[str, Any]) -> dict[str, Any]:
+    names = ("decision", "model_decision", "label")
+    return {**row, **{name: NAMES.get(row[name]) for name in names}}
+
+
+def _detail(
+    row: dict[str, Any], about: dict[str, Any], actions: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """A group of the queue as the API shows it, next to what is usual for its model."""
+    usual = about.get("usual", {})
+    ranges = []
+    for name, (low, high) in row["common"].get("values", {}).items():
+        usual_low, usual_high = usual.get(name, (None, None))
+        shown = {"name": name, "low": low, "high": high}
+        ranges.append({**shown, "usual_low": usual_low, "usual_high": usual_high})
+    began = day_start(row["first_ms"])
+    return {
+        **_group(row),
+        "common": ranges,
+        "hosts": {kind: len(keys) for kind, keys in row["common"].get("hosts", {}).items()},
+        "answers": [{**a, "verdict": NAMES.get(a["verdict"], "unsure")} for a in row["answers"]],
+        "examples": [
+            {**e, "values": e["details"].get("values", {}), "hosts": e["details"].get("hosts", {})}
+            for e in row["examples"]
+        ],
+        "actions": [
+            action
+            for action in actions
+            if action["at_ms"] >= began
+            or action["evidence"].get("part", "").startswith(f"{row['segment']}, ")
+        ],
+    }
+
+
+def _model_status(state: dict[str, Any], segments: list[str]) -> dict[str, Any]:
+    """What the saved state of the strategy says about the models and the held parts."""
+    keeper = state["keeper"]
+    kind = "trial" if keeper["trial"] else "probation"
+    trial = keeper["trial"] or keeper["probation"]
+    model = {name: keeper["model"][name] for name in ("version", "threshold", "recall")}
+    about = state.get("about", {})
+    return {
+        "strategy": state["strategy"],
+        "judged_ms": state["now_ms"],
+        "model": {
+            **model,
+            "since_ms": keeper["since_ms"],
+            "review_threshold": about.get("review_threshold"),
+        },
+        "trial": trial
+        and {
+            "version": trial["candidate"]["version"],
+            "kind": kind,
+            "since_ms": trial["since_ms"],
+        },
+        "held": [
+            {
+                "part": part_name(held["part"], segments),
+                "since_ms": held["since_ms"],
+                "reason": held["reason"],
+                "confirmed": held["o_sure"],
+            }
+            for held in state["hold"]["holds"]
+        ],
+        "errors": {name: state.get("errors", {}).get(name) for name in ("false_alarms", "missed")},
+    }
+
+
+def _position(after: str) -> tuple[int, str]:
+    """Position in the decisions that `next` of an earlier answer names."""
+    if not after:
+        return 0, ""
+    change, _, event_id = after.partition(".")
+    # the database holds no number with more digits
+    if not change.isdecimal() or len(change) > 18:
+        raise HTTPException(422, "`after` is not a value that this endpoint has returned")
+    return int(change), event_id
 
 
 # ============= Application =============
 
 
-def create_app(settings: Settings | None = None, engine: Engine | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, engine: Engine | None = None, redis_client=None
+) -> FastAPI:
     """
     Build the review application.
 
@@ -57,10 +136,18 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
         Runtime settings.
     engine : Engine or None
         Decision log database; defaults to `DECISION_LOG_URL`.
+    redis_client : redis.Redis or None
+        Counters of the questions; defaults to `REDIS_URL`. Nothing but these counters needs it.
     """
     settings = settings or get_settings()
     dataset = settings.dataset
     engine = engine or connect(settings.decision_log_url.get_secret_value())
+    if redis_client is None:
+        from redis import Redis
+
+        wait = {"socket_timeout": 1.0, "socket_connect_timeout": 1.0}
+        redis_client = Redis.from_url(settings.redis_url, decode_responses=True, **wait)
+    cap = float(load_config(settings.config_path("segment_hold.yaml"))["cap"])
     segments = Segmenter.from_config(dataset_config(dataset).data, feature_names(dataset)).names
     queue, log = ReviewQueue(engine, dataset), LiveLog(engine, dataset, segments)
     for verdict in VERDICTS:
@@ -72,7 +159,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
         configure_logging("reviews", settings.log_level)
         yield
 
-    app = FastAPI(title="DriftGuard reviews", version="2.0.0", lifespan=lifespan)
+    app = FastAPI(title="DriftGuard reviews", version="3.0.0", lifespan=lifespan)
     protected = [Depends(token_check(settings.admin_token.get_secret_value()))]
 
     @app.get("/healthz")
@@ -85,7 +172,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
         """Readiness probe: the decision log can be read."""
         try:
             with engine.connect() as connection:
-                connection.execute(text("SELECT 1 FROM reviews LIMIT 1"))
+                connection.execute(text("SELECT 1 FROM review_groups LIMIT 1"))
         except SQLAlchemyError as exc:
             raise HTTPException(503, f"decision log: {type(exc).__name__}") from exc
         return {"ready": True}
@@ -95,69 +182,96 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
         """Prometheus metrics."""
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
-    @app.get("/reviews", dependencies=protected)
-    def reviews(limit: int = Query(50, ge=1, le=MAX_LISTED)) -> dict:
-        """Events that wait for a person, oldest first."""
-        waiting = [
-            named(
-                {
-                    "event_id": group["id"],
-                    "event_time": group["first_ms"],
-                    "model_decision": group["decision"],
-                    "score": group["high_score"],
-                    **{c: group[c] for c in ("reason", "segment", "threshold", "model_version")},
-                },
-                "model_decision",
-            )
-            for group in queue.waiting(limit)
-        ]
-        return {"dataset": dataset, "open": queue.count(), "reviews": waiting}
+    # ----- questions -----
 
-    @app.post("/reviews/{event_id}", dependencies=protected)
-    def answer(event_id: str, body: Answer) -> dict:
-        """Decide one event; the first answer stays."""
+    @app.get("/groups", dependencies=protected)
+    def groups(limit: int = Query(50, ge=1, le=MAX_LISTED)) -> shapes.GroupList:
+        """Groups of events that wait for a person, the oldest first."""
+        waiting = [_group(row) for row in queue.waiting(limit)]
+        return shapes.GroupList(dataset=dataset, waiting=queue.count(), groups=waiting)
+
+    @app.get("/groups/{group_id}", dependencies=protected)
+    def group(group_id: str) -> shapes.GroupDetail:
+        """One group: what its events have in common, its questions, and what the system did."""
         try:
-            now_ms = int(time.time() * 1000)
-            question = queue.group(event_id)["question"]
-            queue.answer(event_id, VERDICTS[body.verdict], question, body.reviewer, now_ms)
+            row = queue.group(group_id)
         except KeyError as exc:
-            raise HTTPException(404, "this event is not in the review queue") from exc
+            raise HTTPException(404, "no such group") from exc
+        state = log.load_state() or {}
+        taken = log.taken(row["first_ms"] - LOOK_BACK_MS)
+        # what is usual comes from the training of one model and says nothing about another one
+        serving = state.get("keeper", {}).get("model", {}).get("version")
+        about = state.get("about", {}) if serving == row["model_version"] else {}
+        return shapes.GroupDetail(**_detail(row, about, taken))
+
+    @app.post("/groups/{group_id}/answer", dependencies=protected)
+    def answer(group_id: str, body: shapes.Answer) -> shapes.Answered:
+        """Decide a group; a question keeps its first answer unless `change` is set."""
+        verdict, now_ms = VERDICTS[body.verdict], int(time.time() * 1000)
+        try:
+            decided = queue.answer(
+                group_id, verdict, body.question, body.reviewer, now_ms, body.change
+            )
+        except KeyError as exc:
+            raise HTTPException(404, "no such group") from exc
+        except OutdatedError as exc:
+            raise HTTPException(409, "the group has asked again; load it once more") from exc
         except AnsweredError as exc:
-            raise HTTPException(409, "this event has its answer already") from exc
+            raise HTTPException(409, "this question has its answer already") from exc
         REVIEWS_ANSWERED.labels(dataset=dataset, verdict=body.verdict).inc()
-        logger.info("review_answered", event_id=event_id, verdict=body.verdict)
-        return decision(event_id)
+        logger.info("group_answered", group=group_id, verdict=body.verdict, decided=decided)
+        return shapes.Answered(decided=decided)
+
+    # ----- decisions -----
+
+    @app.get("/decisions", dependencies=protected)
+    def decisions(
+        after: str = "", limit: int = Query(1000, ge=1, le=MAX_DECISIONS)
+    ) -> shapes.OutcomeList:
+        """
+        Decisions in the order in which they were made, for systems that follow them.
+
+        An event in review appears without a decision, and again once it has one.
+        """
+        rows, (change, event_id) = queue.changes(_position(after), limit)
+        found = [_outcome(row) for row in rows]
+        return shapes.OutcomeList(dataset=dataset, decisions=found, next=f"{change}.{event_id}")
 
     @app.get("/decisions/{event_id}", dependencies=protected)
-    def decision(event_id: str) -> dict:
+    def decision(event_id: str) -> shapes.Outcome:
         """The decision about one event, and whether the model or a person made it."""
         try:
-            return named(queue.outcome(event_id), "decision", "model_decision", "label")
+            return shapes.Outcome(**_outcome(queue.outcome(event_id)))
         except KeyError as exc:
             raise HTTPException(404, "the log has no decision for this event") from exc
 
-    @app.get("/actions", dependencies=protected)
-    def actions(since_ms: int = Query(0, ge=0)) -> dict:
-        """What the retraining strategy and the segment hold did from a day on, with the reasons."""
-        return {"dataset": dataset, "actions": log.taken(since_ms)}
+    # ----- state of the system -----
 
-    @app.get("/strategy", dependencies=protected)
-    def strategy() -> dict:
-        """What serves, what runs in shadow, what is held, and the day that was judged last."""
-        state = log.load_state()
-        answer = {"dataset": dataset, "newest_event_ms": log.newest_event(), "strategy": None}
-        if state is None:
-            return answer
-        keeper = state["keeper"]
-        trial = keeper["trial"] or keeper["probation"]
-        return {
-            **answer,
-            "strategy": state["strategy"],
-            "day_ms": state["now_ms"],
-            "serving": {name: keeper["model"][name] for name in ("version", "threshold", "recall")},
-            "shadow": trial["candidate"]["version"] if trial else None,
-            "held": [part_name(held["part"], segments) for held in state["hold"]["holds"]],
-        }
+    @app.get("/actions", dependencies=protected)
+    def actions(since_ms: int = Query(0, ge=0)) -> shapes.ActionList:
+        """What the retraining strategy and the segment hold did from a day on, with the reasons."""
+        return shapes.ActionList(dataset=dataset, actions=log.taken(since_ms))
+
+    @app.get("/status", dependencies=protected)
+    def status() -> shapes.Status:
+        """What serves, what is tried and held, how good the model is, and how much waits."""
+        state, newest = log.load_state(), log.newest_event()
+        known = {"strategy": None, "judged_ms": None, "model": None, "trial": None, "held": []}
+        known["errors"] = {"false_alarms": None, "missed": None}
+        if state is not None:
+            known = _model_status(state, segments)
+        asked = room = None
+        try:
+            asked, room = day_so_far(redis_client, dataset, (newest or 0) // DAY_MS, cap)
+        except RedisError as exc:
+            logger.warning("question_counters_unavailable", error=type(exc).__name__)
+        return shapes.Status(
+            dataset=dataset,
+            newest_event_ms=newest,
+            drift=log.drift_events(),
+            questions={"waiting": queue.count(), "asked": asked, "room": room},
+            **known,
+        )
 
     return app
 

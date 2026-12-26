@@ -58,7 +58,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Held events of {{ $labels.dataset }} wait for a person and nobody answered for a day"
+          summary: "Questions of {{ $labels.dataset }} wait for a person and nobody answered for a day"
       - alert: UnusualTraffic
         expr: >
           sum by (dataset) (increase(driftguard_unusual_events_total[10m]))

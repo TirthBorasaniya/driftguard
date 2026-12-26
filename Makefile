@@ -222,9 +222,9 @@ reviews:
 	$(PY) scripts/review.py
 
 review:
-	@test -n "$(EVENT)" -a -n "$(VERDICT)" || \
-		(echo "usage: make review EVENT=<id> VERDICT=normal|attack" && exit 1)
-	$(PY) scripts/review.py $(EVENT) $(VERDICT)
+	@test -n "$(GROUP)" -a -n "$(VERDICT)" || \
+		(echo "usage: make review GROUP=<id> VERDICT=normal|attack|unsure [QUESTION=1]" && exit 1)
+	$(PY) scripts/review.py $(GROUP) $(VERDICT) --question $(or $(QUESTION),1)
 
 .PHONY: env
 

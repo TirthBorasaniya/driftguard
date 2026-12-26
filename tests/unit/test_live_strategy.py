@@ -310,7 +310,7 @@ def test_the_scenario_driver_sees_a_break_and_the_recovery(tmp_path):
 
     settings = Settings(_env_file=None, ADMIN_TOKEN="a-long-review-token", DATASET=dataset)
     told = []
-    with TestClient(create_app(settings, stack.engine)) as api:
+    with TestClient(create_app(settings, stack.engine, stack.redis)) as api:
         driver = LiveBreak(
             dataset,
             days=9,
@@ -328,12 +328,12 @@ def test_the_scenario_driver_sees_a_break_and_the_recovery(tmp_path):
     kinds = [action["kind"] for action in report["actions"]]
     assert {"hold", RETRAIN} <= set(kinds[: kinds.index(PROMOTE)])
     serving = stack.registry.get_alias(stack.name, CHAMPION).version
-    assert report["strategy"]["serving"]["version"] == serving != "1"
+    assert report["status"]["model"]["version"] == serving != "1"
     alarms, reviewed = report["false_alarms"], report["reviews"]
     # a stream this small needs a second round, which ends after the scenario
     assert alarms[-1] < 0.1 and alarms[0] > 0.3 and alarms[5] < alarms[0] / 2
     rule = Questions(dataset_config(dataset)["reviews"]["groups"])
-    assert sum(reviewed.values()) > 0 and max(reviewed.values()) <= rule.most(600)
+    assert sum(reviewed.values()) > 0 and max(report["answers"].values()) <= rule.most(600)
     assert any("udp/<1024" in line for line in told)
 
 
@@ -343,8 +343,8 @@ def test_the_scenario_ends_at_the_first_day_that_nobody_judges():
 
     def answer(request):
         body = {
-            "/strategy": {"newest_event_ms": None, "day_ms": 0},
-            "/reviews": {"reviews": []},
+            "/status": {"newest_event_ms": None, "judged_ms": None},
+            "/groups": {"groups": []},
             "/actions": {"actions": []},
         }
         return httpx.Response(200, json=body.get(request.url.path, {"model_decision": "normal"}))

@@ -6,6 +6,8 @@ from driftguard.benchmark.live_break import LiveBreak
 from driftguard.common.clock import DAY_MS
 from driftguard.common.mlflow_client import CHAMPION, MlflowRegistry, model_name
 from driftguard.common.settings import get_settings
+from driftguard.data.registry import dataset_config
+from driftguard.recovery.questions import Questions
 from driftguard.recovery.strategies import DRIFT_SIGNALS
 
 from .helpers import DATASET, compose, log_rows, metric_value, wait_for
@@ -47,7 +49,7 @@ def test_a_break_is_held_reviewed_and_repaired_although_services_are_killed():
     assert sum(report["reviews"].values()) > 0
 
     # the registry, the log, and the serving router agree on the champion
-    serving = report["strategy"]["serving"]
+    serving = report["status"]["model"]
     champion = registry.get_alias(model_name(DATASET), CHAMPION)
     assert (champion.version, champion.threshold) == (serving["version"], serving["threshold"])
     assert wait_for(
@@ -68,11 +70,12 @@ def test_a_break_is_held_reviewed_and_repaired_although_services_are_killed():
     assert int(log_rows(count)[0][0]) == 12 * PER_DAY
     orphans = "SELECT count(*) FROM reviews LEFT JOIN decisions d USING (event_id)"
     assert int(log_rows(f"{orphans} WHERE d.event_id IS NULL")[0][0]) == 0
+    questions = f"SELECT min(event_time) / {DAY_MS} AS day FROM reviews WHERE {since}"
     per_day = log_rows(
-        f"SELECT event_time / {DAY_MS}, count(*) FROM reviews WHERE {since} GROUP BY 1"
+        f"SELECT day, count(*) FROM ({questions} GROUP BY group_id, question) AS q GROUP BY 1"
     )
-    # a batch that was scored twice after the crash can add its share to the cap of that day
-    assert per_day and all(int(count) <= 0.05 * PER_DAY + 25 for _, count in per_day)
+    most = Questions(dataset_config(DATASET)["reviews"]["groups"]).most(PER_DAY)
+    assert per_day and all(int(count) <= most for _, count in per_day)
     # one training run per request, whatever died in between
     runs = registry.client.search_model_versions(f"name = '{model_name(DATASET)}'")
     asked = [v.tags["trigger_id"] for v in runs if v.tags["trigger_id"].startswith(f"{DATASET}-")]
