@@ -9,7 +9,13 @@ from driftguard.common.clock import DAY_MS
 from driftguard.common.config import load_config
 from driftguard.common.settings import REPO_ROOT
 from driftguard.recovery import hold as h
-from driftguard.recovery.parts import BANDS, part_name, part_of, select_for_review
+from driftguard.recovery.parts import (
+    BANDS,
+    part_name,
+    part_of,
+    select_for_review,
+    sent_by_holds,
+)
 
 pytestmark = pytest.mark.unit
 SEGMENTS = ["mail", "web", "dns"]
@@ -298,3 +304,47 @@ def test_a_probe_is_complete_after_one_day_even_when_the_cap_binds():
     # while the answers are missing, nothing more is sent
     _step(hold, 2, surge)
     assert hold.route(np.full(2000, DNS)).sum() == 0 and DNS in hold.holds
+
+
+# ----- unusual events under the same cap -----
+
+
+def _two_reasons(parts, unusual, left, cap):
+    """What must happen event by event: first the hold, then the detector, both under one cap."""
+    left, sent, review = dict(left), 0, np.zeros(len(parts), dtype=bool)
+    held = review.copy()
+    for i, part in enumerate(parts):
+        by_hold = part in left and left[part] != 0
+        if (by_hold or unusual[i]) and sent + 1 <= cap * (i + 1) + 1e-9:
+            review[i], held[i], sent = True, by_hold, sent + 1
+            if by_hold and left[part] is not None:
+                left[part] -= 1
+    return review, held
+
+
+@pytest.mark.parametrize("batch", [1, 7, 1500])
+def test_held_parts_and_unusual_events_share_one_cap(batch):
+    rng = np.random.default_rng(2)
+    for _ in range(20):
+        left = {DNS: int(rng.integers(0, 40)), WEB + ALARM: None}
+        parts = rng.choice([MAIL, WEB, WEB + ALARM, DNS], size=1500, p=rng.dirichlet(np.ones(4)))
+        unusual = rng.random(1500) < rng.choice([0.0, 0.01, 0.2])
+        review, held = _two_reasons(parts, unusual, left, 0.05)
+        rest, sent, by_hold = dict(left), [], []
+        for first in range(0, len(parts), batch):
+            part, own = parts[first : first + batch], unusual[first : first + batch]
+            reviews = int(sum(s.sum() for s in sent))
+            sent.append(select_for_review(part, rest, 0.05, first, reviews, own))
+            by_hold.append(sent_by_holds(part, sent[-1], rest))
+            rest[DNS] -= int((by_hold[-1] & (part == DNS)).sum())
+        np.testing.assert_array_equal(np.concatenate(sent), review)
+        np.testing.assert_array_equal(np.concatenate(by_hold), held)
+
+
+def test_unusual_events_need_no_hold():
+    unusual = np.zeros(1000, dtype=bool)
+    unusual[500:700] = True
+    review = select_for_review(np.full(1000, MAIL), {}, 0.05, unusual=unusual)
+    # a quota of 25 has built up by then, and it grows by one for every 20 events
+    assert review.sum() == 35 and not review[~unusual].any()
+    assert not sent_by_holds(np.full(1000, MAIL), review, {}).any()

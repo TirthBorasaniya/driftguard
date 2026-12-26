@@ -41,7 +41,12 @@ def _within_cap(wanted: np.ndarray, cap: float, events: int, reviews: int) -> np
 
 
 def select_for_review(
-    part: np.ndarray, left: Mapping[int, int | None], cap: float, events: int = 0, reviews: int = 0
+    part: np.ndarray,
+    left: Mapping[int, int | None],
+    cap: float,
+    events: int = 0,
+    reviews: int = 0,
+    unusual: np.ndarray | None = None,
 ) -> np.ndarray:
     """
     Which events of a day go to review, in stream order.
@@ -57,6 +62,9 @@ def select_for_review(
         Largest share of the day's events so far that may be reviewed, at any moment.
     events, reviews : int
         Events and reviews of the day before these.
+    unusual : np.ndarray or None
+        Events that the unknown-attack detector flagged, boolean, shape (n,). They go to review
+        whatever their part is, under the same cap and first come, first served.
 
     Returns
     -------
@@ -64,16 +72,33 @@ def select_for_review(
         Boolean mask, shape (n,). The replay passes a whole day, the scoring consumer one batch at a
         time; both give the same reviews.
     """
-    wanted = np.isin(part, list(left))
+    if unusual is None:
+        unusual = np.zeros(len(part), dtype=bool)
+    held = np.isin(part, list(left))
     while True:
-        review = _within_cap(wanted, cap, events, reviews)
+        review = _within_cap(held | unusual, cap, events, reviews)
         complete = True
         for number, limit in left.items():
-            own = np.flatnonzero(review & (part == number))
+            own = np.flatnonzero(review & held & (part == number))
             if limit is not None and len(own) > max(limit, 0):
-                # events past the limit are not wanted, which leaves room for other parts
+                # the hold does not want events past its limit, which leaves room for others
                 first_over = own[max(limit, 0)]
-                wanted[first_over:] &= part[first_over:] != number
+                held[first_over:] &= part[first_over:] != number
                 complete = False
         if complete:
             return review
+
+
+def sent_by_holds(
+    part: np.ndarray, review: np.ndarray, left: Mapping[int, int | None]
+) -> np.ndarray:
+    """
+    Which of these reviews a hold asked for; the others are there because they are unusual.
+
+    A hold comes first: up to its own limit, every review of a held part belongs to it.
+    """
+    held = np.zeros(len(part), dtype=bool)
+    for number, limit in left.items():
+        own = np.flatnonzero(review & (part == number))
+        held[own if limit is None else own[: max(limit, 0)]] = True
+    return held
