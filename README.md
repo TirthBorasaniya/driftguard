@@ -40,7 +40,7 @@ flowchart LR
   W --> D[(Postgres: decisions, labels, reviews)]
   D --> O[Orchestrator: retraining strategy, segment hold]
   O -->|held parts| C
-  D <-->|queue, verdicts| V[Review API]
+  D <-->|questions, answers| V[Review API]
   O -->|run_deployment timeout=0| P[Prefect server + worker]
   P --> T[Training flow: window build, GX validation, train, evaluate]
   T --> ML[(MLflow registry: aliases)]
@@ -58,14 +58,14 @@ flowchart LR
 |---|---|---|
 | `kafka` | Event log (KRaft) | 9092 |
 | `schema-registry` | Avro subjects, compatibility BACKWARD | 8081 |
-| `redis` | Feast online store, idempotency keys, window state, rollout flags, held parts | 6379 |
+| `redis` | Feast online store, idempotency keys, window state, rollout flags, held parts, running groups | 6379 |
 | `postgres` | Decision log, review queue, state of the retraining strategy | not published |
 | `producer` | Replay with event-time order, delayed labels, duplicate injection | n/a |
 | `consumer` | Validation, dedup, stream features, scoring call, routing to review; fills the decision log | 9101 |
 | `serving` | ONNX Runtime router: champion, challenger shadow, canary split | 8001 |
 | `monitor` | Windowed drift signals and their policy | 9102 |
 | `orchestrator` | Retraining strategy and segment hold | 9103 |
-| `reviews` | Review API: events that wait for a person, verdicts, final decisions | 8002 |
+| `reviews` | Review API: questions for people, their answers, final decisions, state of the system | 8002 |
 | `prefect-server`, `prefect-worker` | Retraining runs | 4200 |
 | `mlflow` | Tracking and the model registry with aliases | 5000 |
 | `prometheus`, `grafana` | Metrics, alerts, dashboards as code | 9090, 3000 |
@@ -144,15 +144,23 @@ back on demand, and the strategy goes on from there.
 **Segment hold and reviews.** Beside the strategy, the hold watches parts of the traffic: a traffic
 type within a score band. A part that suddenly surges is reviewed on trial, also without labels; a part
 in which labels show most of the wrong decisions is held at once. Held events are marked in their
-prediction and wait in the review queue, at most 5% of a day, while the rest is scored as usual.
-`make reviews` lists them and `make review EVENT=<id> VERDICT=normal` answers one. Good verdicts or a
-new model end the hold.
+prediction and wait in the review queue, at most 5% of a day, while the rest is scored as usual. Good
+verdicts or a new model end the hold.
+
+**Questions and answers.** `make reviews` lists the open questions and
+`make review GROUP=<id> VERDICT=normal` answers one. On CICIDS2017 near-identical events share a
+question: they have the same reason, model, and traffic type, and their sizes lie in the same range. The
+answer also counts for later events of the group, but the group asks again each time it has grown
+tenfold, so nobody decides more than ten times what they could see (D-048). A day there begins with
+room for 50 questions and gains one per 1,000 events, instead of 5% of the events (D-049). Every answer
+is kept, also one that is changed later, and `GET /decisions?after=` lets another system follow the
+final decisions (D-050).
 
 **Unknown attacks.** The classifier can only know the attacks in its labels. On CICIDS2017 an event that
 it passes only narrowly therefore goes to the review queue too. In the held-out blocks at most 0.1% of
 the normal events raise an alarm and at most 1% reach the limit for a review; what lies between waits
-for a person, under the same cap as the held parts (D-047). How well this works on data that nobody has
-seen is not known yet.
+for a person, within the same limit as the held parts (D-047). How well this works on data that nobody
+has seen is not known yet.
 
 A detector for unknown attacks is built and tested as well, but switched off, because E9 did not show
 that it finds more than the same number of reviews nearest the threshold (D-046). It is trained on the
@@ -785,8 +793,8 @@ alias-based serving and rollback (D-005), Redis for window state instead of a JV
 decision per event (D-031, D-039), retraining on labelled errors with an explanation per traffic type
 (D-028, D-038), a trial that compares ranking and served decisions (D-030, D-037), a segment hold
 that sends the suspicious part of the traffic to review (D-033, D-040), a detector for unknown attacks
-that was tested and switched off (D-044, D-046), and reviews just below the threshold in its place
-(D-047).
+that was tested and switched off (D-044, D-046), reviews just below the threshold in its place
+(D-047), and one answer for a group of near-identical events (D-048, D-049).
 
 ## Limitations
 
@@ -824,8 +832,11 @@ that was tested and switched off (D-044, D-046), and reviews just below the thre
   of the botnet's events.
 - The reviews just below the threshold have had no test of their own yet (D-047).
 - E9 covers eight attacks on two days of one laboratory network, and these days had been seen before.
-- One attack with thousands of events can use up the review cap of a day, so another one that follows
-  on the same day finds little room.
+- A flood of near-identical events costs a few questions, but many different events near the threshold
+  can still use up the questions of a day (D-049). A wrong answer about a group spoils up to ten times
+  the events that the reviewer could see.
+- The rule that groups events was found on three days of one laboratory network, whose attack tools send
+  very uniform traffic. How well it works elsewhere has not been measured.
 - Verdicts are not used as labels. An unknown attack reaches the classifier only when its labels arrive.
 - Reviewers share one token, and the name they give is not verified. The review queue has an API and a
   command line, no web page yet.

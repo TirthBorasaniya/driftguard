@@ -22,8 +22,9 @@ break another. This document explains why each component exists and which guaran
    of the traffic that go to review.
 6. The **training flow** builds the newest labelled window, validates it, trains, sets the threshold on
    the scores of the exported model, and registers the version. It decides nothing.
-7. The **review API** lists the events that wait for a person, takes the verdicts, and reports the final
-   decision of an event.
+7. The **review API** lists the questions that wait for a person, takes the answers, and reports the
+   final decision of an event, one by one or as a feed. It also shows what serves, what is held, how
+   good the model is on labelled events, and the latest drift events.
 8. The **monitor** reads flows, predictions, and labels, closes windows, computes drift signals, and
    emits `drift.events`. They are recorded; with the `drift_signals` strategy they also start a
    retraining, and the rollout controller then runs a PR-AUC gate and the canary stage.
@@ -34,13 +35,13 @@ break another. This document explains why each component exists and which guaran
 |---|---|---|
 | Kafka | Durable ordered log; consumers resume after a crash | At-least-once processing |
 | Schema Registry | Versioned Avro contracts with BACKWARD compatibility | Safe schema evolution |
-| Redis | Shared low-latency state: Feast online store, idempotency keys, window state, rollout and pause flags, held parts and their daily counters | Effectively-once scoring, stream features |
+| Redis | Shared low-latency state: Feast online store, idempotency keys, window state, rollout and pause flags, held parts, running groups, and daily counters | Effectively-once scoring, stream features |
 | Postgres | Exact state that must survive a crash: decisions, labels, reviews, the strategy's state and its actions | One decision per event, no repeated or forgotten step |
 | Consumer | Scoring path with no training code and no blocking on retraining | Throughput during retraining |
 | Serving router | Alias-based model loading, shadow and canary routing, admin API | Gated promotion, one-command rollback |
 | Monitor | Windowed signals and a versioned policy | Drift detection with known delay and false-alarm rate |
 | Orchestrator | Retraining strategy, trials, segment hold | No model serves without winning a trial |
-| Review API | One place for people to decide what the model should not | One verdict per event |
+| Review API | One place for people to decide what the model should not | Every answer is kept, and one counts per event |
 | Prefect server and worker | Runs training outside the scoring path with a concurrency limit | Bounded retraining |
 | MLflow | Registry with aliases, tags, and run history | Reversible model changes |
 | Prometheus and Grafana | Metrics, alerts, dashboards, and the canary guardrail queries | Observability |
@@ -138,10 +139,27 @@ live services, so E6 to E8 measure the code that runs. See D-028 to D-040 and
 
 For a source with a `review_budget` the training recipe sets a second limit on the scores that also set
 the alarm threshold, and stores both with the model version. The router returns the limit with every
-score, and the consumer sends an event that lies between both to review. `recovery.parts` decides this
-for held parts and single events together, so one daily cap covers both. A held part comes first: its
-reviews are a sample of the part and the evidence on which the hold ends. Verdicts on single events are
-no such sample, so the hold does not see them. See D-045 and D-047.
+score, and the consumer sends an event that lies between both to review. Held parts and single events
+share one daily limit. A held part comes first: its reviews are a sample of the part and the evidence
+on which the hold ends. Verdicts on single events are no such sample, so the hold does not see them. See
+D-045 and D-047.
+
+## Questions and answers
+
+1. **Place.** `recovery.questions` puts an event that has a reason to be reviewed into a group of
+   near-identical ones and says which question of the group covers it. The consumer keeps the running
+   groups and the counters of the day in Redis and publishes group, question, and what a reviewer sees
+   with the prediction. For a source without `groups` in its config every event is a group of its own.
+2. **Store.** The decision writer adds the event to its group in the transaction that stores the
+   decision. If the question has an answer already, the event gets it at once.
+3. **Answer.** An answer is a new row. It decides every event of the group that waits, and it is refused
+   if the group has asked again since the reviewer looked at it.
+4. **Follow.** Each transaction that changes decisions gets the next number of its source, and
+   `GET /decisions?after=` returns the decisions in that order.
+
+Transactions of a source take turns, so an answer and new events of its group cannot miss each other. A
+batch that is scored twice after a crash is stored once, and its groups ask a little earlier. E10 plays
+the same rule offline. See D-048 to D-050 and `docs/review-groups.md`.
 
 ## Unknown-attack detector
 

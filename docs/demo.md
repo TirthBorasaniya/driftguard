@@ -8,19 +8,20 @@ trained on synthetic traffic, which `make bootstrap-synthetic` registers on a ne
 2. On day 0 new normal traffic arrives over UDP. Apart from the protocol it looks like the attacks, so
    the model raises an alarm on more than half of the normal traffic.
 3. On the next day the hold suspects the new traffic without any label and sends the first events to
-   review. The demo answers them as a reviewer who is always right.
+   review. The demo answers every question as a reviewer who is right about the newest event of a group.
 4. As soon as labels confirm the false alarms, the strategy names the traffic type behind them and asks
    for a training run.
 5. The candidate answers in shadow. When it wins its trial it serves, the hold ends, and the false
    alarms fall. A second round follows if the first model has seen too little of the new traffic. Until
-   then much of that traffic scores just below the threshold, so the reviews reach their cap of 5% a day.
+   then much of that traffic scores just below the threshold, so the questions reach their limit, which
+   is about 50 on days this small.
 
 ```bash
 make up && make demo
 ```
 
-Every line that the demo prints comes from the review API: the share of false alarms, the reviews, and
-the actions of the strategy with their reasons. The Grafana dashboard Model lifecycle
+Every line that the demo prints comes from the review API: the share of false alarms, the answers and
+what they decided, and the actions of the strategy with their reasons. The Grafana dashboard Model lifecycle
 (http://localhost:3000) shows the same from the metrics.
 
 ## Drift signals

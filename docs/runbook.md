@@ -45,18 +45,30 @@ error tables; `error_triggered` and `recovery` refuse it, and the orchestrator l
 
 | Task | Command |
 |---|---|
-| List waiting events | `make reviews` |
-| Decide one | `make review EVENT=<id> VERDICT=normal` or `VERDICT=attack` |
+| List open questions | `make reviews` |
+| Answer one | `make review GROUP=<id> VERDICT=normal`, or `attack`, or `unsure`; add `QUESTION=<number>` when the list shows a later question than 1 |
+| Everything about a group | `GET http://localhost:8002/groups/<id>` |
 | Final decision of an event | `GET http://localhost:8002/decisions/<id>` |
-| What serves, runs in shadow, and is held | `GET http://localhost:8002/strategy` |
+| Follow all decisions | `GET http://localhost:8002/decisions?after=<next of the last answer>` |
+| What serves, is tried, and is held; errors, drift, and open questions | `GET http://localhost:8002/status` |
 | What the strategy did and why | `GET http://localhost:8002/actions?since_ms=0` |
 
 The endpoints need `Authorization: Bearer $ADMIN_TOKEN`. An event in the queue has no final decision
 until its review is answered; the model's opinion is in `model_decision`. Every review has a reason:
 `held part` when a segment hold sent it, `near the threshold` when the model passed it only narrowly,
 `unusual combination` or `extreme values` when the unknown-attack detector is on and the event does not
-look like normal traffic. At most 5% of a day's events go to review for all reasons together, so an
-unanswered queue grows by that share at most.
+look like normal traffic.
+
+An answer decides every event of the group that waits, and later ones until the group asks again. If it
+is refused with `asked again`, look at the group once more: it has grown tenfold since the question that
+was answered. To correct an answer, run `scripts/review.py <group> <verdict> --question <number>
+--change`; both answers stay in the log. With `unsure` the model's decision stands.
+
+A day has room for a limited number of questions, for all reasons together. On a source with
+`reviews.groups` in its config these are 50 when the day begins and one more per 1,000 events; `/status`
+shows how many were asked and for how many there is room. On the others every event asks for itself, up
+to 5% of a day. Without the `groups` block a source goes back to that; restart `consumer` and `reviews`
+after a change.
 
 ## Reviews near the threshold
 
@@ -115,7 +127,7 @@ is never lifted automatically.
 | `DLQRateHigh` | More than 1% of events dead-lettered | Inspect `error_type` headers on `flows.dlq` |
 | `ScoringUnavailable` | Batches dead-lettered after retries | Check `serving` health and the champion alias |
 | `DecisionLogBehind` | Records cannot be stored or read, and no decision arrives | Check `postgres`, and look for `decision_log_unavailable`, `decision_refused`, or `decision_undecodable` in the log of `consumer`; the writer goes on by itself |
-| `ReviewsWaiting` | Held events wait and nobody has answered for a day | Answer them with `make reviews`, or accept that the hold learns nothing |
+| `ReviewsWaiting` | Questions wait and nobody has answered one for a day | Answer them with `make reviews`, or accept that the hold learns nothing |
 | `UnusualTraffic` | With the unknown-attack detector on: 20 times as many events as normal do not look like normal traffic | Read the newest ones with `make reviews`. If they show an attack, answer them; the labels then start a retraining. If they are a new kind of normal traffic, they stop being unusual once a model has learned from it |
 | `NoCandidatePasses` | Three retrained models lost their trial within a week and none won | Read the trials in `/actions`; the traffic may have changed in a way that the features do not show. Decide whether the serving model may go on |
 | `DriftDetected` | HIGH severity drift event | With labels, compare with the error rates in `/actions`; with `drift_signals`, watch the retraining run and the gate decision |
