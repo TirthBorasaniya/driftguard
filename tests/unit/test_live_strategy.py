@@ -18,7 +18,7 @@ from driftguard.common.promotions import read_promotions
 from driftguard.common.settings import REPO_ROOT, Settings
 from driftguard.consumer.validation import FlowValidator
 from driftguard.data.registry import dataset_config, feature_names
-from driftguard.data.synthetic import synthetic_break, synthetic_flows
+from driftguard.data.synthetic import synthetic_break, synthetic_burst, synthetic_flows
 from driftguard.decisions.api import create_app
 from driftguard.decisions.tables import decisions, reviews
 from driftguard.producer.labels import FLOW, PlanConfig
@@ -325,6 +325,8 @@ def test_the_scenario_driver_sees_a_break_and_the_recovery(tmp_path):
             tag="test",
         )
         report = driver.run(lambda number: stack.start_strategy() if number > 0 else None)
+        burst = driver.burst(300)
+        queue = api.get("/groups").json()["groups"]
     kinds = [action["kind"] for action in report["actions"]]
     assert {"hold", RETRAIN} <= set(kinds[: kinds.index(PROMOTE)])
     serving = stack.registry.get_alias(stack.name, CHAMPION).version
@@ -335,6 +337,27 @@ def test_the_scenario_driver_sees_a_break_and_the_recovery(tmp_path):
     rule = Questions(dataset_config(dataset)["reviews"]["groups"])
     assert sum(reviewed.values()) > 0 and max(report["answers"].values()) <= rule.most(600)
     assert any("udp/<1024" in line for line in told)
+    # the burst is one group, the first in the queue; it has asked at 1, 10, and 100 events
+    assert burst["id"] == queue[0]["id"] and burst["segment"] == "tcp/<1024"
+    assert burst["waiting"] > 250 and burst["question"] == 3
+    assert burst["review_threshold"] <= burst["low_score"] < burst["threshold"]
+    assert all(group["waiting"] < 10 for group in queue[1:])
+
+
+def test_the_copies_of_a_burst_are_near_identical_and_come_from_many_hosts():
+    dataset = "cicids2017"
+    event = synthetic_flows(dataset, 1, attack_rate=1.0, seed=3).iloc[0]
+    burst = synthetic_burst(event, 500, FIRST_DAY_MS, 1000, "-test")
+    rule = Questions(dataset_config(dataset)["reviews"]["groups"])
+    sizes = np.vstack([event[rule.columns], burst[rule.columns]]).astype(float)
+    assert len(np.unique(rule.ranges(sizes), axis=0)) == 1
+    assert any(burst[name].nunique() > 1 for name in rule.columns)
+    assert burst["src_ip"].nunique() == burst["event_id"].nunique() == 500
+    assert burst["dst_ip"].nunique() == 1 and burst["label"].eq(1).all()
+    assert burst["event_time"].diff().iloc[1:].eq(1000).all()
+    names, validator = feature_names(dataset), FlowValidator(dataset)
+    for row in burst.to_dict("records"):
+        validator.validate(flow_record(row, dataset, names))
 
 
 def test_the_scenario_ends_at_the_first_day_that_nobody_judges():

@@ -1,4 +1,4 @@
-"""Integration: the default strategy recovers from a break although its services are killed."""
+"""Integration: a break is repaired although services are killed, and a burst asks few questions."""
 
 import pytest
 
@@ -80,3 +80,10 @@ def test_a_break_is_held_reviewed_and_repaired_although_services_are_killed():
     runs = registry.client.search_model_versions(f"name = '{model_name(DATASET)}'")
     asked = [v.tags["trigger_id"] for v in runs if v.tags["trigger_id"].startswith(f"{DATASET}-")]
     assert len(asked) == len(set(asked))
+
+    # a burst of similar attacks is one group, and one answer decides all of its events that wait
+    burst = scenario.burst()
+    assert burst["waiting"] > 1000 and burst["question"] <= 4, burst
+    body = {"verdict": "attack", "question": burst["question"], "reviewer": "integration"}
+    answer = scenario.api.post(f"/groups/{burst['id']}/answer", json=body).raise_for_status()
+    assert answer.json()["decided"] == burst["waiting"]

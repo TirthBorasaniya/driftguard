@@ -1,4 +1,4 @@
-"""Demo: a break is suspected, reviewed, and repaired by the default strategy, day by day."""
+"""Demo: a break is repaired day by day, and then a burst of similar attacks waits for a person."""
 
 import argparse
 import sys
@@ -36,11 +36,18 @@ def main() -> int:
     say(f"model version {champion.version} serves; new normal traffic over UDP appears on day 0")
     try:
         report = scenario.run()
-    except TimeoutError as exc:
+        serving = report["status"]["model"]
+        say(f"model version {serving['version']} serves now, threshold {serving['threshold']:.3f}")
+        burst = scenario.burst()
+    except (TimeoutError, RuntimeError) as exc:
         say(f"stopped, {exc}; look at its log")
         return 1
-    serving = report["status"]["model"]
-    say(f"model version {serving['version']} serves now, threshold {serving['threshold']:.3f}")
+    say(
+        f"next morning: a burst of {burst['events']:,} similar attacks that the model lets pass; "
+        f"{burst['waiting']:,} of them wait for one answer"
+    )
+    say(f"open {get_settings().reviews_url} to give it")
+    say("an account for that: make account NAME=<your name> ROLE=reviewer")
     return 0
 
 

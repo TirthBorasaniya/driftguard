@@ -1,7 +1,7 @@
 # Demo
 
-`make demo` plays twelve days on the running stack, in a few minutes. It needs a first model that was
-trained on synthetic traffic, which `make bootstrap-synthetic` registers on a new stack.
+`make demo` plays twelve days and a morning on the running stack, in a few minutes. It needs a first
+model that was trained on synthetic traffic, which `make bootstrap-synthetic` registers on a new stack.
 
 1. For four days the traffic looks like the history, and the model is right about most of it. A few
    events a day go to review because their score is just below the threshold.
@@ -15,10 +15,22 @@ trained on synthetic traffic, which `make bootstrap-synthetic` registers on a ne
    alarms fall. A second round follows if the first model has seen too little of the new traffic. Until
    then much of that traffic scores just below the threshold, so the questions reach their limit, which
    is about 50 on days this small.
+6. On the morning after the last day an attacker tries many things and repeats one that the model passes
+   only just: 1,200 times within 40 minutes, from another host each time. These events are one group. It
+   asks four times, and nobody answers the last question.
 
 ```bash
 make up && make demo
 ```
+
+The burst waits on the review screen. Make an account and answer it there:
+
+```bash
+make account NAME=ana ROLE=reviewer
+```
+
+Then open http://localhost:8002. One answer decides all of these events, and the few questions behind it
+are about ordinary traffic.
 
 Every line that the demo prints comes from the review API: the share of false alarms, the answers and
 what they decided, and the actions of the strategy with their reasons. The Grafana dashboard Model lifecycle

@@ -7,15 +7,18 @@ from typing import Any
 
 import httpx
 import numpy as np
+import pandas as pd
 
-from driftguard.common.clock import DAY_MS, day_start
+from driftguard.common.clock import DAY_MS, MINUTE_MS, day_start
 from driftguard.common.kafka import producer_config
 from driftguard.common.metrics import scrape_metric
 from driftguard.common.mlflow_client import CHALLENGER, CHAMPION
 from driftguard.common.settings import Settings, get_settings
-from driftguard.data.synthetic import synthetic_break
+from driftguard.data.registry import dataset_config
+from driftguard.data.synthetic import synthetic_break, synthetic_burst
 from driftguard.producer.labels import FLOW, PlanConfig
 from driftguard.producer.replay import iter_messages
+from driftguard.recovery.parts import NEAR_THRESHOLD
 
 # ============= Constants =============
 
@@ -29,6 +32,11 @@ SAMPLE = 100
 LOAD_S = 180.0
 # longest wait for the decision on an event
 DECIDE_S = 300.0
+# labels follow a few hours after their events
+PLAN = PlanConfig(label_delay_min=100, label_delay_max=400, seed=3)
+# attacks that are tried before the burst, in portions, and events that follow it
+PORTIONS, PORTION, AFTERWARDS = 6, 25, 40
+TCP = 6
 
 
 # ============= Scenario =============
@@ -90,9 +98,10 @@ class LiveBreak:
         newest = self._get("/status")["newest_event_ms"]
         self.start_ms = FIRST_DAY_MS if newest is None else day_start(newest) + DAY_MS
         self.break_ms = self.start_ms + break_day * DAY_MS
-        tag = tag or uuid.uuid4().hex[:8]
+        self.end_ms, self.per_day = self.start_ms + days * DAY_MS, per_day
+        self.tag = tag or uuid.uuid4().hex[:8]
         self.frame = synthetic_break(
-            dataset, days, break_day, per_day, self.start_ms, id_tag=f"-{tag}"
+            dataset, days, break_day, per_day, self.start_ms, id_tag=f"-{self.tag}"
         )
         self.label_of = dict(
             zip(self.frame["event_id"], self.frame["label"].astype(int), strict=True)
@@ -229,9 +238,8 @@ class LiveBreak:
             If a service does not do its part in time. The message names it; the days after that
             could not go as planned.
         """
-        plan = PlanConfig(label_delay_min=100, label_delay_max=400, seed=3)
         days: dict[int, list[tuple[str, str, dict]]] = {}
-        for kind, event_id, record, clock_ms in iter_messages(self.frame, self.dataset, plan):
+        for kind, event_id, record, clock_ms in iter_messages(self.frame, self.dataset, PLAN):
             days.setdefault(day_start(clock_ms), []).append((kind, event_id, record))
         report: dict[str, Any] = {"false_alarms": {}, "reviews": {}, "answers": {}}
         for day_ms, messages in sorted(days.items()):
@@ -241,21 +249,8 @@ class LiveBreak:
             disturb(number)
             # no label arrives on the first morning, so nothing says yet that the day before is over
             if day_ms > self.start_ms:
-                self._wait(
-                    f"orchestrator: no verdict on day {number - 1:+d}",
-                    lambda d=day_ms: self._judged(d),
-                    self.timeout_s,
-                )
-                # in real time the few seconds until then are nothing, here they are half a day
-                self._wait("serving: the models were not loaded", self._serves, LOAD_S)
-            self.send(messages[morning:])
-            last = next(event_id for kind, event_id, _ in reversed(messages) if kind == FLOW)
-            # a consumer that died holds its claims for up to two leases
-            self._wait(
-                f"consumer: no decision on the last event of day {number:+d}",
-                lambda e=last: self._decided(e),
-                DECIDE_S,
-            )
+                self._until_judged(day_ms)
+            self._send_and_wait(messages[morning:])
             shared = self.false_alarms(day_ms)
             report["false_alarms"][number] = shared
             answers, report["reviews"][number] = self._answer_reviews()
@@ -269,5 +264,113 @@ class LiveBreak:
         report["status"] = self._get("/status")
         return report
 
+    def _until_judged(self, day_ms: int) -> None:
+        """Wait until the strategy has judged the day before, and the router has what it wants."""
+        number = (day_ms - self.break_ms) // DAY_MS - 1
+        self._wait(
+            f"orchestrator: no verdict on day {number:+d}",
+            lambda: self._judged(day_ms),
+            self.timeout_s,
+        )
+        # in real time the few seconds until then are nothing, here they are half a day
+        self._wait("serving: the models were not loaded", self._serves, LOAD_S)
+
+    def _send_and_wait(self, messages: list[tuple[str, str, dict]]) -> None:
+        """Send messages and wait for the decision on the last event among them."""
+        self.send(messages)
+        last = next(event_id for kind, event_id, _ in reversed(messages) if kind == FLOW)
+        # a consumer that died holds its claims for up to two leases
+        self._wait(f"consumer: no decision on {last}", lambda: self._decided(last), DECIDE_S)
+
     def _decided(self, event_id: str) -> bool:
         return self.api.get(f"/decisions/{event_id}").is_success
+
+    # ----- burst -----
+
+    def burst(self, size: int = 1200) -> dict[str, Any]:
+        """
+        Send a burst of near-identical attacks on the morning after the last day.
+
+        An attacker tries many things and repeats one that the model passes only just, from another
+        host each time. Nobody answers the question about the burst or the few that come after it,
+        so a person finds them in the review screen. No label about them is sent.
+
+        Parameters
+        ----------
+        size : int
+            Events of the burst.
+
+        Returns
+        -------
+        group : dict
+            The burst in the queue, as `GET /groups` lists it.
+
+        Raises
+        ------
+        RuntimeError
+            If the model lets none of the attacks pass narrowly, or no question had room any more.
+        TimeoutError
+            See `run`.
+        """
+        tag = f"-{self.tag}-burst"
+        day = synthetic_break(self.dataset, 1, 0, self.per_day, self.end_ms, id_tag=tag, seed=7)
+        self.label_of |= dict(zip(day["event_id"], day["label"].astype(int), strict=True))
+        n = len(day)
+        first, tried, rest = (
+            day.iloc[a:b] for a, b in ((0, n // 10), (n // 10, n // 2), (n // 2, n))
+        )
+        self.send([message[:3] for message in iter_messages(first, self.dataset, PLAN)])
+        self._until_judged(self.end_ms)
+        self._answer_reviews()
+        event = self._passed_narrowly(tried[tried["label"] == 1])
+        copies = synthetic_burst(event, size, self._morning(210), 40 * MINUTE_MS // size, tag)
+        self._send_flows(copies)
+        self._send_flows(self._timed(rest.head(AFTERWARDS), 255, 300))
+        own = set(copies["event_id"])
+        groups = [g for g in self._get("/groups", limit=500)["groups"] if g["newest_event"] in own]
+        if not groups:
+            raise RuntimeError("no event of the burst waits for a person")
+        return max(groups, key=lambda group: group["waiting"])
+
+    def _passed_narrowly(self, attacks: pd.DataFrame) -> pd.Series:
+        """
+        An attack whose score lies well between the limit for a review and the one for an alarm.
+
+        The attacks are sent in small portions until there is one, because each that goes to review
+        uses up a question of the day. They have whole sizes, a protocol, and a port that exist, so
+        that a person can read them.
+        """
+        sizes = dataset_config(self.dataset)["reviews"]["groups"]["columns"]
+        attacks = attacks.assign(protocol=np.float32(TCP), dst_port=np.float32(80))
+        attacks[sizes] = np.ceil(attacks[sizes])
+        best, off = None, np.inf
+        for number in range(min(PORTIONS, len(attacks) // PORTION)):
+            minute = 180 + 5 * number
+            part = attacks.iloc[number * PORTION : (number + 1) * PORTION]
+            self._send_flows(self._timed(part, minute, minute + 4))
+            for group in self._get("/groups", limit=500)["groups"]:
+                own = part[part["event_id"] == group["newest_event"]]
+                if len(own) and group["reason"] == NEAR_THRESHOLD:
+                    width = group["threshold"] - group["review_threshold"]
+                    share = (group["high_score"] - group["review_threshold"]) / width
+                    if abs(share - 0.5) < off:
+                        best, off = own.iloc[0], abs(share - 0.5)
+            self._answer_reviews()
+            if off < 0.25:
+                break
+        if best is None:
+            raise RuntimeError("the model lets none of the attacks pass narrowly")
+        return best
+
+    def _morning(self, minute: int) -> int:
+        return self.end_ms + minute * MINUTE_MS
+
+    def _timed(self, frame: pd.DataFrame, start: int, end: int) -> pd.DataFrame:
+        """The same events, spread evenly between two minutes of the morning of the burst."""
+        limits = self._morning(start), self._morning(end)
+        return frame.assign(event_time=np.linspace(*limits, len(frame), dtype=np.int64))
+
+    def _send_flows(self, frame: pd.DataFrame) -> None:
+        """Send events without their labels and wait for their decisions."""
+        messages = [message[:3] for message in iter_messages(frame, self.dataset, PLAN)]
+        self._send_and_wait([message for message in messages if message[0] == FLOW])

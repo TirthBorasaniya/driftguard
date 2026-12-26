@@ -5,8 +5,9 @@ import pandas as pd
 
 from driftguard.common.clock import DAY_MS
 from driftguard.data.ids import make_event_ids
-from driftguard.data.registry import feature_names, feature_specs
+from driftguard.data.registry import dataset_config, feature_names, feature_specs
 from driftguard.data.schemas import DATASETS_WITH_IPS
+from driftguard.recovery.questions import Questions
 
 # ============= Constants =============
 
@@ -150,6 +151,46 @@ def synthetic_break(
     scaled = _within_limits(frame.loc[new, names].to_numpy() * scale, dataset)
     frame.loc[new, names] = scaled.astype("float32")
     frame.loc[new, "protocol"] = np.float32(NEW_PROTOCOL)
+    return frame
+
+
+def synthetic_burst(
+    event: pd.Series, n_events: int, start_ms: int, step_ms: int, id_tag: str = "", seed: int = 0
+) -> pd.DataFrame:
+    """
+    One attack again and again, from another host each time and to the same one.
+
+    The sizes are whole numbers that vary by a few percent, but never so much that a copy is no
+    longer near-identical to the event by the rule of its dataset. For the demo and for tests, never
+    for reported results.
+
+    Parameters
+    ----------
+    event : pd.Series
+        Row of `synthetic_flows` for a dataset that carries addresses and has a rule for groups.
+    n_events : int
+        Number of copies, at most 65,536.
+    start_ms, step_ms : int
+        Event time of the first copy, and the time between two of them.
+    id_tag, seed
+        See `synthetic_flows`.
+
+    Returns
+    -------
+    frame : pd.DataFrame
+        Same columns as `synthetic_flows`.
+    """
+    frame = pd.DataFrame([event] * n_events).reset_index(drop=True)
+    row_index = np.arange(n_events, dtype=np.int64)
+    source = f"{event['dataset']}-burst{id_tag}"
+    frame["event_id"] = make_event_ids(source, SYNTHETIC_FILE, row_index)
+    frame["row_index"], frame["event_time"] = row_index, start_ms + row_index * step_ms
+    frame["src_ip"] = [f"10.2.{i // 256}.{i % 256}" for i in range(n_events)]
+    rule = Questions(dataset_config(event["dataset"])["reviews"]["groups"])
+    sizes = frame[rule.columns].to_numpy(np.float64)
+    varied = np.rint(sizes * np.random.default_rng(seed).uniform(0.95, 1.05, sizes.shape))
+    alike = np.where(rule.ranges(varied) == rule.ranges(sizes), varied, sizes)
+    frame[rule.columns] = alike.astype("float32")
     return frame
 
 
