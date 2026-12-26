@@ -8,8 +8,10 @@ FROM python:3.11.9-slim-bookworm AS base
 ARG APP_UID=10001
 ARG APP_GID=10001
 
-# GitPython (imported by MLflow) warns at startup when no git binary exists in the image
+# GitPython (imported by MLflow) warns at startup when no git binary exists in the image; ONNX
+# Runtime reports its use to Microsoft unless its telemetry is off
 ENV GIT_PYTHON_REFRESH=quiet \
+    ORT_DISABLE_TELEMETRY=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \

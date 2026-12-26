@@ -353,3 +353,10 @@ Context: a system that acts on decisions has to hear about those that people mak
 Decision: the transactions that change the decisions of a source take turns, by an advisory lock in Postgres, and each gets the next number. The number is stored with every decision that the transaction adds or changes, and `GET /decisions?after=` returns the decisions in this order. An event in review appears without a decision, and again once it has one. Every answer is a row of its own in `review_answers`.
 Alternatives: a serial column (rejected, see above), a reader that stays a few seconds behind (rejected: a slow transaction is still missed), a topic with the final decisions (rejected: the message and the answer would have to be one transaction).
 Consequences: one transaction at a time writes the decisions of a source. An answer about a large group rewrites the number of each of its decisions. `/groups` and `/status` replace the endpoints `/reviews` and `/strategy`.
+
+## D-051: ONNX Runtime runs without its telemetry
+Status: accepted (2026-12-26)
+Context: the official builds of ONNX Runtime 1.31 report their use to Microsoft by default. A process does so as soon as it imports the library, and it keeps an identifier of the machine. driftguard scores network traffic on the machine of its user, who has not agreed to that.
+Decision: `driftguard/__init__.py` sets `ORT_DISABLE_TELEMETRY=1`, and the application image sets it for everything that runs in it. Python loads the package before any of its modules, so the variable is there before the library is. Only modules of the package may import ONNX Runtime, and a test checks that.
+Alternatives: `disable_telemetry_events()` (rejected: the library has reported its start by then), only the image (rejected: scripts and tests run outside it), a build of ONNX Runtime without telemetry (rejected: one variable does the same).
+Consequences: whoever wants the telemetry has to change the code, because the package sets the variable whatever its value was.

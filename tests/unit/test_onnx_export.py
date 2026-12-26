@@ -1,4 +1,9 @@
-"""Tests for the ONNX export: dynamic batch dimension and warning-free scoring of any batch size."""
+"""Tests for the ONNX export: any batch size without a warning, and no telemetry."""
+
+import os
+import re
+import subprocess
+import sys
 
 import lightgbm as lgb
 import numpy as np
@@ -91,3 +96,21 @@ def test_a_value_on_a_split_takes_the_same_branch_in_both_models():
     assert len(np.unique(native)) > 1
     exported = onnx_scores(onnx_session(to_onnx_bytes(model, 2)), x)
     assert np.max(np.abs(exported - native)) < 1e-6
+
+
+def test_the_package_turns_the_telemetry_off_before_onnx_runtime_is_imported():
+    code = """
+import os, sys
+import driftguard
+print(os.environ["ORT_DISABLE_TELEMETRY"], "onnxruntime" in sys.modules)
+"""
+    env = {name: value for name, value in os.environ.items() if name != "ORT_DISABLE_TELEMETRY"}
+    done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+    assert done.stdout.split() == ["1", "False"], done.stderr
+
+
+def test_only_the_package_imports_onnx_runtime(repo_root):
+    """A script that did could import it before the package has turned the telemetry off."""
+    imports = re.compile(r"^\s*(import|from) onnxruntime", re.M)
+    files = [p for name in ("scripts", "flows", "tests") for p in (repo_root / name).rglob("*.py")]
+    assert len(files) > 50 and not [path for path in files if imports.search(path.read_text())]

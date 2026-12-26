@@ -119,6 +119,10 @@ def test_git_python_refresh_is_quiet_in_the_image():
     assert re.search(r"^ENV GIT_PYTHON_REFRESH=quiet", DOCKERFILE, re.M)
 
 
+def test_onnx_runtime_reports_nothing_from_the_image():
+    assert re.search(r"^\s+ORT_DISABLE_TELEMETRY=1\b", DOCKERFILE, re.M)
+
+
 def test_integration_workflow_exports_the_runner_ids_and_stays_manual():
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "integration.yml").read_text())
     steps = workflow["jobs"]["compose"]["steps"]
