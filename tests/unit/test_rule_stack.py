@@ -14,15 +14,18 @@ from tests.unit.test_live_detector import DATASET, START_MS, N, serve_a_day
 from tests.unit.test_live_strategy import live_configs
 
 pytestmark = pytest.mark.unit
-# one input that comes with the event, and one that the consumer computes from the events before it
-BUSY = Rule((Condition("flow_duration", ">", 5.0), Condition("dst_conn_count_10s", ">=", 1.0)), 1)
+# one input that comes with the event, and one that the consumer computes; most of the events that
+# meet both are normal traffic
+HEAVY = Rule(
+    (Condition("flow_duration", ">", 5.0), Condition("src_mean_fwd_bytes_60s", ">", 3.0)), 1
+)
 
 
 @pytest.fixture(scope="module")
 def served(tmp_path_factory):
     """A day without a rule, and a second one on which a rule is checked silently."""
     stack, frame = serve_a_day(tmp_path_factory.mktemp("rules"), live_configs(DATASET))
-    stack.rules.write("busy", BUSY, "ana", 1, START_MS)
+    stack.rules.write("heavy", HEAVY, "ana", 1, START_MS)
     stack.rules.silent(1, 1, "ana", 2, START_MS + DAY_MS)
     stack.rules.publish(stack.redis)
     names = stack.processor.features
@@ -49,9 +52,14 @@ def test_a_silent_rule_meets_the_events_that_a_run_over_the_same_day_finds(serve
     with stack.engine.connect() as connection:
         met = set(connection.execute(select(rule_hits.c.event_id)).scalars())
     inputs = stack.offline.inputs(DATASET, stack.tables, day_ms)
-    assert met == set(inputs.loc[BUSY.matches(inputs), "event_id"]) and 100 < len(met) < N
+    assert met == set(inputs.loc[HEAVY.matches(inputs), "event_id"])
+    # each of the two conditions leaves something out
+    assert 100 < len(met) < min((inputs[c.input] > c.value).sum() for c in HEAVY.conditions)
     (version,) = stack.rules.versions(1)
-    live, past = records.live(version, day_ms + DAY_MS), records.past(BUSY, day_ms, day_ms + DAY_MS)
+    live, past = (
+        records.live(version, day_ms + DAY_MS),
+        records.past(HEAVY, day_ms, day_ms + DAY_MS),
+    )
     assert live.days == past.days and live.examples == past.examples
     total = live.total
     assert total.events == N and total.changed.hits + total.same.hits == len(met)
@@ -83,5 +91,5 @@ def test_a_live_rule_that_is_wrong_too_often_ends_with_the_next_step(served):
     assert stack.rules.versions(1)[0].state == ENDED
     ended = [action for action in stack.service.log.taken() if action["kind"] == RULE_ENDED]
     assert len(ended) == 1 and ended[0]["at_ms"] == day_ms
-    assert ended[0]["reason"].startswith("busy: ") and ended[0]["evidence"]["wrong"] > 40
+    assert ended[0]["reason"].startswith("heavy: ") and ended[0]["evidence"]["wrong"] > 40
     assert '"rules": []' in stack.redis.get("dg:rules:cicids2017")
