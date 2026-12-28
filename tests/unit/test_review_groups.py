@@ -11,9 +11,15 @@ from driftguard.benchmark.unknown_attacks import Traffic
 from driftguard.common.clock import DAY_MS, MINUTE_MS
 from driftguard.common.config import load_config
 from driftguard.common.render import render_headline, render_readme
-from driftguard.common.results import write_results
+from driftguard.common.results import load_results, write_results
 from driftguard.common.settings import REPO_ROOT
-from driftguard.data.registry import dataset_config, feature_names
+from driftguard.data.registry import (
+    DATASETS,
+    REPLAYED,
+    dataset_config,
+    feature_names,
+    group_rule,
+)
 from driftguard.recovery.questions import Day
 from driftguard.streamfeatures.windows import BEHAVIOR_FEATURES
 
@@ -29,6 +35,19 @@ def _config():
 
 
 # ----- protocol -----
+
+
+@pytest.mark.parametrize("dataset", [*DATASETS, *REPLAYED])
+def test_groups_are_on_only_where_a_result_shows_that_shared_answers_hold(dataset):
+    """A source without a result of its own stays without groups (DECISIONS D-060)."""
+    flows, edits = (
+        load_results(name)["metrics"] for name in ("e10_review_groups", "e11_wikipedia")
+    )
+    holds = {
+        "cicids2017": flows["chosen"] == flows["in_use"],
+        "wikipedia": edits["answers"]["shared_answers_hold"] == "passed",
+    }
+    assert (group_rule(dataset) is not None) == holds.get(dataset, False)
 
 
 def test_the_run_uses_the_rule_and_the_limits_of_the_live_stack():

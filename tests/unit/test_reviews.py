@@ -256,10 +256,12 @@ def test_without_a_review_queue_no_single_event_asks_anything():
     assert int(redis.hget(DAY_KEY.format(dataset="cicids2017", day=0), "events")) > 0
 
 
-def test_a_source_without_groups_asks_about_every_event_by_itself():
+@pytest.mark.parametrize("dataset", ["kyoto", "wikipedia"])
+def test_a_source_asks_about_every_event_by_itself_unless_it_has_switched_groups_on(dataset):
+    """Kyoto has no rule for groups. That of Wikipedia edits was only measured, so it stays off."""
     redis = fakeredis.FakeRedis(decode_responses=True)
     assert isinstance(review_router(redis, "cicids2017", 0.05), QuestionRouter)
-    router = review_router(redis, "kyoto", 0.05)
+    router = review_router(redis, dataset, 0.05)
     assert isinstance(router, ReviewRouter)
     reviews = router.route(_batch(500))
     waits = {i: review for i, review in enumerate(reviews) if review}

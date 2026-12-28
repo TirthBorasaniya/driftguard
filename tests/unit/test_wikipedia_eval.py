@@ -251,8 +251,9 @@ def test_the_settings_are_those_of_the_live_stack():
     strict = CONFIG["near_threshold"]["policy"]
     assert strict == {name: flows["policy"][name] for name in strict}
     assert "policy" not in own.data
-    groups = [{**c["reviews"]["groups"], "columns": None} for c in (flows, own)]
-    assert groups[0] == groups[1]
+    # the same rule with other columns; here it is only measured, so it is not switched on
+    rules = [{**c["reviews"]["groups"], "columns": None} for c in (flows, own)]
+    assert rules[0].pop("enabled") and rules[0] == rules[1]
 
 
 # ----- the whole evaluation -----

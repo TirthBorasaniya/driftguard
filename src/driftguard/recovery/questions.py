@@ -69,7 +69,7 @@ class Questions:
     Parameters
     ----------
     config : dict
-        `questions` block of a source config.
+        `groups` block of a source config.
     """
 
     def __init__(self, config: dict[str, Any]):

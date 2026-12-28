@@ -82,9 +82,12 @@ reviews:
   # what a reviewer sees of them, besides the score, the traffic type, and the columns below
   show: [dst_port, src_conn_count_60s, src_unique_dst_ports_60s, src_unique_dst_hosts_60s]
   # near-identical events form a group, and one answer covers it (DECISIONS D-048). They have the same
-  # reason, model, and traffic type, and each of these columns lies in the same range. Without this
-  # block every event asks for itself, up to the cap in segment_hold.yaml.
+  # reason, model, and traffic type, and each of these columns lies in the same range
   groups:
+    # off without this line: every event asks for itself then, up to the cap in segment_hold.yaml. A wrong
+    # answer counts for the whole group, so a new source has to pass the test in docs/review-groups.md
+    # first, and a unit test asks for its result (DECISIONS D-060)
+    enabled: true
     columns:
       - flow_duration
       - total_fwd_packet

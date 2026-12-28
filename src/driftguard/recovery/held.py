@@ -9,7 +9,7 @@ from hashlib import blake2b
 import numpy as np
 
 from driftguard.common.clock import DAY_MS
-from driftguard.data.registry import dataset_config
+from driftguard.data.registry import group_rule
 from driftguard.recovery.parts import HELD_PART, part_of, select_for_review, sent_by_holds
 from driftguard.recovery.questions import Day, Group, Place, Questions
 
@@ -306,13 +306,13 @@ def _add_counts(pipe, key: str, added: dict[str, int]) -> None:
 
 def _questions(dataset: str) -> Questions | None:
     """The rule of a source that groups near-identical events, None for the others."""
-    groups = dataset_config(dataset)["reviews"].get("groups")
+    groups = group_rule(dataset)
     return None if groups is None else Questions(groups)
 
 
 def review_router(redis_client, dataset: str, cap: float | None) -> ReviewRouter | QuestionRouter:
     """
-    The router of a source: with questions where its config groups near-identical events.
+    The router of a source: with questions where its config has switched groups on.
 
     `cap` is the cap of `ReviewRouter`; None sends only the events of held parts to review.
     """

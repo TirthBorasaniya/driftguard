@@ -34,7 +34,7 @@ from driftguard.consumer.idempotency import HeldClaimsError, IdempotencyStore
 from driftguard.consumer.scoring import SHADOW_MODE, ScoringClient, ScoringUnavailableError
 from driftguard.consumer.sinks import FeatureSink, feature_frame
 from driftguard.consumer.validation import FlowValidator, ValidationError
-from driftguard.data.registry import dataset_config, feature_names
+from driftguard.data.registry import dataset_config, feature_names, group_rule
 from driftguard.recovery.held import QuestionRouter, ReviewRouter, Scored, review_router
 from driftguard.recovery.parts import own_reason
 from driftguard.recovery.segments import Segmenter
@@ -161,7 +161,7 @@ class BatchProcessor:
         self.reviews = reviews
         self.host_key = host_key
         self.rules = rules
-        alike = config["reviews"].get("groups", {}).get("columns", [])
+        alike = (group_rule(dataset) or {}).get("columns", [])
         self.shown = list(dict.fromkeys([*alike, *config["reviews"]["show"]]))
         self._shadow_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="shadow")
 

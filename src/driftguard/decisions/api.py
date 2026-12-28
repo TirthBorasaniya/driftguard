@@ -20,7 +20,7 @@ from driftguard.common.config import load_config
 from driftguard.common.logging import configure_logging, get_logger
 from driftguard.common.metrics import REVIEWS_ANSWERED
 from driftguard.common.settings import REPO_ROOT, Settings, get_settings
-from driftguard.data.registry import dataset_config, feature_names, named_values
+from driftguard.data.registry import dataset_config, feature_names, group_rule, named_values
 from driftguard.decisions import shapes
 from driftguard.decisions.accounts import (
     REVIEWER,
@@ -200,7 +200,8 @@ def create_app(
         wait = {"socket_timeout": 1.0, "socket_connect_timeout": 1.0}
         redis_client = Redis.from_url(settings.redis_url, decode_responses=True, **wait)
     cap = float(load_config(settings.config_path("segment_hold.yaml"))["cap"])
-    asks_again_at = dataset_config(dataset)["reviews"].get("groups", {}).get("ask_again_at")
+    alike = group_rule(dataset) or {}
+    asks_again_at = alike.get("ask_again_at")
     segments = Segmenter.from_config(dataset_config(dataset).data, feature_names(dataset)).names
     queue, log = ReviewQueue(engine, dataset), LiveLog(engine, dataset, segments)
     people = Accounts(engine)
@@ -409,8 +410,7 @@ def create_app(
     # ----- rules -----
 
     tables = offline_tables(dataset)
-    reviewed = dataset_config(dataset)["reviews"]
-    shown = [*reviewed.get("groups", {}).get("columns", []), *reviewed["show"]]
+    shown = [*alike.get("columns", []), *dataset_config(dataset)["reviews"]["show"]]
     offline, named = OfflineStore(settings.offline_store_dir), named_values(dataset)
 
     def usual() -> dict[str, list[float]]:

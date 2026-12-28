@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from driftguard.common.config import LoadedConfig, load_config
 from driftguard.common.settings import REPO_ROOT
@@ -63,6 +64,17 @@ def feature_names(dataset: str, source: str | None = None) -> list[str]:
 def stream_features_enabled(dataset: str) -> bool:
     """Return True if stream-computed behavioral features are enabled for the dataset."""
     return bool(dataset_config(dataset).get("stream_features", {}).get("enabled", False))
+
+
+def group_rule(dataset: str) -> dict[str, Any] | None:
+    """
+    The `groups` block of a source that has switched groups on, None for every other source.
+
+    Groups are off by default. A wrong answer counts for every event of its group, so a source has
+    to show first that shared answers hold for its events (DECISIONS D-060).
+    """
+    groups = dataset_config(dataset)["reviews"].get("groups", {})
+    return groups if groups.get("enabled", False) else None
 
 
 def named_values(dataset: str) -> dict[str, dict[str, float]]:

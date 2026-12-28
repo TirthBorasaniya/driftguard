@@ -215,7 +215,7 @@ D-045 and D-047.
 1. **Place.** `recovery.questions` puts an event that has a reason to be reviewed into a group of
    near-identical ones and says which question of the group covers it. The consumer keeps the running
    groups and the counters of the day in Redis and publishes group, question, and what a reviewer sees
-   with the prediction. For a source without `groups` in its config every event is a group of its own.
+   with the prediction. Groups are off by default, and then every event is a group of its own (D-060).
 2. **Store.** The decision writer adds the event to its group in the transaction that stores the
    decision. If the question has an answer already, the event gets it at once.
 3. **Answer.** An answer is a new row. It decides every event of the group that waits, and it is refused
