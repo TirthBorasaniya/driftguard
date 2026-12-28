@@ -154,11 +154,15 @@ def test_what_was_hidden_or_deleted_has_no_label(tmp_path):
     edits, report = edits_of(wiki, tmp_path)
     assert edits.revision.tolist() == [2, 5]
     assert report["left_out"]["author, comment, or text hidden later"] == 2
-    # the page is deleted before the last label arrives, and after the first ones have arrived
+    # the page is deleted before the last label arrives, and after the first ones have arrived; the
+    # dump then keeps less about all of its edits, so none of them can be used
+    wiki.edit(NOON - DAY_MS, 2, ANNA, "other")
+    wiki.edit(NOON, 2, ANNA, "other page")
     wiki.delete(NOON + WINDOW_MS + 2 * HOUR_MS, 1)
     edits, report = edits_of(wiki, tmp_path)
-    assert edits.revision.tolist() == [2]
+    assert edits.revision.tolist() == [7]
     assert report["left_out"]["page deleted before the label"] == 1
+    assert report["left_out"]["page deleted later"] == 1
 
 
 def test_a_revert_by_a_hidden_name_may_have_been_the_author(tmp_path):
@@ -227,9 +231,9 @@ def test_nothing_that_happens_later_changes_an_edit(tmp_path, seed):
     found.append(edits_of(before, tmp_path, known_ms=cut_ms)[0])
 
     known = [edits.revision[edits.label_time <= cut_ms] for edits in found]
-    # only an edit that was hidden later can be missing; nobody can say any more what it was
+    # only an edit that was hidden or deleted later can be missing: the dump says less about it now
     shared = np.intersect1d(np.intersect1d(known[0], known[1]), known[2])
-    assert len(shared) > 0.8 * len(known[2]) > 200
+    assert len(shared) > 0.6 * len(known[2]) > 200
     parts = [edits_of_revisions(edits, shared) for edits in found]
     for name in parts[0]:
         np.testing.assert_array_equal(parts[0][name], parts[1][name], err_msg=name)

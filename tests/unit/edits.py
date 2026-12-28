@@ -48,8 +48,9 @@ class Wiki:
     """
     A wiki to which things happen; `lines` tells its history as it is known at one moment.
 
-    Later knowledge finds its way into older lines, as it does in the dump: reverts, deleted pages,
-    hidden names, new groups, and the tag `mw-reverted`.
+    Later knowledge finds its way into older lines, as it does in the dump: reverts, hidden names,
+    new groups, and the tag `mw-reverted`. Lines about a page that was deleted lose the comment and
+    the age of the page.
     """
 
     revisions: list[Revision] = field(default_factory=list)
@@ -114,7 +115,9 @@ class Wiki:
             "event_entity": "revision",
             "event_type": "create",
             "event_timestamp": revision.at,
-            "event_comment": None if "comment" in (hidden or "") else revision.comment,
+            "event_comment": (
+                None if "comment" in (hidden or "") or revision.page in gone else revision.comment
+            ),
             "event_user_id": None if o_hidden or not registered else abs(hash(author.name)) % 10**9,
             "event_user_text_historical": None if o_hidden else author.name,
             "event_user_text": None if o_hidden or not registered else author.name,
@@ -136,8 +139,8 @@ class Wiki:
             "page_namespace_historical": revision.namespace,
             "page_namespace": revision.namespace,
             "page_is_deleted": revision.page in gone,
-            "page_creation_timestamp": own[0].at,
-            "page_first_edit_timestamp": own[0].at,
+            "page_creation_timestamp": None if revision.page in gone else own[0].at,
+            "page_first_edit_timestamp": None if revision.page in gone else own[0].at,
             "page_revision_count": i + 1,
             "page_seconds_since_previous_revision": (
                 (revision.at - before.at) // 1000 if before else None

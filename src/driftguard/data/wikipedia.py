@@ -14,7 +14,7 @@ import pyarrow.compute as pc
 import pyarrow.csv as pacsv
 
 from driftguard.common.clock import DAY_MS
-from driftguard.common.config import LoadedConfig
+from driftguard.common.config import LoadedConfig, file_sha256
 from driftguard.common.logging import get_logger
 from driftguard.common.settings import REPO_ROOT
 from driftguard.data.kyoto import EventArrays
@@ -484,6 +484,9 @@ def to_edits(
         "size not known": rows["bytes"] < 0,
         "after the period, or no label yet": (rows["at"] >= end_ms) | (label_time > until_ms),
         "page deleted before the label": rows["o_deleted"] & ~(rows["deleted_at"] > label_time),
+        # the dump keeps less about these: no comment, and for some of them no age of the page. An
+        # input that is missing for this reason would tell the model that the page has no future
+        "page deleted later": rows["o_deleted"],
     }
     left, report = np.ones(len(rows), dtype=bool), {"revisions": len(rows), "left_out": {}}
     for reason, applies in reasons.items():
@@ -530,10 +533,12 @@ def load_edits(
     Edits from `first_ms` until before `end_ms`, from a cache if there is one.
 
     No line from `until_ms` on is kept, so an evaluation that must not see later years passes the
-    first moment of these.
+    first moment of these. The cache folder carries the digests of the config and of this module, so
+    a changed rule never meets old arrays.
     """
     config = config or dataset_config(DATASET)
-    folder = REPO_ROOT / config["processed_dir"] / f"arrays_{config.sha256[:12]}"
+    digest = f"{config.sha256[:12]}_{file_sha256(__file__)[:12]}"
+    folder = REPO_ROOT / config["processed_dir"] / f"arrays_{digest}"
     stem = "_".join(_text(at)[:13].replace(" ", "T") for at in (first_ms, end_ms, until_ms))
     path, report_path = folder / f"{stem}.npz", folder / f"{stem}.json"
     names = [spec["name"] for spec in config["features"]]

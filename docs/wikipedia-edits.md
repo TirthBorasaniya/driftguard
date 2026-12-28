@@ -58,10 +58,14 @@ In detail:
 - Every label arrives 48 hours after its edit, also that of a normal edit. So quick reverts get no head start.
 - An edit on a page that is deleted within these 48 hours has no label and is left out.
 
-**What was hidden later.** Administrators can hide the author, the comment, or the text of an old edit. The
-dump then marks its author as somebody without an account, which is neither true nor known at the time. Such
-edits are left out, and so are edits that were reverted by somebody whose name was hidden later, because it may
-have been the author. The results file counts them.
+**What was hidden or deleted later.** The dump describes every edit as of November 2026, and it says less about
+some edits than was known at the time. A model could learn from such a gap what happened later. So these edits
+are left out, and the results file counts them:
+
+- Administrators have hidden the author, the comment, or the text. The dump then marks the author as somebody
+  without an account.
+- The page has been deleted since. The dump then has no comment, and for some pages no age.
+- Somebody whose name was hidden later has reverted the edit. It may have been the author.
 
 **Bots and people.** Some reverts come from bots. The strategies learn from both kinds. The main result counts
 only edits that a person reverted, and edits that a bot reverted are left out of it. These have a table of
@@ -174,4 +178,7 @@ login, and names this repository as its contact.
 
 ## Amendments
 
-None.
+- 27 December 2026, after a first look at the edits of 2019 and 2020 and before any score was read: edits on
+  pages that have been deleted since are left out. The first version kept those that were deleted later than 48
+  hours after the edit. The dump turned out to have no comment for any of them and no age of the page for a tenth
+  of them, so two inputs would have told the model about the future.
