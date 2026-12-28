@@ -7,6 +7,7 @@ from sqlalchemy import Connection, Engine, func, select
 
 from driftguard.decisions.tables import rule_changes, rules, take_turn
 from driftguard.rules.conditions import Rule
+from driftguard.rules.live import LiveRule, publish_rules
 
 # ============= Constants =============
 
@@ -101,6 +102,20 @@ class RuleBook:
         )
         with self.engine.connect() as connection:
             return [dict(row) for row in connection.execute(query.order_by(*order)).mappings()]
+
+    def publish(self, redis_client) -> None:
+        """Tell the consumer which versions it has to check."""
+        own = rules.c.source == self.source
+        newest = select(func.max(rule_changes.c.changed_at)).where(
+            rule_changes.c.source == self.source
+        )
+        active = select(rules).where(own, rules.c.state.in_((SILENT, LIVE)))
+        with self.engine.connect() as connection:
+            changed_at = connection.execute(newest).scalar_one() or 0
+            rows = connection.execute(active.order_by(rules.c.rule, rules.c.version)).mappings()
+            found = [_version(row) for row in rows]
+        published = [LiveRule(v.number, v.version, v.rule, v.share, v.until_ms) for v in found]
+        publish_rules(redis_client, self.source, changed_at, published)
 
     # ----- writing -----
 

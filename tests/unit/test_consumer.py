@@ -18,6 +18,8 @@ from driftguard.data.synthetic import synthetic_flows
 from driftguard.producer.replay import flow_record
 from driftguard.recovery.held import ReviewRouter
 from driftguard.recovery.parts import NEAR_THRESHOLD
+from driftguard.rules.conditions import Condition, Rule
+from driftguard.rules.live import LiveRule, RuleChecker, publish_rules
 
 pytestmark = pytest.mark.unit
 FEATURES = feature_names("cicids2017")
@@ -263,6 +265,23 @@ def test_shadow_scores_attached_in_shadow_mode():
     proc.process(_messages(_records(3)))
     assert all(p["shadow_score"] == 0.2 and p["shadow_version"] == "4" for p in emitted)
     assert all(p["model_version"] == "3" for p in emitted)
+
+
+def test_a_prediction_names_the_rules_that_its_event_meets():
+    redis, emitted = fakeredis.FakeRedis(decode_responses=True), []
+    proc = _processor(redis, FakeScorer(), [], emitted, [])
+    records = _records(9)
+    middle = sorted(record["flow_duration"] for record in records)[4]
+    longer = Rule((Condition("flow_duration", ">", middle),), 0)
+    proc.process(_messages(records[:3]))
+    assert all(p["rule_hits"] == [] for p in emitted)  # a load test checks no rules
+    proc.rules = RuleChecker(redis, "cicids2017")
+    publish_rules(redis, "cicids2017", 1, [LiveRule(3, 2, longer, 0.0, 2**62)])
+    proc.process(_messages(records[3:]))
+    met = {p["event_id"]: p["rule_hits"] for p in emitted[3:]}
+    for record in records[3:]:
+        expected = [{"rule": 3, "version": 2, "decided": False}]
+        assert met[record["event_id"]] == (expected if record["flow_duration"] > middle else [])
 
 
 def test_unusual_events_and_those_near_the_threshold_go_to_review_unless_they_alarm():

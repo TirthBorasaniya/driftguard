@@ -35,9 +35,10 @@ from driftguard.consumer.scoring import SHADOW_MODE, ScoringClient, ScoringUnava
 from driftguard.consumer.sinks import FeatureSink, feature_frame
 from driftguard.consumer.validation import FlowValidator, ValidationError
 from driftguard.data.registry import dataset_config, feature_names
-from driftguard.recovery.held import QuestionRouter, Review, ReviewRouter, Scored, review_router
+from driftguard.recovery.held import QuestionRouter, ReviewRouter, Scored, review_router
 from driftguard.recovery.parts import own_reason
 from driftguard.recovery.segments import Segmenter
+from driftguard.rules.live import RuleChecker
 
 # ============= Constants =============
 
@@ -118,6 +119,8 @@ class BatchProcessor:
         Marks the events that a person decides; None sends nothing to review.
     host_key : callable or None
         Salted key of an address, so that a reviewer can tell hosts apart; None shows no hosts.
+    rules : RuleChecker or None
+        Notes the rules of reviewers that an event meets; None checks none.
     """
 
     def __init__(
@@ -137,6 +140,7 @@ class BatchProcessor:
         behavior_sink=None,
         reviews: ReviewRouter | QuestionRouter | None = None,
         host_key: Callable[[str], str] | None = None,
+        rules: RuleChecker | None = None,
     ):
         self.dataset = dataset
         self.deserialize = deserialize
@@ -156,6 +160,7 @@ class BatchProcessor:
         self.segmenter = Segmenter.from_config(config, self.features)
         self.reviews = reviews
         self.host_key = host_key
+        self.rules = rules
         alike = config["reviews"].get("groups", {}).get("columns", [])
         self.shown = list(dict.fromkeys([*alike, *config["reviews"]["show"]]))
         self._shadow_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="shadow")
@@ -300,9 +305,12 @@ class BatchProcessor:
         vector_of = dict(chunk)
         inputs = np.array([vector_of[result["event_id"]] for result in response.results])
         segment = self.segmenter.codes(inputs[:, : len(self.features)].astype(np.float32))
-        reviews = self._route(response.results, by_id, segment, inputs, names)
-        rows = zip(response.results, segment, reviews, inputs, strict=True)
-        for result, code, review, values in rows:
+        scored = self._scored(response.results, by_id, segment, inputs, names)
+        nothing = [None] * len(response.results)
+        reviews = self.reviews.route(scored) if self.reviews else nothing
+        hits = self.rules.check(scored) if self.rules else nothing
+        rows = zip(response.results, segment, reviews, inputs, hits, strict=True)
+        for result, code, review, values, met in rows:
             _, record = by_id[result["event_id"]]
             prediction = {
                 "event_id": result["event_id"],
@@ -324,29 +332,27 @@ class BatchProcessor:
                 "review_group": review.place.group if review else None,
                 "review_question": review.place.question if review else None,
                 "review_details": self._details(record, values, names) if review else None,
+                "rule_hits": met or [],
             }
             self.emit_prediction(prediction)
             outcome.predictions.append(prediction)
             done.append(result["event_id"])
         outcome.scored += len(response.results)
 
-    def _route(self, results, by_id, segment, inputs, names) -> list[Review | None]:
-        """Why and where each scored event waits for a person; None where the model decides."""
-        if self.reviews is None:
-            return [None] * len(results)
-        return self.reviews.route(
-            Scored(
-                event_id=[r["event_id"] for r in results],
-                event_time=np.array([int(by_id[r["event_id"]][1]["event_time"]) for r in results]),
-                segment=segment,
-                score=np.array([float(r["score"]) for r in results]),
-                threshold=np.array([float(r["threshold"]) for r in results]),
-                decision=[int(r["decision"]) for r in results],
-                model_version=[str(r["model_version"]) for r in results],
-                reason=[own_reason(r) for r in results],
-                inputs=inputs,
-                names=names,
-            )
+    @staticmethod
+    def _scored(results, by_id, segment, inputs, names) -> Scored:
+        """The scored events as columns, for those who decide what happens to them."""
+        return Scored(
+            event_id=[r["event_id"] for r in results],
+            event_time=np.array([int(by_id[r["event_id"]][1]["event_time"]) for r in results]),
+            segment=segment,
+            score=np.array([float(r["score"]) for r in results]),
+            threshold=np.array([float(r["threshold"]) for r in results]),
+            decision=[int(r["decision"]) for r in results],
+            model_version=[str(r["model_version"]) for r in results],
+            reason=[own_reason(r) for r in results],
+            inputs=inputs,
+            names=names,
         )
 
     def _details(self, record: dict[str, Any], values: np.ndarray, names: list[str]) -> str:
@@ -425,6 +431,8 @@ class ConsumerService:
             behavior_sink=self._behavior_sink(offline),
             reviews=review_router(self.redis, dataset, self._review_cap()),
             host_key=self._host_key(),
+            # without the log nobody writes rules, and a load test sends zeros instead of inputs
+            rules=RuleChecker(self.redis, dataset) if self._review_cap() is not None else None,
         )
         self.label_sink = None
         if cfg["label_sink"]["enabled"] and offline is not None:
