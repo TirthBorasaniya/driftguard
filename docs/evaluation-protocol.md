@@ -368,6 +368,5 @@ hold still helps:
 
 ## Later parts
 
-- **Wikipedia edits.** The untouched test of the default strategy. The wiki is chosen by size and
-  activity only. All settings are frozen before its data is scored, it runs once, and the result is
-  reported either way. The details are added here before the run.
+- **Wikipedia edits (E11).** The untouched test of the default strategy, with a protocol of its own:
+  [wikipedia-edits.md](wikipedia-edits.md).
