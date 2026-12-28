@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "run_id": "2026-12-28T05-03-07Z_e11_rehearsal",
-  "git_sha": "870f71f",
+  "run_id": "2026-12-28T18-01-32Z_e11_rehearsal",
+  "git_sha": "77b29e5",
   "git_dirty": false,
-  "timestamp_utc": "2026-12-28T05:03:07Z",
+  "timestamp_utc": "2026-12-28T18:01:32Z",
   "config_path": "configs/eval/e11.yaml",
   "config_sha256": "0ab659cc3216ac4af2084afd0ec79184e0dca7365e3b2bbb626aebbca116ba30",
   "environment": {
@@ -2815,9 +2815,9 @@
       "keeps_the_model_good": {
         "keeps_up": true,
         "beats": false,
-        "worse_than_never": true,
-        "something_broke": true,
-        "verdict": "failed"
+        "worse_than_never": false,
+        "something_broke": false,
+        "verdict": "not decided"
       },
       "hold_is_worth_it": "passed",
       "near_threshold_is_worth_it": "passed",

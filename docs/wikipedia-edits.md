@@ -190,7 +190,7 @@ on real edits, and what the test will be able to say.
 
 | Question | Answer | Numbers |
 |---|---|---|
-| 1. Does retraining on labelled errors keep the model good? | failed | Against every month: ROC-AUC +0.0001 [-0.0028, +0.0020], recall -0.0030 [-0.0086, +0.0036]. Against never: ROC-AUC +0.0031 [+0.0003, +0.0050], recall -0.0073 [-0.0125, -0.0011] |
+| 1. Does retraining on labelled errors keep the model good? | not decided | Against every month: ROC-AUC +0.0001 [-0.0028, +0.0020], recall -0.0030 [-0.0086, +0.0036]. Against never: ROC-AUC +0.0031 [+0.0003, +0.0050], recall -0.0073 [-0.0125, -0.0011] |
 | 2. Is the segment hold worth its reviews? | passed | +0.26 [+0.10, +0.46] wrong decisions avoided per 1,000 edits, net of the reviews, 28% of the reviews found a wrong decision |
 | 3. Are reviews just below the threshold worth theirs? | passed | +8.68 [+7.94, +9.46] wrong decisions avoided per 1,000 edits, net of the reviews, 55% of the reviews found a wrong decision |
 | 4. Does one answer for near-identical edits hold? | failed | 6.07% of 11,580 edits decided wrongly, with 8,882 answers |
@@ -257,7 +257,7 @@ Is the net benefit clearly above zero with other reviewers and other prices?
 
 Left out of 1,248,850 revisions since 2019-01-01: outside of the articles: 207,822; by a bot: 168,894; first version of a page: 49,924; author, comment, or text hidden later: 525; after the period, or no label yet: 1,871; page deleted before the label: 10,233; page deleted later: 24,145.
 
-_Source: `results/e11_rehearsal.json`, run `2026-12-28T05-03-07Z_e11_rehearsal`, git `870f71f`, hardware: Apple M4, 10 logical CPUs, 16 GB._
+_Source: `results/e11_rehearsal.json`, run `2026-12-28T18-01-32Z_e11_rehearsal`, git `77b29e5`, hardware: Apple M4, 10 logical CPUs, 16 GB._
 <!-- results:e11_rehearsal:end -->
 
 Wikimedia's own model on a small sample of the same year, to try the comparison:
