@@ -71,7 +71,7 @@ function Steps({
           </fieldset>
           <p className="quiet">
             {missing.length > 0
-              ? `Every share takes a second reviewer, because the rule still lacks: ${missing.join("; ")}.`
+              ? `${share > 0 ? "A larger" : "Every"} share takes a second reviewer, because the rule still lacks: ${missing.join("; ")}.`
               : `${alone}. More takes a second one.`}
           </p>
           <button type="button" disabled={sending} onClick={step("renewed")}>

@@ -85,6 +85,13 @@ describe("the rules", () => {
     expect(screen.queryByRole("button", { name: "End it" })).toBeNull();
   });
 
+  it("get a smaller share from one reviewer, whatever they lack", async () => {
+    opened(rule(1, silent({ state: "live", share: 0.5, missing: ["50 known hits"] })));
+    expect(await screen.findByText(/^A larger share takes a second/)).toBeInTheDocument();
+    await press("1%");
+    await heading(/^Live, 1% of its hits/, 3);
+  });
+
   it("wait for a second reviewer where one is not enough", async () => {
     const lacks = ["3 days on live traffic, so far 1.2"];
     const { service } = opened(rule(1, silent({ missing: lacks })));

@@ -317,7 +317,8 @@ export class FakeService {
       own.state = "ended";
     } else if (to === "live" && typeof share === "number") {
       const second = own.asked?.share === share && own.asked.person !== person;
-      if (second || (share <= OPTIONS.alone && own.missing.length === 0)) {
+      const alone = share <= OPTIONS.alone && own.missing.length === 0;
+      if (second || alone || share < own.share) {
         Object.assign(own, { state: "live", share, asked: null });
       } else {
         own.asked = { share, person, reason: null };
