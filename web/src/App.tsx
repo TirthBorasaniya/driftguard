@@ -1,8 +1,9 @@
 import { useCallback, useState } from "react";
 import { ApiError, api, explain } from "./api";
 import type { SignedIn } from "./api-types";
-import { usePolling } from "./hooks";
+import { usePolling, useRulesPage } from "./hooks";
 import { ReviewScreen } from "./ReviewScreen";
+import { RuleScreen } from "./RuleScreen";
 import { SignIn } from "./SignIn";
 
 const RETRY_MS = 5000;
@@ -27,10 +28,11 @@ function Opening({ onKnown }: { onKnown: (session: SignedIn | null) => void }) {
   );
 }
 
-/** The page: the review screen for somebody who has signed in, or the form to do so. */
+/** The page: questions or rules for somebody who has signed in, or the form to do so. */
 export function App() {
   const [session, setSession] = useState<SignedIn | null>();
   const [note, setNote] = useState("");
+  const rules = useRulesPage();
   const leave = useCallback((why: string) => {
     setNote(why);
     setSession(null);
@@ -41,5 +43,6 @@ export function App() {
   if (session === null) {
     return <SignIn note={note} onSignedIn={setSession} />;
   }
-  return <ReviewScreen session={session} onLeave={leave} />;
+  const Screen = rules ? RuleScreen : ReviewScreen;
+  return <Screen session={session} onLeave={leave} />;
 }

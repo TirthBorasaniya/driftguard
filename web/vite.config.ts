@@ -2,7 +2,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 // In production the review service serves this page itself; in development Vite asks it for these.
-const API = ["/session", "/groups", "/status"];
+const API = ["/session", "/groups", "/status", "/rules"];
 
 export default defineConfig({
   plugins: [react()],

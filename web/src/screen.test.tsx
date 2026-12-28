@@ -168,7 +168,7 @@ describe("keys", () => {
     const service = new FakeService(question("flood"), single("one"), single("two"));
     render(<App />);
     await opened(/tcp/);
-    const chosen = () => document.querySelector("[aria-current]")?.getAttribute("href");
+    const chosen = () => document.querySelector(".queue [aria-current]")?.getAttribute("href");
     await userEvent.keyboard("j");
     expect(chosen()).toBe("#/groups/one");
     await userEvent.keyboard("jj");

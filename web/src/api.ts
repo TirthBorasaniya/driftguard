@@ -1,4 +1,15 @@
-import type { Answer, Answered, GroupDetail, GroupList, SignedIn, Status } from "./api-types";
+import type {
+  Answer,
+  Answered,
+  GroupDetail,
+  GroupList,
+  RuleDetail,
+  RuleList,
+  RuleOptions,
+  RuleStep,
+  SignedIn,
+  Status,
+} from "./api-types";
 
 export type Verdict = Answer["verdict"];
 
@@ -54,6 +65,11 @@ export const api = {
   group: (id: string) => request<GroupDetail>(groupPath(id)),
   answer: (id: string, answer: Answer) =>
     request<Answered>(`${groupPath(id)}/answer`, "POST", answer),
+  rules: () => request<RuleList>("/rules"),
+  ruleOptions: () => request<RuleOptions>("/rules/options"),
+  rule: (id: string) => request<RuleDetail>(`/rules/${encodeURIComponent(id)}`),
+  stepRule: (id: string, version: number, step: RuleStep) =>
+    request<RuleDetail>(`/rules/${encodeURIComponent(id)}/versions/${version}`, "POST", step),
 };
 
 /** A refusal as a sentence for the screen. */

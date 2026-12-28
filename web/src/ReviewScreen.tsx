@@ -3,6 +3,7 @@ import { AnswerBar } from "./AnswerBar";
 import { ApiError, api, explain, type Verdict } from "./api";
 import type { GroupDetail, GroupList, SignedIn, Status } from "./api-types";
 import { GroupView } from "./GroupView";
+import { Header } from "./Header";
 import { linkTo, useChoice, useKeys, useOpenGroup, usePolling, useWide } from "./hooks";
 import { KeyHelp } from "./KeyHelp";
 import { Queue } from "./Queue";
@@ -193,20 +194,11 @@ export function ReviewScreen({ session, onLeave }: Props) {
 
   return (
     <div className={`screen ${openId === null ? "" : "opened"}`}>
-      <header>
-        <h1>
-          DriftGuard <span>review</span>
-        </h1>
-        <p>
-          {session.name}, {session.role}
-        </p>
+      <Header session={session} rules={false} onSignOut={leave}>
         <button type="button" className="keys" onClick={() => setHelp(true)}>
           Keys
         </button>
-        <button type="button" onClick={leave}>
-          Sign out
-        </button>
-      </header>
+      </Header>
       {status && <StatusBar status={status} />}
       <p className="notice" role="status">
         {notice?.text}

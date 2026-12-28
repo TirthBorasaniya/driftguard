@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const PREFIX = "#/groups/";
+const GROUPS = "#/groups/";
+export const RULES = "#/rules";
 // the width from which list and question stand next to each other, as in styles.css
 const WIDE = "(min-width: 900px)";
 
-function groupInAddress(): string | null {
-  const { hash } = window.location;
-  return hash.startsWith(PREFIX) ? decodeURIComponent(hash.slice(PREFIX.length)) : null;
-}
+type Open = (id: string | null, replace?: boolean) => void;
 
-export const linkTo = (id: string) => `${PREFIX}${encodeURIComponent(id)}`;
+export const linkTo = (id: string) => `${GROUPS}${encodeURIComponent(id)}`;
+export const linkToRule = (id: number | string) => `${RULES}/${id}`;
 
-/** The question that is open. It is in the address, so links and the back button work. */
-export function useOpenGroup(): [string | null, (id: string | null, replace?: boolean) => void] {
-  const [id, setId] = useState(groupInAddress);
+/** What the part of the address behind the page says, now and after every step back or forward. */
+function useAddress<T>(read: (hash: string) => T): [T, (value: T) => void] {
+  const newest = useRef(read);
+  const [value, setValue] = useState(() => read(window.location.hash));
   useEffect(() => {
-    const follow = () => setId(groupInAddress());
+    const follow = () => setValue(newest.current(window.location.hash));
     window.addEventListener("hashchange", follow);
     window.addEventListener("popstate", follow);
     return () => {
@@ -23,13 +23,35 @@ export function useOpenGroup(): [string | null, (id: string | null, replace?: bo
       window.removeEventListener("popstate", follow);
     };
   }, []);
-  const open = useCallback((next: string | null, replace = false) => {
-    const address = next === null ? window.location.pathname : linkTo(next);
-    window.history[replace ? "replaceState" : "pushState"](null, "", address);
-    setId(next);
-  }, []);
+  return [value, setValue];
+}
+
+const after = (prefix: string) => (hash: string) =>
+  hash.startsWith(prefix) ? decodeURIComponent(hash.slice(prefix.length)) || null : null;
+
+/** What is open below a prefix. It is in the address, so links and the back button work. */
+function useOpen(prefix: string, home: () => string): [string | null, Open] {
+  const [id, setId] = useAddress(after(prefix));
+  const place = useRef(home);
+  const open = useCallback(
+    (next: string | null, replace = false) => {
+      const address = next === null ? place.current() : `${prefix}${encodeURIComponent(next)}`;
+      window.history[replace ? "replaceState" : "pushState"](null, "", address);
+      setId(next);
+    },
+    [prefix, setId],
+  );
   return [id, open];
 }
+
+/** The question that is open. */
+export const useOpenGroup = () => useOpen(GROUPS, () => window.location.pathname);
+
+/** The number of the rule that is open, or `new` while somebody writes one. */
+export const useOpenRule = () => useOpen(`${RULES}/`, () => RULES);
+
+/** Whether the page about rules is open. */
+export const useRulesPage = () => useAddress((hash) => hash.startsWith(RULES))[0];
 
 /** Whether list and question are shown next to each other. */
 export function useWide(): boolean {
