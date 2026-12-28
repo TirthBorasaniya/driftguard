@@ -189,6 +189,24 @@ def test_the_sentences_about_the_untouched_test_say_what_its_results_say():
             assert sentence in text, f"{name}: {sentence}"
 
 
+def test_the_strategy_of_the_kubernetes_chart_did_worst_of_those_that_retrain():
+    flows, edits = (
+        json.loads((REPO_ROOT / "results" / f"{name}.json").read_text())["metrics"]
+        for name in ("e6_recovery", "e11_wikipedia")
+    )
+    edits, decisions = edits["arms"]["people"], (REPO_ROOT / "DECISIONS.md").read_text()
+    pairs = []
+    for arms in (flows["periods"]["report"]["arms"], edits):
+        for measure in ("roc_auc", "recall_at_budget"):
+            found = {name: arm[measure] for name, arm in arms.items() if name != "static"}
+            assert min(found, key=found.get) == "drift_triggered"
+        pairs.append([arms[name]["roc_auc"] for name in ("drift_triggered", "error_triggered")])
+    assert "(E6: ROC-AUC {:.3f}, the default {:.3f})".format(*pairs[0]) in decisions
+    alarms = edits["drift_triggered"]["false_alarm_rate"]
+    said = "(E11: {:.3f} and {:.3f}, with an alarm on {:.0%} of the normal edits)"
+    assert said.format(*pairs[1], alarms) in decisions
+
+
 def test_the_limits_of_rules_in_the_text_are_those_of_the_settings():
     rules = load_config(REPO_ROOT / "configs" / "rules.yaml")
     past, silent, ends = rules["past_days"], rules["silent"], rules["ends"]

@@ -1,0 +1,7 @@
+This is the older mode of DriftGuard. It retrains on drift signals. Of all strategies that retrain, this one
+did worst on Kyoto (E6) and on Wikipedia edits (E11).
+
+The chart has no Postgres. There is no default strategy, no decision log, and no review screen. The Compose
+stack has all of them: make up
+
+docs/results.md has the numbers, and DECISIONS.md the reasons (D-059).

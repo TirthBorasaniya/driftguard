@@ -1,5 +1,6 @@
 """Tests for the Kubernetes layer: chart files, rendered manifests, and E3b analysis."""
 
+import re
 import shutil
 import subprocess
 import sys
@@ -9,6 +10,7 @@ import pytest
 import yaml
 
 from driftguard.benchmark.k8s_autoscaling import analyze, job_manifest
+from driftguard.common.config import load_config
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -63,6 +65,17 @@ def test_static_manifests():
     partitions = {t["metadata"]["name"]: t["spec"]["partitions"] for t in topics}
     assert partitions["flows.cicids2017.v1"] == 6 and partitions["drift.events"] == 1
     assert partitions["flows.dlq"] == 1 and partitions["predictions.v1"] == 6
+
+
+def test_the_chart_says_that_it_is_the_older_mode():
+    """Whoever installs it should not expect the default strategy (DECISIONS D-059)."""
+    helpers = (CHART / "templates" / "_helpers.tpl").read_text()
+    strategy = re.search(r"name: RETRAIN_STRATEGY, value: (\w+)", helpers)[1]
+    assert strategy != load_config(ROOT / "configs" / "retrain.yaml")["strategy"]
+    own = [CHART / name for name in ("Chart.yaml", "values.yaml", "templates/NOTES.txt")]
+    docs = [ROOT / name for name in ("README.md", "docs/architecture.md", "docs/runbook.md")]
+    for path in (*own, *docs):
+        assert "older mode" in path.read_text(), path
 
 
 @needs_helm

@@ -109,8 +109,8 @@ recorded and shown.
   evidence is missing. It is meant for sources where a training run or a label is expensive.
 - `drift_signals` retrains on drift events and needs no decision log. A challenger must gain 0.01
   PR-AUC on 3,000 labelled shadow events and pass a canary stage: 10% of the traffic by a hash of the
-  event id, checked against p99 latency, error rate, and positive-rate guardrails. Kubernetes runs this
-  one, because its chart has no Postgres.
+  event id, checked against p99 latency, error rate, and positive-rate guardrails. It is the older mode,
+  which the Kubernetes chart runs (D-059).
 
 ## Training-serving consistency
 
@@ -303,7 +303,11 @@ The same images run on kind. Strimzi runs Kafka in KRaft mode with the topics as
 resources. A KEDA ScaledObject scales the consumer deployment from 1 to 6 replicas (the partition
 count) on lag with a threshold of 5,000. Serving runs two replicas with a PodDisruptionBudget and a
 CPU HPA. ServiceMonitors, a PrometheusRule, and a dashboards ConfigMap come from the same files as
-the Compose stack. The chart has no Postgres, so it sets `RETRAIN_STRATEGY=drift_signals`.
+the Compose stack.
+
+The chart is the older mode. It has no Postgres, so it has no decision log, no default strategy, and no
+review screen, and it sets `RETRAIN_STRATEGY=drift_signals`. Of all strategies that retrain, this one did
+worst in E6 and E11. See D-059.
 
 ## Known limits of single parts
 

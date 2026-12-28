@@ -26,7 +26,7 @@ app.kubernetes.io/component: {{ . }}
 - {name: PREFECT_API_URL, value: "http://driftguard-prefect-server:4200/api"}
 - {name: SERVING_URL, value: "http://driftguard-serving:8001"}
 - {name: PROMETHEUS_URL, value: "http://{{ .Values.prometheusRelease }}-prometheus.monitoring:9090"}
-# the chart has no Postgres, which the label-driven strategies need for the decision log
+# the older mode: the default strategy needs the decision log, and the chart has no Postgres for it
 - {name: RETRAIN_STRATEGY, value: drift_signals}
 - {name: DATA_DIR, value: /app/data}
 - {name: OFFLINE_DIR, value: /app/data/offline}

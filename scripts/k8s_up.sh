@@ -71,4 +71,5 @@ helm upgrade --install driftguard deploy/k8s/charts/driftguard --namespace "${AP
 kubectl apply -f deploy/k8s/keda/scaledobject.yaml
 kubectl wait --for=condition=complete job/driftguard-bootstrap -n driftguard --timeout=45m
 kubectl wait --for=condition=available deployment --all -n driftguard --timeout=15m
-echo "DriftGuard is running on kind: serving http://127.0.0.1:8001, Prometheus :9090, Grafana :3000"
+echo "DriftGuard is running on kind in its older mode, which retrains on drift signals (DECISIONS D-059)"
+echo "Serving http://127.0.0.1:8001, Prometheus :9090, Grafana :3000"

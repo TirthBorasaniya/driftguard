@@ -12,7 +12,7 @@
 | Follow logs | `make logs` |
 | Stop | `make down` |
 | Run every test that needs Docker on a new stack | `make docker-test` (deletes the models, events, and answers of the present one; logs in `logs/docker-test`) |
-| Kubernetes | `make k8s-up`, `make k8s-down` |
+| Kubernetes, the older mode without review screen (D-059) | `make k8s-up`, `make k8s-down` |
 
 Only one stack runs at a time: `make up` and `make k8s-up` refuse to start while another Compose
 project or kind cluster is running.

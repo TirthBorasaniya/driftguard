@@ -380,8 +380,9 @@ worth their cost (E11), which says nothing about unknown attacks.
 
 - The stack is made for one machine: one Kafka broker, no replication, and plain HTTP. The review screen
   needs TLS in front of it before anybody uses it over a network.
-- The Kubernetes chart runs the earlier strategy, which retrains on drift signals and does worse in E6 and
-  E11. It has no Postgres and no review screen.
+- **The Kubernetes chart is the older mode.** It retrains on drift signals. Of all strategies that retrain,
+  this one did worst on Kyoto (E6) and on Wikipedia edits (E11). The chart has no Postgres, so it has no
+  default strategy, no decision log, and no review screen (D-059).
 
 ## Repository
 
@@ -392,7 +393,7 @@ worth their cost (E11), which says nothing about unknown attacks.
 | `configs` | Settings of the services, sources, and experiments |
 | `results` | One JSON file per experiment |
 | `tests` | Unit tests, and integration and end-to-end tests for the running stack |
-| `deploy/k8s` | Helm chart and kind cluster |
+| `deploy/k8s` | Helm chart and kind cluster for the older mode, which retrains on drift signals |
 | `docs` | Architecture, runbook, demo, protocols, results |
 
 The code is under the MIT license ([LICENSE](LICENSE)). The datasets are not part of the repository: Kyoto

@@ -1,4 +1,6 @@
 # Default values; deploy/k8s/values-kind.yaml overrides for the local kind cluster.
+# This chart is the older mode: it retrains on drift signals and has no Postgres, so there is no default
+# strategy, no decision log, and no review screen (DECISIONS D-059).
 dataset: cicids2017
 image:
   repository: driftguard-app
