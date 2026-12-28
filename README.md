@@ -130,6 +130,14 @@ traffic is normal, they write a rule: up to five conditions on inputs of the mod
    with few wrong hits. Anything else takes a second reviewer.
 4. **End.** After 14 days, unless somebody lets it go on, or when too many of its newest known hits were wrong.
 
+A rule that was written while the demo ran: the new UDP traffic is normal. It has been right about all 809
+events on which the model raised an alarm, and it decides 10% of its hits.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/rules-dark.png">
+  <img src="docs/images/rules-light.png" alt="The page about rules: four rules on the left, and for a live one its hits, how many of them were right, the same per day, and the buttons for the share that it decides">
+</picture>
+
 A person's answer counts before a rule, and a rule before the model. The model is still judged by its own
 decisions, so a rule cannot hide that it gets worse. [docs/runbook.md](docs/runbook.md#rules) has the limits
 and the API, and D-056 the reasons.
