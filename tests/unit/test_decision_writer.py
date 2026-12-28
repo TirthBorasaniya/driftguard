@@ -53,6 +53,7 @@ def _prediction(number, at_ms=0, **changes):
         "review_details": None,
         "review_threshold": None,
         "rule_hits": [],
+        "rule_decision": None,
         **changes,
     }
 

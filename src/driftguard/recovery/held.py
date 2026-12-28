@@ -18,6 +18,8 @@ from driftguard.recovery.questions import Day, Group, Place, Questions
 HELD_KEY = "dg:hold:{dataset}"
 DAY_KEY = "dg:hold:{dataset}:day:{day}"
 GROUP_KEY = "dg:hold:{dataset}:group:{digest}"
+# stands for the part of an event that no hold can ask for
+NO_PART = -1
 # counters of a day and running groups are needed only while their events arrive
 DAY_TTL_S = 3 * 24 * 3600
 
@@ -52,7 +54,8 @@ class Scored:
     A batch of scored events of one source in stream order, as parallel columns.
 
     `reason` says why an event would go to review for itself, see `parts.own_reason`. `inputs` holds
-    the model inputs in the columns `names`.
+    the model inputs in the columns `names`. Where rules have said what happens to an event, `ruled`
+    is set: it then goes to review for its `reason` only, and no hold can ask for it.
     """
 
     event_id: list[str]
@@ -65,6 +68,7 @@ class Scored:
     reason: list[str | None]
     inputs: np.ndarray
     names: list[str]
+    ruled: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
@@ -103,7 +107,7 @@ class ReviewRouter:
         """Why and where each event waits, None where the model decides. Each asks for itself."""
         single = np.array([reason is not None for reason in batch.reason])
         columns = batch.event_time, batch.segment, batch.score, batch.threshold
-        review, held = self.select(*columns, single)
+        review, held = self.select(*columns, single, batch.ruled)
         rows = zip(batch.event_id, batch.reason, review, held, strict=True)
         return [
             Review(HELD_PART if by_hold else reason, Place(event_id)) if sent else None
@@ -117,6 +121,7 @@ class ReviewRouter:
         score: np.ndarray,
         threshold: np.ndarray,
         single: np.ndarray | None = None,
+        ruled: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
         """
         Which of these events go to review, in stream order.
@@ -127,6 +132,8 @@ class ReviewRouter:
             Scored events, shape (n,).
         single : np.ndarray or None
             Events with a reason of their own, see `parts.own_reason`.
+        ruled : np.ndarray or None
+            Events that no hold can ask for, because rules have decided about them.
 
         Returns
         -------
@@ -147,6 +154,8 @@ class ReviewRouter:
                 self._count(key, {"events": int(own.sum())})
                 continue
             part = part_of(segment[own], score[own], threshold[own], plan["edges"])
+            if ruled is not None:
+                part[ruled[own]] = NO_PART
             review[own], held[own] = self._route(key, part, plan, single[own])
         return review, held
 
@@ -204,7 +213,10 @@ class QuestionRouter:
         """Why and where each event waits, None where the model decides."""
         saved = self.redis.get(HELD_KEY.format(dataset=self.dataset))
         plan = json.loads(saved) if saved else {"step_ms": 0, "left": {}, "edges": []}
-        part = part_of(batch.segment, batch.score, batch.threshold, plan["edges"]).tolist()
+        part = part_of(batch.segment, batch.score, batch.threshold, plan["edges"])
+        if batch.ruled is not None:
+            part[batch.ruled] = NO_PART
+        part = part.tolist()
         out: list[Review | None] = [None] * len(batch.event_id)
         day = batch.event_time // DAY_MS
         for number in np.unique(day):

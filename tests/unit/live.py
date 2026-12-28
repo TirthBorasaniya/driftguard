@@ -256,7 +256,7 @@ class LiveStack:
             behavior_sink=BehaviorSink(self.dataset, self.offline, None) if computer else None,
             reviews=self.router_of(self.redis, self.dataset, float(self.hold["cap"])),
             host_key=HostKeyer(SALT).key if computer else None,
-            rules=RuleChecker(self.redis, self.dataset),
+            rules=RuleChecker(self.redis, self.dataset, float(self.rules.config["sample"])),
         )
 
     def start_writer(self):

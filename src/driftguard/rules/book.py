@@ -89,6 +89,7 @@ class RuleBook:
     def __init__(self, engine: Engine, source: str, config: Mapping[str, Any]):
         self.engine = engine
         self.source = source
+        self.config = config
         self.lasts_ms = int(config["ends"]["days"]) * DAY_MS
 
     # ----- reading -----

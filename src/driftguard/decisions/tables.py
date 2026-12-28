@@ -53,6 +53,8 @@ decisions = Table(
     Column("shadow_score", Double),
     # why the event does not look like normal traffic; empty for an ordinary one
     Column("unusual", String(64)),
+    # what rules decided instead of the model; empty where none did
+    Column("rule_decision", Integer),
     # number of the newest transaction that changed what is decided about the event
     Column("change", BigInteger, nullable=False, server_default="0"),
     Index("ix_decisions_source_event_time", "source", "event_time"),

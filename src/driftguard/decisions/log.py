@@ -198,7 +198,7 @@ class SqlDecisionLog:
             Events that were new.
         """
         columns = ("event_id", "event_time", "model_version", "score", "threshold", "decision")
-        columns += ("segment", "shadow_version", "shadow_score", "unusual")
+        columns += ("segment", "shadow_version", "shadow_score", "unusual", "rule_decision")
         # both copies of an event can come in one poll, and only the first one counts
         first: dict[str, dict[str, Any]] = {}
         for prediction in predictions:

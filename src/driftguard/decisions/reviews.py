@@ -19,7 +19,7 @@ from driftguard.decisions.tables import (
 
 # ============= Constants =============
 
-MODEL, REVIEWER, IN_REVIEW = "model", "reviewer", "in review"
+MODEL, RULE, REVIEWER, IN_REVIEW = "model", "rule", "reviewer", "in review"
 NEWEST, FIRST, MOST_DIFFERENT = "newest", "first", "most different"
 # most hosts of each kind that a group lists
 MOST_HOSTS = 20
@@ -359,18 +359,22 @@ class ReviewQueue:
         """
         The decision about one event and who made it.
 
-        An event in review has no decision until its question is answered. When the reviewer was not
-        sure, the model's decision stands.
+        An event in review has no decision until its question is answered. A person comes before the
+        rules, and the rules before the model. When the reviewer was not sure, what comes next
+        stands.
         """
-        o_waits = row["group_id"] is not None and row["answer"] is None
-        by = IN_REVIEW if o_waits else MODEL if row["verdict"] is None else REVIEWER
-        decision = {IN_REVIEW: None, MODEL: row["decision"], REVIEWER: row["verdict"]}[by]
+        if row["group_id"] is not None and row["answer"] is None:
+            by, decision = IN_REVIEW, None
+        else:
+            said = ((REVIEWER, "verdict"), (RULE, "rule_decision"), (MODEL, "decision"))
+            by, decision = next((who, row[c]) for who, c in said if row[c] is not None)
         return {
             "event_id": row["event_id"],
             "event_time": row["event_time"],
             "decision": decision,
             "decided_by": by,
             "model_decision": row["decision"],
+            "rule_decision": row["rule_decision"],
             "score": row["score"],
             "threshold": row["threshold"],
             "model_version": row["model_version"],

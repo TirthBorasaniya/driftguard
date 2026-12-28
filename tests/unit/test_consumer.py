@@ -275,13 +275,22 @@ def test_a_prediction_names_the_rules_that_its_event_meets():
     longer = Rule((Condition("flow_duration", ">", middle),), 0)
     proc.process(_messages(records[:3]))
     assert all(p["rule_hits"] == [] for p in emitted)  # a load test checks no rules
-    proc.rules = RuleChecker(redis, "cicids2017")
+    proc.rules = RuleChecker(redis, "cicids2017", 0.0)
     publish_rules(redis, "cicids2017", 1, [LiveRule(3, 2, longer, 0.0, 2**62)])
     proc.process(_messages(records[3:]))
     met = {p["event_id"]: p["rule_hits"] for p in emitted[3:]}
     for record in records[3:]:
         expected = [{"rule": 3, "version": 2, "decided": False}]
         assert met[record["event_id"]] == (expected if record["flow_duration"] > middle else [])
+    assert all(p["rule_decision"] is None for p in emitted)
+    # once it is live it decides, and the decision of the model stays next to it
+    publish_rules(redis, "cicids2017", 2, [LiveRule(3, 2, longer, 1.0, 2**62)])
+    proc.process(
+        _messages([dict(record, event_id=f"next-{i}") for i, record in enumerate(records)])
+    )
+    longest = sum(record["flow_duration"] > middle for record in records)
+    assert [p["rule_decision"] for p in emitted[9:]].count(0) == longest > 0
+    assert all(p["decision"] == 1 for p in emitted)
 
 
 def test_unusual_events_and_those_near_the_threshold_go_to_review_unless_they_alarm():

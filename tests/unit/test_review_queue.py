@@ -18,6 +18,7 @@ from driftguard.decisions.reviews import (
     MOST_HOSTS,
     NEWEST,
     REVIEWER,
+    RULE,
     AnsweredError,
     OutdatedError,
     ReviewQueue,
@@ -242,6 +243,22 @@ def test_a_reader_of_the_changes_sees_every_decision_once_it_is_made(log, queue)
     ]
     assert queue.changes(place) == ([], place)
     assert ReviewQueue(log.engine, "cicids2017").changes() == ([], (0, ""))
+
+
+def test_a_person_comes_before_the_rules_and_the_rules_before_the_model(log, queue):
+    asked = {"review": True, "decision": 0, "rule_decision": 1}
+    events = [_prediction(n, n, **asked) for n in (11, 12, 13)]
+    log.store([*events, _prediction(14, 14, decision=0, rule_decision=1)], [], {})
+    queue.answer("e11", 0, 1, "ana", 1)
+    queue.answer("e12", None, 1, "ana", 1)  # not sure, so the rule decides
+    assert decided(queue, 11, 12, 13, 14) == [
+        (REVIEWER, 0),
+        (RULE, 1),
+        (IN_REVIEW, None),
+        (RULE, 1),
+    ]
+    outcome = queue.outcome("e14")
+    assert (outcome["model_decision"], outcome["rule_decision"]) == (0, 1)
 
 
 # ----- migration -----

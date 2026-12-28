@@ -5,3 +5,5 @@ version: 1
 past_days: {default: 7, most: 28}
 # a rule on live traffic ends by itself after this many days of event time
 ends: {days: 14}
+# share of the events that rules call normal which a person sees nevertheless
+sample: 0.01

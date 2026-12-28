@@ -306,15 +306,16 @@ class Outcome(BaseModel):
     """
     What is decided about one event, and by whom.
 
-    An event in review has no decision yet. If the reviewer was not sure, the model's decision
-    stands and the reviewer is named.
+    An event in review has no decision yet. A reviewer comes before the rules, and the rules before
+    the model. If the reviewer was not sure, what comes next stands and the reviewer is named.
     """
 
     event_id: str
     event_time: int
     decision: Decision | None
-    decided_by: Literal["model", "reviewer", "in review"]
+    decided_by: Literal["model", "rule", "reviewer", "in review"]
     model_decision: Decision
+    rule_decision: Decision | None = Field(description="None where no rule has decided")
     score: float
     threshold: float
     model_version: str

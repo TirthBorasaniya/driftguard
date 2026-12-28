@@ -89,7 +89,7 @@ def _group(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _outcome(row: dict[str, Any]) -> dict[str, Any]:
-    names = ("decision", "model_decision", "label")
+    names = ("decision", "model_decision", "rule_decision", "label")
     return {**row, **{name: NAMES.get(row[name]) for name in names}}
 
 

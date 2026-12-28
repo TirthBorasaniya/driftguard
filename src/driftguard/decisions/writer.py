@@ -95,7 +95,7 @@ class DecisionWriter:
                 # an event without a group asks for itself
                 record["review_group"] = record.get("review_group") or record["event_id"]
                 record["review_question"] = record.get("review_question") or 1
-                for name in ("unusual", "review_details", "review_threshold"):
+                for name in ("unusual", "review_details", "review_threshold", "rule_decision"):
                     record.setdefault(name, None)
                 record.setdefault("rule_hits", [])
             rows.append((stream, message.partition(), record))

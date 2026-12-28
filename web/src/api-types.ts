@@ -191,15 +191,17 @@ export interface NewRule {
 /**
  * What is decided about one event, and by whom.
  *
- * An event in review has no decision yet. If the reviewer was not sure, the model's decision
- * stands and the reviewer is named.
+ * An event in review has no decision yet. A reviewer comes before the rules, and the rules before
+ * the model. If the reviewer was not sure, what comes next stands and the reviewer is named.
  */
 export interface Outcome {
   event_id: string;
   event_time: number;
   decision: "normal" | "attack" | null;
-  decided_by: "model" | "reviewer" | "in review";
+  decided_by: "model" | "rule" | "reviewer" | "in review";
   model_decision: "normal" | "attack";
+  /** null where no rule has decided */
+  rule_decision: "normal" | "attack" | null;
   score: number;
   threshold: number;
   model_version: string;

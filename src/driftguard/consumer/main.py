@@ -120,7 +120,7 @@ class BatchProcessor:
     host_key : callable or None
         Salted key of an address, so that a reviewer can tell hosts apart; None shows no hosts.
     rules : RuleChecker or None
-        Notes the rules of reviewers that an event meets; None checks none.
+        Checks the rules of reviewers, which decide before the model; None checks none.
     """
 
     def __init__(
@@ -307,10 +307,13 @@ class BatchProcessor:
         segment = self.segmenter.codes(inputs[:, : len(self.features)].astype(np.float32))
         scored = self._scored(response.results, by_id, segment, inputs, names)
         nothing = [None] * len(response.results)
+        hits, by_rules = nothing, nothing
+        if self.rules is not None:
+            checked = self.rules.check(scored)
+            scored, hits, by_rules = checked.route(scored), checked.hits, checked.decision
         reviews = self.reviews.route(scored) if self.reviews else nothing
-        hits = self.rules.check(scored) if self.rules else nothing
-        rows = zip(response.results, segment, reviews, inputs, hits, strict=True)
-        for result, code, review, values, met in rows:
+        rows = zip(response.results, segment, reviews, inputs, hits, by_rules, strict=True)
+        for result, code, review, values, met, by_rule in rows:
             _, record = by_id[result["event_id"]]
             prediction = {
                 "event_id": result["event_id"],
@@ -333,6 +336,7 @@ class BatchProcessor:
                 "review_question": review.place.question if review else None,
                 "review_details": self._details(record, values, names) if review else None,
                 "rule_hits": met or [],
+                "rule_decision": by_rule,
             }
             self.emit_prediction(prediction)
             outcome.predictions.append(prediction)
@@ -431,8 +435,7 @@ class ConsumerService:
             behavior_sink=self._behavior_sink(offline),
             reviews=review_router(self.redis, dataset, self._review_cap()),
             host_key=self._host_key(),
-            # without the log nobody writes rules, and a load test sends zeros instead of inputs
-            rules=RuleChecker(self.redis, dataset) if self._review_cap() is not None else None,
+            rules=self._rules(),
         )
         self.label_sink = None
         if cfg["label_sink"]["enabled"] and offline is not None:
@@ -462,6 +465,13 @@ class ConsumerService:
         if self.settings.stream_features_mode == "off":
             return None  # a load test sends zeros, which no normal event has
         return float(load_config(self.settings.config_path("segment_hold.yaml"))["cap"])
+
+    def _rules(self) -> RuleChecker | None:
+        """The rules of reviewers; without the log there are none, and a load test sends zeros."""
+        if self._review_cap() is None:
+            return None
+        config = load_config(self.settings.config_path("rules.yaml"))
+        return RuleChecker(self.redis, self.dataset, float(config["sample"]))
 
     def _host_key(self) -> Callable[[str], str] | None:
         """Salted keys for a source whose flows carry addresses, which nobody else gets to see."""

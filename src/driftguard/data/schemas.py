@@ -119,6 +119,8 @@ def prediction_schema() -> dict:
             # what a reviewer sees of the event, as JSON
             {"name": "review_details", "type": ["null", "string"], "default": None},
             {"name": "rule_hits", "type": {"type": "array", "items": hit}, "default": []},
+            # what rules decided about the event instead of the model
+            {"name": "rule_decision", "type": ["null", "int"], "default": None},
         ],
     }
 
