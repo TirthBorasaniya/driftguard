@@ -144,6 +144,7 @@ make account NAME=ana ROLE=reviewer
 | Python: lint, unit tests | `make lint`, `make test` |
 | Review screen: lint, types, tests (needs Node 26) | `make web-check` |
 | Tests against the running stack | `make test-integration` |
+| Every test that needs Docker, on a new stack (deletes the data of the present one) | `make docker-test` |
 
 [docs/runbook.md](docs/runbook.md) covers alerts, failures, and settings.
 

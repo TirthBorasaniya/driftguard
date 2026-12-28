@@ -76,7 +76,7 @@ eval-e1:
 producer:
 	$(PY) -m driftguard.producer.replay
 
-.PHONY: up down logs bootstrap bootstrap-synthetic fit-gx-bounds test-integration replay
+.PHONY: up down logs bootstrap bootstrap-synthetic fit-gx-bounds test-integration docker-test replay
 
 up: env
 	./scripts/check_stack_free.sh compose
@@ -102,6 +102,13 @@ fit-gx-bounds:
 
 test-integration:
 	$(UV) run pytest -m integration $(or $(TESTS),tests/integration)
+
+# deletes the data of the stack, starts it again with a first model from synthetic traffic, and runs
+# every test that needs it; the logs stay in logs/docker-test
+docker-test: env
+	./scripts/check_stack_free.sh compose
+	@mkdir -p data/raw data/processed results
+	$(PY) scripts/docker_test.py
 
 replay:
 	docker compose run --rm producer python -m driftguard.producer.replay $(ARGS)
