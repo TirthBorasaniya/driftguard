@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "run_id": "2026-12-28T21-04-48Z_e11_revert_risk",
+  "git_sha": "2c9c1e0",
+  "git_dirty": false,
+  "timestamp_utc": "2026-12-28T21:04:48Z",
+  "config_path": "configs/eval/e11.yaml",
+  "config_sha256": "0ab659cc3216ac4af2084afd0ec79184e0dca7365e3b2bbb626aebbca116ba30",
+  "environment": {
+    "python": "3.11.17",
+    "platform": "darwin",
+    "packages": {
+      "lightgbm": "4.6.0",
+      "numpy": "1.26.4",
+      "pandas": "2.2.3",
+      "scikit-learn": "1.6.1",
+      "onnxruntime": "1.31.0",
+      "onnxmltools": "1.16.0",
+      "mlflow": "2.22.5",
+      "prefect": "3.4.25",
+      "feast": "0.49.0",
+      "great-expectations": "1.24.0",
+      "evidently": "0.4.40",
+      "river": "0.23.0",
+      "confluent-kafka": "2.16.0",
+      "redis": "4.6.0",
+      "fastapi": "0.143.1"
+    },
+    "hardware": "Apple M4, 10 logical CPUs, 16 GB"
+  },
+  "metrics": {
+    "edits": 36800,
+    "without_a_score": 66,
+    "all": {
+      "edits": 36734,
+      "bad": 18371,
+      "months": 46,
+      "driftguard": {
+        "roc_auc": 0.9078561035938817,
+        "recall_at_budget": 0.22429406103110341
+      },
+      "revert_risk": {
+        "roc_auc": 0.881079252340395,
+        "recall_at_budget": 0.15751645314442292
+      },
+      "difference": {
+        "roc_auc": {
+          "difference": 0.026776851253486937,
+          "low": 0.02363996265686632,
+          "high": 0.02977955686733954,
+          "margin": null,
+          "verdict": "higher"
+        },
+        "recall_at_budget": {
+          "difference": 0.06677760788668047,
+          "low": 0.04924572201391689,
+          "high": 0.08877734206628245,
+          "margin": null,
+          "verdict": "higher"
+        }
+      }
+    },
+    "newest": {
+      "edits": 9583,
+      "bad": 4791,
+      "months": 12,
+      "driftguard": {
+        "roc_auc": 0.9201937239146412,
+        "recall_at_budget": 0.2736118312240744
+      },
+      "revert_risk": {
+        "roc_auc": 0.8919663598780635,
+        "recall_at_budget": 0.16090716741602754
+      },
+      "difference": {
+        "roc_auc": {
+          "difference": 0.02822736403657756,
+          "low": 0.020929324099489558,
+          "high": 0.034654409386965415,
+          "margin": null,
+          "verdict": "higher"
+        },
+        "recall_at_budget": {
+          "difference": 0.11270466380804692,
+          "low": 0.07893483926850489,
+          "high": 0.1600122275199555,
+          "margin": null,
+          "verdict": "higher"
+        }
+      }
+    },
+    "configs": {
+      "configs/eval/e11.yaml": "0ab659cc3216ac4af2084afd0ec79184e0dca7365e3b2bbb626aebbca116ba30",
+      "configs/data/wikipedia.yaml": "4f325cd16e890fadb718e6d09139035c5c881364241c1cfe713e55f7f224d792",
+      "configs/drift_policy.yaml": "fc10dee963021d0b751dc728d54c94d3e1ab6626b8a09ce73291409959eee5b1",
+      "configs/eval/e7.yaml": "1bfa1ddf603d51e3443de2425145a244a4dd39a3def7caff2a48053709d0a12f",
+      "configs/model.yaml": "53d025de338ba67092717b0b3c4fb63f4ab50a29e96e5fff18b6e893a4c1f119",
+      "configs/recovery_policy.yaml": "ec442216ea4c3eeb01035bb6baada8fb3f2b4766bdc3154251b64fdba1039690",
+      "configs/retrain.yaml": "873838d5a026b3cf06f8ac9c80819193bdf4937951aa25346999e402ace20c1d",
+      "configs/rollout.yaml": "0d9eb46da3397450684e8cb871adf9c21c3b82dfd47a288ed3d04280427b8714",
+      "configs/segment_hold.yaml": "dd3d32c2102944cd8270da7392a7a5cc593ce4b40423678a577a9cea6116f821"
+    }
+  },
+  "notes": "Both models on the same sample of edits. Wikimedia's model reads what an edit changed, and it looks up what the author has done until today, so on old edits it knows a part of the future."
+}
