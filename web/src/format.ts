@@ -18,7 +18,10 @@ const YEAR = new Intl.DateTimeFormat("en-GB", {
 });
 
 export const count = (value: number) => COUNT.format(value);
-export const events = (value: number) => `${count(value)} ${value === 1 ? "event" : "events"}`;
+/** A number with its noun, in the form that fits. */
+export const counted = (value: number, one: string, many: string) =>
+  `${count(value)} ${value === 1 ? one : many}`;
+export const events = (value: number) => counted(value, "event", "events");
 export const percent = (share: number) => PERCENT.format(share);
 export const score = (value: number) => value.toFixed(3);
 export const clock = (ms: number) => CLOCK.format(ms);
@@ -81,9 +84,13 @@ const FEATURES: Record<string, Feature> = {
     show: (value) => String(Math.round(value)),
     label: true,
   },
+  src_conn_count_10s: { name: "Flows of source, 10 s", show: count },
   src_conn_count_60s: { name: "Flows of source, 60 s", show: count },
+  dst_conn_count_10s: { name: "Flows to destination, 10 s", show: count },
   src_unique_dst_ports_60s: { name: "Ports contacted, 60 s", show: count },
   src_unique_dst_hosts_60s: { name: "Hosts contacted, 60 s", show: count },
+  src_mean_fwd_bytes_60s: { name: "Mean bytes out of source, 60 s" },
+  src_syn_flow_share_60s: { name: "Flows of source with SYN, 60 s", show: percent },
 };
 
 /** Name of an input of the model as a reviewer reads it. */

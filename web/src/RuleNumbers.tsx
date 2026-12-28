@@ -1,5 +1,5 @@
 import type { RuleCount, RuleInput, RuleRecord, RuleVersion } from "./api-types";
-import { count, day, featureName, score, span } from "./format";
+import { count, counted, day, events, featureName, score, span } from "./format";
 import { valueText } from "./words";
 
 type Decision = RuleVersion["decision"];
@@ -22,7 +22,10 @@ function Row({ title, hits, right, wrong, unknown }: RuleCount & { title: string
 export function RuleNumbers({ record, decision }: { record: RuleRecord; decision: Decision }) {
   const { total, days } = record;
   const { changed, same, left } = total;
-  const kept = decision === "attack" ? "attacks that both miss" : "false alarms that stay";
+  const kept =
+    decision === "attack"
+      ? counted(left, "attack that both miss", "attacks that both miss")
+      : counted(left, "false alarm that stays", "false alarms that stay");
   const met = days.filter((one) => one.changed.hits > 0);
   return (
     <>
@@ -45,9 +48,9 @@ export function RuleNumbers({ record, decision }: { record: RuleRecord; decision
         </table>
       </div>
       <p>
-        If it decided all of its hits: <strong>{count(changed.right)}</strong> wrong decisions
-        fewer, <strong>{count(changed.wrong)}</strong> more. {count(left)} {kept}, in{" "}
-        {count(total.events)} events.
+        If it decided all of its hits: <strong>{count(changed.right)}</strong>{" "}
+        {changed.right === 1 ? "wrong decision" : "wrong decisions"} fewer,{" "}
+        <strong>{count(changed.wrong)}</strong> more. {kept}, in {events(total.events)}.
       </p>
       {met.length > 1 && (
         <div className="scroll">

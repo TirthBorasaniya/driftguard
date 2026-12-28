@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { between, compared, events, featureName, featureValue, percent, span } from "./format";
+import {
+  between,
+  compared,
+  counted,
+  events,
+  featureName,
+  featureValue,
+  percent,
+  span,
+} from "./format";
 
 const at = (day: number, hour: number, minute: number) => Date.UTC(2017, 6, day, hour, minute);
 
@@ -55,6 +64,9 @@ describe("format", () => {
   });
 
   it("writes amounts", () => {
+    expect(counted(1, "attack that both miss", "attacks that both miss")).toBe(
+      "1 attack that both miss",
+    );
     expect([events(1), events(1200), percent(0.028), percent(0)]).toEqual([
       "1 event",
       "1,200 events",
