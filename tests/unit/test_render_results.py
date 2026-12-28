@@ -163,8 +163,12 @@ def test_the_replay_after_the_fix_is_marked_as_a_diagnostic():
 @pytest.mark.parametrize("block", README_BLOCKS)
 def test_a_block_is_empty_if_one_of_its_results_is_missing(tmp_path, block):
     names, _ = README_BLOCKS[block]
-    for name in names:
-        shutil.copyfile(REPO_ROOT / "results" / f"{name}.json", tmp_path / f"{name}.json")
+    committed = [REPO_ROOT / "results" / f"{name}.json" for name in names]
+    if not all(path.exists() for path in committed):  # a run that is still to come
+        assert render_block(block, REPO_ROOT / "results") == ""
+        return
+    for path in committed:
+        shutil.copyfile(path, tmp_path / path.name)
     text = render_block(block, tmp_path)
     assert text and all(f"`results/{name}.json`" in text for name in names)
     (tmp_path / f"{names[-1]}.json").unlink()
