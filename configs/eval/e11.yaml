@@ -1,0 +1,65 @@
+# E11: does the default strategy work on a source that nobody had looked at? Edits of Greek Wikipedia.
+# docs/wikipedia-edits.md explains every value. The settings of the strategies, of the segment hold, and
+# of the model are those of the live stack, and nothing here was chosen by its effect on a score.
+version: 1
+dataset: wikipedia
+source_config: configs/data/wikipedia.yaml
+policy_config: configs/recovery_policy.yaml
+hold_config: configs/segment_hold.yaml
+live_configs:
+  model: configs/model.yaml
+  drift_policy: configs/drift_policy.yaml
+  retrain: configs/retrain.yaml
+  rollout: configs/rollout.yaml
+# price of a wrong decision, reviewers, and intervals of the segment hold, as in E7 and E8
+breaks_config: configs/eval/e7.yaml
+# `history` to `first` trains the first model, `first` to `end` is served. Lines of the dump from
+# `read_until` on are not kept, so an edit whose label would arrive after it has none
+stages:
+  # tries the whole evaluation on years that are no test
+  rehearsal: {history: 2019-01-01, first: 2020-01-01, end: 2021-01-01, read_until: 2021-01-01}
+  # opened once
+  test: {history: 2019-01-01, first: 2021-01-01, end: 2026-11-01, read_until: 2026-11-03}
+# a seed sets the LightGBM seed and the sample of labels that a strategy reads
+seeds: [1, 2, 3, 4, 5]
+arms:
+  - static
+  - monthly
+  - monthly_gated
+  - quarterly
+  - error_triggered
+  - error_triggered_hold
+  - drift_triggered
+  - policy
+  - policy_hold
+# the default strategy, the one with which it has to keep up, and the one that it has to beat
+default: error_triggered
+keeps_up_with: monthly
+beats: static
+# the default with the segment hold beside it
+held: error_triggered_hold
+# largest loss against monthly retraining that still counts as keeping up, as in E6
+margins: {roc_auc: 0.01, recall_at_budget: 0.03}
+metrics:
+  # events of one model in one month are left out below this many rows of a class
+  min_rows_per_class: 100
+  bootstrap: {resamples: 1000, block_days: 7, seed: 11}
+# reviews just below the threshold, and one answer for near-identical edits: the settings of CICIDS2017
+near_threshold:
+  policy: {false_alarm_budget: 0.001, review_budget: 0.01}
+  # largest share of the reviewed edits that a shared answer may decide wrongly, as in E10
+  most_wrong: 0.001
+# Wikimedia's own model on a sample of the same edits; it has learned from edits of 2022
+revert_risk:
+  url: https://api.wikimedia.org/service/lw/inference/v1/models/revertrisk-language-agnostic:predict
+  language: el
+  contact: https://github.com/TirthBorasaniya/driftguard
+  # a third of the 15 requests a second that Wikimedia allows without a login, one after the other
+  requests_per_second: 5
+  # edits per month, that people reverted and that nobody reverted
+  per_month: {rehearsal: 25, test: 400}
+  min_rows_per_class: {rehearsal: 10, test: 100}
+  first: {rehearsal: 2020-01-01, test: 2023-01-01}
+  # it looks up what an author has done until today, which favours it least on the newest edits
+  newest_months: 12
+  seed: 23
