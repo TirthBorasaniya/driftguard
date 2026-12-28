@@ -3,11 +3,9 @@
 import itertools
 import uuid
 from collections import Counter
-from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any
 
-import httpx
 import numpy as np
 import pandas as pd
 import pytest
@@ -45,15 +43,6 @@ FROM reviews r JOIN decisions d USING (event_id) JOIN wanted USING (event_id)
 """
 # what can become of an event that nobody has to look at
 CAUGHT, NO_ROOM, MISSED = "caught by the model", "no room for a question", "missed"
-
-
-@pytest.fixture(scope="module")
-def api() -> Iterator[httpx.Client]:
-    """The review API for a script, which has no account."""
-    settings = get_settings()
-    headers = {"Authorization": f"Bearer {settings.admin_token.get_secret_value()}"}
-    with httpx.Client(base_url=settings.reviews_url, headers=headers, timeout=10) as client:
-        yield client
 
 
 @pytest.fixture(scope="module")
