@@ -16,6 +16,7 @@ from driftguard.benchmark.live_break import (
     ATTACKS,
     FIRST_DAY_MS,
     NEW_FIRST_MODEL,
+    TCP,
     passed_narrowly,
 )
 from driftguard.common.clock import DAY_MS, MINUTE_MS, day_start
@@ -100,6 +101,8 @@ def day(api) -> SimpleNamespace:
         return part.assign(score=part["event_id"].map(dict(log_rows(SCORES, ids))).astype(float))
 
     attacks = synthetic_flows(DATASET, ATTACKS, attack_rate=1.0, seed=31)
+    # a traffic type that nothing else uses: a hold on another one can last from an earlier test
+    attacks = attacks.assign(protocol=np.float32(TCP), dst_port=np.float32(8443))
     event = passed_narrowly(attacks, tried, model.review_threshold, model.threshold)
 
     later_ms = start_ms + 60 * MINUTE_MS
