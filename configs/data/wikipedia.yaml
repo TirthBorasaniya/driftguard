@@ -1,0 +1,74 @@
+# Edits of Greek Wikipedia from the MediaWiki History dump, for an evaluation on recorded data
+# (docs/wikipedia-edits.md). Everything below follows from Wikimedia's documentation of the dump and was
+# fixed before the file was read; no value was chosen by its effect on a score.
+version: 1
+dataset: wikipedia
+wiki: elwiki
+url: https://dumps.wikimedia.org/other/mediawiki_history/2026-11/elwiki/2026-11.elwiki.all-time.tsv.bz2
+archive: 2026-11.elwiki.all-time.tsv.bz2
+bytes: 975799044
+# Wikimedia publishes no checksum; scripts/download_wikipedia.py records this one on the first download
+sha256: null
+raw_dir: data/raw/wikipedia
+processed_dir: data/processed/wikipedia
+
+labels:
+  # an edit is bad if somebody else has reverted it and the revert still stands this long after the edit;
+  # every label arrives at that moment
+  after_hours: 48
+
+# the usual limits of Wikimedia's wikis for an account that is no longer new
+new_account: {edits: 10, days: 4}
+
+# tags that the software sets when an edit is saved. Tags can also be added later, for example
+# mw-reverted, so nothing outside of these lists is read
+tags:
+  mobile: [mobile edit, mobile web edit, mobile app edit, advanced mobile edit, android app edit, ios app edit]
+  visual: [visualeditor, visualeditor-switched]
+
+vocabularies:
+  author_kind: [ip, temporary, new, older]
+  device: [desktop, mobile]
+  editor: [source, visual]
+
+# columns whose combination names a traffic type; diagnosis compares these segments
+segments:
+  - {feature: author_kind}
+  - {feature: device}
+
+# facts about author, page, and edit at the moment of the edit; -1 stands for what is not known
+features:
+  - {name: author_kind, vocabulary: author_kind, min: 0, max: 3}
+  - {name: author_age_days, min: -1, max: null}
+  # edits before this one
+  - {name: author_edits, min: -1, max: null}
+  - {name: author_pause_s, min: -1, max: null}
+  - {name: author_groups, min: 0, max: null}
+  - {name: page_age_days, min: -1, max: null}
+  - {name: page_edits, min: -1, max: null}
+  - {name: page_pause_s, min: -1, max: null}
+  - {name: bytes_after, min: 0, max: null}
+  - {name: bytes_added, min: 0, max: null}
+  - {name: bytes_removed, min: 0, max: null}
+  - {name: minor, min: 0, max: 1}
+  - {name: comment_length, min: 0, max: null}
+  # the edit brings the page back to an earlier version
+  - {name: restores, min: 0, max: 1}
+  - {name: device, vocabulary: device, min: 0, max: 1}
+  - {name: editor, vocabulary: editor, min: 0, max: 1}
+  - {name: hour, min: 0, max: 23}
+  - {name: weekday, min: 0, max: 6}
+
+reviews:
+  show: [author_edits, author_age_days, page_edits, comment_length]
+  # the rule of CICIDS2017 with the columns of this source
+  groups:
+    columns: [bytes_added, bytes_removed, author_edits]
+    range_factor: 4
+    pause_minutes: 60
+    ask_again_at: 10
+    at_start: 50
+    per_event: 0.001
+
+stream_features:
+  enabled: false

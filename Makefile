@@ -157,10 +157,13 @@ benchmark: benchmark-drift benchmark-onnx
 
 eval: eval-e1 eval-e5
 
-.PHONY: download-kyoto
+.PHONY: download-kyoto download-wikipedia
 
 download-kyoto:
 	$(PY) scripts/download_kyoto_anoshift.py
+
+download-wikipedia:
+	$(PY) scripts/download_wikipedia.py
 
 .PHONY: eval-e4
 
@@ -169,7 +172,7 @@ eval-e4:
 	$(PY) scripts/eval_e4.py
 	$(PY) scripts/render_results.py
 
-.PHONY: eval-e6-tune eval-e6 eval-e7 eval-e8 eval-e8-diagnostic eval-e9 eval-e10
+.PHONY: eval-e6-tune eval-e6 eval-e7 eval-e8 eval-e8-diagnostic eval-e9 eval-e10 eval-e11-rehearsal
 
 eval-e6-tune:
 	$(PY) scripts/eval_e6.py --stage tune
@@ -198,6 +201,11 @@ eval-e9:
 eval-e10:
 	OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(PY) scripts/eval_e10.py
 	$(PY) scripts/render_results.py
+
+# the second line asks Wikimedia's public service for its own scores of a sample of the edits
+eval-e11-rehearsal:
+	$(PY) scripts/eval_e11.py --stage rehearsal
+	$(PY) scripts/eval_e11.py --stage rehearsal --o-scores
 
 .PHONY: k8s-up k8s-down loadtest-k8s k8s-validate chart-files
 

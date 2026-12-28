@@ -8,7 +8,9 @@ from driftguard.common.settings import REPO_ROOT
 
 # ============= Constants =============
 
+# sources that the live stack can serve, and sources that are only replayed from a file
 DATASETS = ("cicids2017", "kyoto")
+REPLAYED = ("wikipedia",)
 CONFIG_DIR = REPO_ROOT / "configs" / "data"
 
 
@@ -17,8 +19,8 @@ CONFIG_DIR = REPO_ROOT / "configs" / "data"
 
 def dataset_config_path(dataset: str) -> Path:
     """Return the adapter config path for a dataset."""
-    if dataset not in DATASETS:
-        raise ValueError(f"unknown dataset {dataset!r}; expected one of {DATASETS}")
+    if dataset not in (*DATASETS, *REPLAYED):
+        raise ValueError(f"unknown dataset {dataset!r}; expected one of {(*DATASETS, *REPLAYED)}")
     return CONFIG_DIR / f"{dataset}.yaml"
 
 
@@ -73,7 +75,9 @@ def named_values(dataset: str) -> dict[str, dict[str, float]]:
     config = dataset_config(dataset)
     vocabularies = config.get("vocabularies", {})
     named = {
-        spec["name"]: {str(name): float(i) for i, name in enumerate(vocabularies[spec["vocabulary"]])}
+        spec["name"]: {
+            str(name): float(i) for i, name in enumerate(vocabularies[spec["vocabulary"]])
+        }
         for spec in config["features"]
         if spec.get("vocabulary")
     }
