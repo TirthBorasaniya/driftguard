@@ -536,6 +536,65 @@ tbody th {
   text-align: right;
 }
 
+.editor > * {
+  margin-top: 0.8rem;
+}
+
+.editor > label,
+.run label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.editor input:not([type="radio"]),
+.editor select {
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--ground);
+  color: inherit;
+  font: inherit;
+}
+
+.editor > label input {
+  width: min(24rem, 60vw);
+}
+
+.condition,
+.decision,
+.run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.7rem;
+  border: 0;
+}
+
+.condition legend,
+.decision legend {
+  float: left;
+  min-width: 6.2rem;
+  padding: 0;
+  font-weight: 600;
+}
+
+.condition select {
+  max-width: 100%;
+}
+
+.condition input {
+  width: 9rem;
+}
+
+.run input {
+  width: 4.5rem;
+}
+
+.wrong {
+  color: var(--bad);
+}
+
 .steps {
   display: flex;
   flex-wrap: wrap;

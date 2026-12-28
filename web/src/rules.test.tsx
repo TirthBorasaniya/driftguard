@@ -26,7 +26,7 @@ describe("the rules", () => {
   it("are listed with where they stand, and the first one is open", async () => {
     opened(rule(1, version()), rule(2, silent({ name: "scan", state: "live", share: 0.1 })));
     await heading("slow requests");
-    const list = screen.getByRole("navigation", { name: "Rules" });
+    const list = within(screen.getByRole("navigation", { name: "Rules" })).getByRole("list");
     const links = within(list).getAllByRole("link");
     expect(links.map((link) => link.textContent)).toEqual([
       "slow requestsattackDraft",
@@ -141,7 +141,7 @@ describe("the rules", () => {
     opened(rule(1, silent()));
     const list = await screen.findByRole("navigation", { name: "Rules" });
     expect(screen.queryByRole("heading", { name: "slow requests" })).toBeNull();
-    await userEvent.click(within(list).getByRole("link"));
+    await userEvent.click(within(list).getByRole("link", { name: /slow requests/ }));
     await heading("slow requests");
     await press("All rules");
     expect(window.location.hash).toBe("#/rules");
@@ -153,6 +153,81 @@ describe("the rules", () => {
       rule(2, version()),
     );
     await heading("slow requests");
+    const { violations } = await axe.run(container, {
+      rules: { "color-contrast": { enabled: false } },
+    });
+    expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map(({ html }) => html)}`)).toEqual(
+      [],
+    );
+  });
+});
+
+describe("the editor", () => {
+  const condition = (number: number) => screen.getByRole("group", { name: `Condition ${number}` });
+  const field = (number: number, name: string) => within(condition(number)).getByLabelText(name);
+
+  it("runs a rule over past traffic and keeps it as a draft", async () => {
+    const { service } = opened();
+    await userEvent.click(await screen.findByRole("link", { name: "Write a rule" }));
+    await heading("A new rule");
+    await userEvent.type(screen.getByLabelText("Name"), "slow requests");
+    await userEvent.selectOptions(field(1, "Value"), "tcp");
+    await press("Add a condition");
+    await userEvent.selectOptions(field(2, "Input"), "Duration");
+    await userEvent.selectOptions(field(2, "Comparison"), "above");
+    // without a value there is nothing to run
+    expect(screen.getByRole("button", { name: "Run it over the last days" })).toBeDisabled();
+    await userEvent.type(field(2, "Value"), "60000000");
+    expect(condition(2)).toHaveTextContent("= 1 min, usual: 1 s to 59 s");
+    await press("Run it over the last days");
+    const past = await screen.findByRole("region", { name: "On past traffic" });
+    expect(past).toHaveTextContent("371 wrong decisions fewer, 9 more");
+    expect(past).toHaveTextContent("they flatter it");
+    const conditions = [
+      { input: "protocol", test: "=", value: 6 },
+      { input: "flow_duration", test: ">", value: 6e7 },
+    ];
+    expect(service.runs).toEqual([{ conditions, decision: "attack", days: 7 }]);
+    // another rule needs another run
+    await userEvent.click(screen.getByLabelText("normal traffic"));
+    expect(screen.queryByRole("region", { name: "On past traffic" })).toBeNull();
+    await press("Keep it as a draft");
+    await heading("slow requests");
+    expect(screen.getByText(/kept as a draft/)).toBeInTheDocument();
+    expect(window.location.hash).toBe("#/rules/1");
+    expect(service.rules[0]?.versions[0]).toMatchObject({ conditions, decision: "normal" });
+  });
+
+  it("begins a new version with the newest one", async () => {
+    const { service } = opened(rule(1, silent()));
+    await press("Write a new version");
+    await heading("A new version of slow requests");
+    expect(field(1, "Value")).toHaveValue("6");
+    await userEvent.click(screen.getByRole("button", { name: "Remove condition 1" }));
+    expect(field(1, "Value")).toHaveValue(6e7);
+    expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
+    await press("Keep it as a draft");
+    await heading("Version 2: Draft", 3);
+    expect(service.rules[0]?.versions.map((one) => one.conditions.length)).toEqual([2, 1]);
+  });
+
+  it("says why a run is refused, and goes back without keeping anything", async () => {
+    const { service } = opened(rule(1, version()));
+    await press("Write a new version");
+    await userEvent.clear(screen.getByLabelText("Days"));
+    await userEvent.type(screen.getByLabelText("Days"), "40");
+    await press("Run it over the last days");
+    expect(await screen.findByText("A rule runs over at most 28 days.")).toBeInTheDocument();
+    await press("Cancel");
+    await heading("slow requests");
+    expect(service.rules[0]?.versions).toHaveLength(1);
+  });
+
+  it("has nothing that the accessibility rules of axe refuse", async () => {
+    const { container } = opened(rule(1, version()));
+    await press("Write a new version");
+    await press("Run it over the last days");
+    await screen.findByRole("region", { name: "On past traffic" });
     const { violations } = await axe.run(container, {
       rules: { "color-contrast": { enabled: false } },
     });

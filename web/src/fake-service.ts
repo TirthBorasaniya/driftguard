@@ -4,6 +4,8 @@ import type {
   Group,
   GroupDetail,
   MeasuredVersion,
+  NewRule,
+  PastRun,
   RuleDetail,
   RuleOptions,
   RuleRecord,
@@ -213,6 +215,7 @@ export class FakeService {
   given: (Answer & { id: string })[] = [];
   rules: RuleDetail[] = [];
   steps: (RuleStep & { rule: number; version: number })[] = [];
+  runs: PastRun[] = [];
 
   constructor(...questions: GroupDetail[]) {
     this.questions = questions;
@@ -272,6 +275,16 @@ export class FakeService {
     if (call === "GET /rules/options") {
       return [200, OPTIONS];
     }
+    if (call === "POST /rules/past") {
+      this.runs.push(body as PastRun);
+      const { days } = body as PastRun;
+      return (days ?? 0) > OPTIONS.most_past_days
+        ? [422, { detail: "a rule runs over at most 28 days" }]
+        : [200, RECORD];
+    }
+    if (call === "POST /rules") {
+      return [200, this.keep(body as NewRule)];
+    }
     const [, id, number] = /^\w+ \/rules\/(\d+)(?:\/versions\/(\d+))?$/.exec(call) ?? [];
     const found = this.rules.find((other) => other.rule === Number(id));
     const own = found?.versions.find((other) => other.version === Number(number));
@@ -284,6 +297,15 @@ export class FakeService {
       this.step(own, step);
     }
     return [200, found];
+  }
+
+  private keep({ rule: number, ...draft }: NewRule): RuleDetail {
+    const old = this.rules.find((other) => other.rule === number);
+    const before = old?.versions ?? [];
+    const written = version({ ...draft, version: before.length + 1 });
+    const kept = rule(number ?? this.rules.length + 1, ...before, written);
+    this.rules = [...this.rules.filter((other) => other !== old), kept];
+    return kept;
   }
 
   /** What the real service does with a step; `alone` is as in its settings. */

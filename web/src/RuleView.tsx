@@ -17,6 +17,7 @@ interface Props {
   session: SignedIn;
   sending: boolean;
   onStep: (version: number, step: RuleStep) => void;
+  onEdit: () => void;
 }
 
 /** What can happen to a version next, for a reviewer. */
@@ -117,7 +118,7 @@ function happened({ kind, share, reason, person, version }: RuleChange): string 
 
 /** Everything about one rule: its versions that matter now, and what happened to it. */
 export function RuleView(props: Props) {
-  const { rule } = props;
+  const { rule, session, onEdit } = props;
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   const newest = rule.versions.at(-1);
@@ -129,6 +130,13 @@ export function RuleView(props: Props) {
       <h2 ref={heading} tabIndex={-1}>
         {present(rule.versions)?.name}
       </h2>
+      {session.role === "reviewer" && (
+        <p>
+          <button type="button" onClick={onEdit}>
+            Write a new version
+          </button>
+        </p>
+      )}
       {now.reverse().map((version) => (
         <VersionView key={version.version} {...props} version={version} />
       ))}

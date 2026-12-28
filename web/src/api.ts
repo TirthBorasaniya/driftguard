@@ -3,9 +3,12 @@ import type {
   Answered,
   GroupDetail,
   GroupList,
+  NewRule,
+  PastRun,
   RuleDetail,
   RuleList,
   RuleOptions,
+  RuleRecord,
   RuleStep,
   SignedIn,
   Status,
@@ -68,6 +71,8 @@ export const api = {
   rules: () => request<RuleList>("/rules"),
   ruleOptions: () => request<RuleOptions>("/rules/options"),
   rule: (id: string) => request<RuleDetail>(`/rules/${encodeURIComponent(id)}`),
+  runPast: (run: PastRun) => request<RuleRecord>("/rules/past", "POST", run),
+  writeRule: (rule: NewRule) => request<RuleDetail>("/rules", "POST", rule),
   stepRule: (id: string, version: number, step: RuleStep) =>
     request<RuleDetail>(`/rules/${encodeURIComponent(id)}/versions/${version}`, "POST", step),
 };
