@@ -184,11 +184,93 @@ on real edits, and what the test will be able to say.
 - **Bots** revert almost nothing here, so there will be no table for them.
 
 <!-- results:e11_rehearsal:start -->
+**Rehearsal, not a result.** It tries the evaluation on years that are not the test. 414,231 edits from 2020-01-01 until before 2021-01-01, mean over 5 seeds. People reverted 34,409 of them (8.3%), and bots 21. In 14 days there were at least 980 bad edits, and a trial of a new model needs 200.
+
+| Question | Answer | Numbers |
+|---|---|---|
+| 1. Does retraining on labelled errors keep the model good? | failed | Against every month: ROC-AUC +0.0001 [-0.0028, +0.0020], recall -0.0030 [-0.0086, +0.0036]. Against never: ROC-AUC +0.0031 [+0.0003, +0.0050], recall -0.0073 [-0.0125, -0.0011] |
+| 2. Is the segment hold worth its reviews? | passed | +0.26 [+0.10, +0.46] wrong decisions avoided per 1,000 edits, net of the reviews, 28% of the reviews found a wrong decision |
+| 3. Are reviews just below the threshold worth theirs? | passed | +8.68 [+7.94, +9.46] wrong decisions avoided per 1,000 edits, net of the reviews, 55% of the reviews found a wrong decision |
+| 4. Does one answer for near-identical edits hold? | failed | 6.07% of 11,580 edits decided wrongly, with 8,882 answers |
+
+Every strategy, measured on the edits that people reverted, as means over months:
+
+| Strategy | ROC-AUC | Recall at 1% false alarms | Normal edits with an alarm | Bad edits caught | Model changes / trainings | Labels used / reviews |
+|---|---|---|---|---|---|---|
+| Never retrain | 0.893 | 0.213 | 1.61% | 25.9% | 0.0 / 0.0 | 0 / 0 |
+| Monthly, always deploy | 0.896 | 0.209 | 1.42% | 23.9% | 11.0 / 11.0 | 379,854 / 0 |
+| Monthly, ranking gate | 0.895 | 0.204 | 1.54% | 24.1% | 8.8 / 11.0 | 389,174 / 0 |
+| Quarterly, ranking gate | 0.891 | 0.196 | 1.80% | 24.8% | 2.0 / 3.0 | 317,611 / 0 |
+| Error-triggered, ranking gate | 0.896 | 0.206 | 1.46% | 24.0% | 7.6 / 9.8 | 384,634 / 0 |
+| Error-triggered with segment hold | 0.896 | 0.206 | 1.46% | 25.2% | 7.6 / 9.8 | 384,634 / 1,460 |
+| Drift signals, PR-AUC gate | 0.890 | 0.198 | 28.46% | 90.6% | 1.4 / 3.0 | 410,923 / 0 |
+| Recovery policy | 0.894 | 0.205 | 1.61% | 24.8% | 3.8 / 5.4 | 330,092 / 0 |
+| Recovery policy with segment hold | 0.894 | 0.205 | 1.61% | 25.2% | 3.8 / 5.4 | 330,092 / 517 |
+
+|  | ROC-AUC | Recall at 1% false alarms | False alarms served | Recall served |
+|---|---|---|---|---|
+| Error-triggered minus never retrain | +0.0031 [+0.0003, +0.0050], better | -0.0073 [-0.0125, -0.0011], worse, within margin | -0.0015 [-0.0021, -0.0008], lower | -0.0190 [-0.0241, -0.0138], lower |
+| Error-triggered minus monthly, always deploy | +0.0001 [-0.0028, +0.0020], tie | -0.0030 [-0.0086, +0.0036], tie | +0.0004 [-0.0003, +0.0012], no clear difference | +0.0017 [-0.0024, +0.0063], no clear difference |
+| Error-triggered minus monthly, ranking gate | +0.0011 [-0.0021, +0.0041], tie | +0.0020 [-0.0027, +0.0070], tie | -0.0008 [-0.0017, +0.0002], no clear difference | -0.0007 [-0.0070, +0.0052], no clear difference |
+| Error-triggered minus quarterly, ranking gate | +0.0046 [+0.0021, +0.0063], better | +0.0097 [+0.0047, +0.0157], better | -0.0033 [-0.0048, -0.0019], lower | -0.0073 [-0.0113, -0.0028], lower |
+| Error-triggered minus drift signals, PR-AUC gate | +0.0057 [+0.0014, +0.0092], better | +0.0082 [+0.0028, +0.0138], better | -0.2700 [-0.2794, -0.2621], lower | -0.6658 [-0.6786, -0.6550], lower |
+| Error-triggered minus recovery policy | +0.0024 [+0.0010, +0.0038], better | +0.0010 [-0.0015, +0.0054], tie | -0.0014 [-0.0030, -0.0004], lower | -0.0078 [-0.0174, -0.0011], lower |
+
+|  | ROC-AUC 2020 | Recall 2020 |
+|---|---|---|
+| Never retrain | 0.893 | 0.213 |
+| Monthly, always deploy | 0.896 | 0.209 |
+| Monthly, ranking gate | 0.895 | 0.204 |
+| Quarterly, ranking gate | 0.891 | 0.196 |
+| Error-triggered, ranking gate | 0.896 | 0.206 |
+| Drift signals, PR-AUC gate | 0.890 | 0.198 |
+| Recovery policy | 0.894 | 0.205 |
+
+The segment hold beside retraining on labelled errors:
+
+|  | Events reviewed | Reviews that avoided a wrong decision | Wrong decisions avoided | Net wrong decisions avoided per 1,000 events |
+|---|---|---|---|---|
+| Hold, at most 2% reviewed, 2020 | 0.31% | 28% | 1.2% | +0.26 [+0.14, +0.41] |
+| Hold, at most 5% reviewed, 2020 | 0.35% | 28% | 1.3% | +0.26 [+0.10, +0.46] |
+| Hold, at most 10% reviewed, 2020 | 0.27% | 26% | 0.9% | +0.17 [+0.02, +0.39] |
+| Same reviews nearest the threshold, 2020 | 0.35% | 49% | 2.3% | +1.01 [+0.96, +1.06] |
+
+Is the net benefit clearly above zero with other reviewers and other prices?
+
+|  | Worth 2 reviews | Worth 5 reviews | Worth 10 reviews | Worth 20 reviews |
+|---|---|---|---|---|
+| Reviewers right, next day | no (-0.8) | yes (+0.3) | yes (+0.6) | yes (+0.8) |
+| Reviewers 10% wrong, next day | no (-2.0) | no (-0.2) | yes (+0.5) | yes (+0.8) |
+| Reviewers right, after 3 days | no (-1.0) | yes (+0.3) | yes (+0.7) | yes (+1.0) |
+| Reviewers 10% wrong, after 3 days | no (-1.9) | no (-0.2) | yes (+0.4) | yes (+0.6) |
+
+| Traffic type | Share of the edits | Bad |
+|---|---|---|
+| older/desktop | 60.2% | 1.7% |
+| ip/desktop | 15.7% | 18.2% |
+| older/mobile | 10.4% | 3.2% |
+| ip/mobile | 9.6% | 34.0% |
+| new/desktop | 2.9% | 15.6% |
+| new/mobile | 1.3% | 30.9% |
+
+Left out of 1,248,850 revisions since 2019-01-01: outside of the articles: 207,822; by a bot: 168,894; first version of a page: 49,924; author, comment, or text hidden later: 525; after the period, or no label yet: 1,871; page deleted before the label: 10,233; page deleted later: 24,145.
+
+_Source: `results/e11_rehearsal.json`, run `2026-12-28T05-03-07Z_e11_rehearsal`, git `870f71f`, hardware: Apple M4, 10 logical CPUs, 16 GB._
 <!-- results:e11_rehearsal:end -->
 
 Wikimedia's own model on a small sample of the same year, to try the comparison:
 
 <!-- results:e11_revert_risk_rehearsal:start -->
+The same 599 edits for both models, 299 of them reverted by people; 1 more had no score. Wikimedia's model reads what an edit changed, and it knows what the author has done until today.
+
+|  | DriftGuard | Wikimedia's model | Difference |
+|---|---|---|---|
+| All 12 months, ROC-AUC | 0.887 | 0.850 | +0.032 [+0.004, +0.055] |
+| All 12 months, recall | 0.367 | 0.266 | +0.092 [+0.018, +0.193] |
+| Newest 12 months, ROC-AUC | 0.887 | 0.850 | +0.032 [+0.004, +0.055] |
+| Newest 12 months, recall | 0.367 | 0.266 | +0.092 [+0.018, +0.193] |
+
+_Source: `results/e11_revert_risk_rehearsal.json`, run `2026-12-28T04-44-47Z_e11_revert_risk_rehearsal`, git `dc2ba01`, hardware: Apple M4, 10 logical CPUs, 16 GB._
 <!-- results:e11_revert_risk_rehearsal:end -->
 
 ## Limitations
