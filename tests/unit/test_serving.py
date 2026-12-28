@@ -11,10 +11,11 @@ from driftguard.common.config import load_config
 from driftguard.common.mlflow_client import CHALLENGER, CHAMPION, PREVIOUS, model_name
 from driftguard.common.promotions import read_promotions
 from driftguard.common.settings import REPO_ROOT, Settings
+from driftguard.common.shares import place_of
 from driftguard.novelty.detector import EXTREME
 from driftguard.novelty.package import detector_files
 from driftguard.serving.app import create_app
-from driftguard.serving.router import MODE_KEY, canary_bucket, routes_to_canary
+from driftguard.serving.router import MODE_KEY, routes_to_canary
 
 from .fakes import FakeRegistry, configs_with_detector, model_artifacts
 
@@ -159,7 +160,7 @@ def test_canary_hash_is_deterministic_and_uniform():
     ids = [f"event-{i}" for i in range(20000)]
     share = np.mean([routes_to_canary(e, 0.1) for e in ids])
     assert abs(share - 0.1) < 0.01
-    assert canary_bucket("x") == canary_bucket("x")
+    assert place_of("x") == place_of("x")
 
 
 def test_rollback_restores_previous_and_logs(env):

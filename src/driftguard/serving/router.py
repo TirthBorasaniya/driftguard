@@ -1,6 +1,5 @@
 """Rollout routing: champion only, shadow, and deterministic canary split."""
 
-import hashlib
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -18,6 +17,7 @@ from driftguard.common.metrics import (
     UNUSUAL_EVENTS,
 )
 from driftguard.common.mlflow_client import CHALLENGER, CHAMPION
+from driftguard.common.shares import place_of
 from driftguard.novelty.detector import describe
 from driftguard.serving.model_store import LoadedModel, ModelStore
 
@@ -26,20 +26,14 @@ from driftguard.serving.model_store import LoadedModel, ModelStore
 MODES = ("champion_only", "shadow", "canary")
 MODE_KEY = "dg:rollout:{dataset}"
 FRACTION_KEY = "dg:rollout:{dataset}:canary_fraction"
-HASH_SPACE = float(1 << 32)
 
 
 # ============= Routing =============
 
 
-def canary_bucket(event_id: str) -> float:
-    """Deterministic position of an event in [0, 1) from SHA-256 of its id (never `hash()`)."""
-    return int(hashlib.sha256(event_id.encode()).hexdigest()[:8], 16) / HASH_SPACE
-
-
 def routes_to_canary(event_id: str, fraction: float) -> bool:
     """True when the event falls into the canary share."""
-    return canary_bucket(event_id) < fraction
+    return place_of(event_id) < fraction
 
 
 class NoChampionError(RuntimeError):
