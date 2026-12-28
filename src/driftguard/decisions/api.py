@@ -186,7 +186,8 @@ def create_app(
     engine : Engine or None
         Decision log database; defaults to `DECISION_LOG_URL`.
     redis_client : redis.Redis or None
-        Counters of the questions; defaults to `REDIS_URL`. Nothing but these counters needs it.
+        Counters of the questions, and the rules for the consumer; defaults to `REDIS_URL`. The
+        rest works without it.
     page : Path
         Folder with the built review screen; without it the API answers alone.
     """
