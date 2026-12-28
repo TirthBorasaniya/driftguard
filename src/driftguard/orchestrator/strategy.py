@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pandas as pd
 
 from driftguard.common.clock import DAY_MS, day_start
 from driftguard.common.logging import get_logger
@@ -208,17 +207,6 @@ class ServedTraffic:
         self.edges = edges
         self.days = days
 
-    def _events(self, day_ms: int) -> pd.DataFrame:
-        """Stored features of one day, one row per event."""
-        date = pd.Timestamp(day_ms, unit="ms", tz="UTC").strftime("%Y-%m-%d")
-        frame = None
-        for table, names in self.tables.items():
-            columns = ["event_id", *names]
-            part = self.offline.read(self.dataset, table, columns, dates=(date, date))
-            part = part.drop_duplicates("event_id")
-            frame = part if frame is None else frame.merge(part, on="event_id")
-        return frame
-
     def per_day(self, model: Model, now_ms: int) -> np.ndarray:
         """
         Events per day and part in the days before `now_ms`, shape (days with events, parts).
@@ -228,7 +216,8 @@ class ServedTraffic:
         n_parts = len(self.segmenter.names) * len(BANDS)
         days = []
         for number in range(self.days, 0, -1):
-            events = self._events(now_ms - number * DAY_MS)
+            day_ms = now_ms - number * DAY_MS
+            events = self.offline.inputs(self.dataset, self.tables, day_ms)
             if events.empty:
                 continue
             x = events.drop(columns="event_id").to_numpy(np.float32)

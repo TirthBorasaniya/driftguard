@@ -2,6 +2,7 @@
 
 import time
 import uuid
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import pandas as pd
@@ -102,11 +103,55 @@ class OfflineStore:
         `dates` limits the read to the partitions from the first to the last date, both included.
         """
         path = self.table_path(dataset, table)
-        files = sorted(path.rglob("*.parquet")) if path.exists() else []
+        folders = sorted(path.glob("date=*")) if path.exists() else []
         if dates is not None:
             first, last = (f"date={date}" for date in dates)
-            files = [file for file in files if first <= file.parent.name <= last]
+            folders = [folder for folder in folders if first <= folder.name <= last]
+        files = [file for folder in folders for file in sorted(folder.glob("*.parquet"))]
         if not files:
             return pd.DataFrame(columns=columns or [])
         dataset_obj = ds.dataset([str(f) for f in files], format="parquet")
         return dataset_obj.to_table(columns=columns, filter=filter_expression).to_pandas()
+
+    def inputs(
+        self,
+        dataset: str,
+        tables: Mapping[str, list[str]],
+        day_ms: int,
+        names: Iterable[str] = (),
+        filter_expression: ds.Expression | None = None,
+    ) -> pd.DataFrame:
+        """
+        Inputs of the model for every event of a day, one row per event.
+
+        Parameters
+        ----------
+        dataset : str
+            Dataset name.
+        tables : mapping
+            Table to the inputs that it holds, see `offline_tables`.
+        day_ms : int
+            Any moment of the UTC day.
+        names : iterable of str
+            Inputs to read; all of them by default.
+        filter_expression : pyarrow.dataset.Expression or None
+            Limits the events by a column that every table has.
+
+        Returns
+        -------
+        frame : pd.DataFrame
+            `event_id` and the inputs in the order of the tables; without rows if nothing is stored.
+        """
+        date = pd.Timestamp(day_ms, unit="ms", tz="UTC").strftime("%Y-%m-%d")
+        wanted, frame = set(names), None
+        for table, held in tables.items():
+            columns = [name for name in held if not wanted or name in wanted]
+            if not columns:
+                continue
+            chosen = ["event_id", *columns]
+            part = self.read(dataset, table, chosen, filter_expression, (date, date))
+            part = part.drop_duplicates("event_id")
+            frame = part if frame is None else frame.merge(part, on="event_id")
+        if frame is None:
+            raise ValueError(f"no table holds any of {sorted(wanted)}")
+        return frame
