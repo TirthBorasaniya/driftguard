@@ -52,8 +52,8 @@ People answer on the review screen at http://localhost:8002. They need an accoun
 | Who has an account | `make accounts` |
 | Remove one; it is signed out at once | `make account-remove NAME=<name>` |
 
-The first command asks for the password, which has at least 12 characters. A reviewer answers, a viewer
-only reads. A session ends after 12 hours. After five wrong passwords in a row a name is locked for 15
+The first command asks for the password, which has at least 12 characters. A reviewer answers and writes
+rules, a viewer only reads. A session ends after 12 hours. After five wrong passwords in a row a name is locked for 15
 minutes; a new password lifts the lock.
 
 Scripts use the API with the admin token:
@@ -72,7 +72,7 @@ The endpoints need `Authorization: Bearer $ADMIN_TOKEN` or a session. An event i
 decision until its review is answered; the model's opinion is in `model_decision`. Every review has a
 reason: `held part` when a segment hold sent it, `near the threshold` when the model passed it only
 narrowly, `unusual combination` or `extreme values` when the unknown-attack detector is on and the event
-does not look like normal traffic.
+does not look like normal traffic, and two that come from [rules](#rules).
 
 An answer decides every event of the group that waits, and later ones until the group asks again. If it
 is refused with `asked again`, look at the group once more: it has grown tenfold since the question that
@@ -84,6 +84,53 @@ A day has room for a limited number of questions, for all reasons together. On a
 shows how many were asked and for how many there is room. On the others every event asks for itself, up
 to 5% of a day. Without the `groups` block a source goes back to that; restart `consumer` and `reviews`
 after a change.
+
+## Rules
+
+A reviewer can write a rule when they know something before the model does: an attack that it passes, or new
+normal traffic on which it raises alarms. The page **Rules** of the review screen takes a rule through its
+stages:
+
+| Stage | What the rule does | What it takes |
+|---|---|---|
+| Draft | Nothing. It can run over the last days, 7 by default and 28 at most | A reviewer |
+| Silent | It is checked on live traffic, and the model decides | A reviewer |
+| Live | It decides 1%, 10%, 50%, or 100% of its hits | For up to 10% one reviewer, if it was silent for 3 days and at most 10% of at least 50 known hits were wrong. For everything else a second reviewer who asks for the same share |
+| Ended | Nothing, and it does not come back | A reviewer at any time. By itself after 14 days, or when more than 20% of its last 200 hits with a label or an answer were wrong |
+
+All of these days are days of event time. A smaller share and the end need one reviewer only. "Let it go on for
+longer" gives a rule another 14 days from the newest event.
+
+Before you switch a rule on, compare on its page:
+
+- **Right and wrong hits.** They come from labels and answers. Hits without either are unknown, and the page
+  shows how many there are. The numbers of past days flatter a rule, because whoever wrote it could see them.
+- **Hits on which the model says the same.** The rule adds nothing there.
+- **What it leaves.** Mistakes of the model of the same kind that the rule does not meet.
+
+A rule that says "normal" can hide an attack until labels arrive. For 1% of the events that it decides, a person
+is asked nevertheless; the reason in the queue is `sample of a rule`. When two live rules disagree about an event,
+the reason is `rules disagree`.
+
+**If a rule does harm, end it.** That counts from the next batch on. What it has decided stays decided, and this
+lists it:
+
+```bash
+docker compose exec postgres psql -U driftguard -c "SELECT event_id, to_timestamp(event_time / 1000) FROM rule_hits WHERE rule = 1 AND decided ORDER BY event_time DESC LIMIT 20"
+```
+
+Scripts send the admin token, and `reviewer` with the name of the person who decides:
+
+| Task | Request |
+|---|---|
+| Inputs that a rule can test, with their usual range | `GET http://localhost:8002/rules/options` |
+| Run a rule over the last days | `POST http://localhost:8002/rules/past` with `{"conditions": [{"input": "dst_port", "test": "=", "value": 8080}], "decision": "attack", "days": 7}` |
+| Keep it as a draft | `POST http://localhost:8002/rules` with the same and a `name`; `rule` with a number makes it a new version of that rule |
+| Every rule, or one with what it has met | `GET http://localhost:8002/rules`, `GET http://localhost:8002/rules/<number>` |
+| Change its stage | `POST http://localhost:8002/rules/<number>/versions/<version>` with `{"to": "silent"}`, `{"to": "live", "share": 0.1}`, `{"to": "renewed"}`, or `{"to": "ended"}` |
+
+The limits are in `configs/rules.yaml`; restart `reviews`, `consumer`, and `orchestrator` after a change. With
+`RETRAIN_STRATEGY=drift_signals` no rule ends because of its wrong hits, so look at them yourself.
 
 ## Reviews near the threshold
 
@@ -186,5 +233,7 @@ window holds null, infinite, or physically impossible values; do not loosen thos
   The image runs as `HOST_UID` and `HOST_GID` (`make` exports yours). On Linux, when calling
   `docker compose` directly, run `HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose up -d --build`.
   Never run compose as root, and never `chmod 777` the mounts (DECISIONS D-026).
+- `rule_not_checked` in the log of `consumer`: the rule tests an input that events do not have, for example
+  because stream features are switched off. The consumer skips this rule and checks the others.
 - Stream features fail at startup: `IP_HASH_SALT` is empty.
 - Prefect worker cannot deploy: check that `prefect-server` is healthy and `PREFECT_API_URL` is set.

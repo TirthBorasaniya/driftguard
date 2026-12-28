@@ -85,6 +85,41 @@ def test_the_numbers_in_the_text_are_those_of_the_results_and_the_settings():
     assert f"burst of {burst:,} similar attacks" in README
 
 
+def test_the_limits_of_rules_in_the_text_are_those_of_the_settings():
+    rules = load_config(REPO_ROOT / "configs" / "rules.yaml")
+    past, silent, ends = rules["past_days"], rules["silent"], rules["ends"]
+    *smaller, largest = (f"{share:.0%}" for share in rules["shares"])
+    shares = f"{', '.join(smaller)}, or {largest} of its hits"
+    alone, wrong = f"{rules['alone']:.0%}", f"{ends['wrong']:.0%}"
+    said = {
+        "README.md": [
+            f"over up to {past['most']} past days",
+            f"It decides {shares}",
+            f"up to {alone} after {silent['days']} silent days",
+            f"After {ends['days']} days",
+            f"A person sees only {rules['sample']:.0%} of what it decides",
+        ],
+        "docs/runbook.md": [
+            f"{past['default']} by default and {past['most']} at most",
+            f"It decides {shares}",
+            f"For up to {alone} one reviewer, if it was silent for {silent['days']} days and "
+            f"at most {silent['wrong']:.0%} of at least {silent['known']} known hits were wrong",
+            f"after {ends['days']} days, or when more than {wrong} of its last {ends['last']} hits",
+            f"another {ends['days']} days",
+            f"For {rules['sample']:.0%} of the events that it decides",
+        ],
+        "docs/architecture.md": [
+            f"{rules['sample']:.0%} of the events that rules call normal",
+            f"{ends['days']} days after the last change of its share",
+            f"more than {wrong} of its newest known hits",
+        ],
+    }
+    for name, sentences in said.items():
+        text = " ".join((REPO_ROOT / name).read_text().split())
+        for sentence in sentences:
+            assert sentence in text, f"{name}: {sentence}"
+
+
 def test_the_tests_that_the_readme_names_exist():
     named = re.findall(r"`(test_[a-z_]+)`", README)
     source = (REPO_ROOT / "tests" / "unit" / "test_recovery_replay.py").read_text()

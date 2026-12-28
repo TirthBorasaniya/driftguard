@@ -9,8 +9,9 @@ break another. This document explains why each component exists and which guaran
    label to `labels.<dataset>.v1` after a delay measured in events. Flows carry no label.
 2. The **scoring consumer** (group `driftguard-scoring`, manual commits, cooperative-sticky
    assignment) decodes, validates, claims idempotency keys, computes stream features, writes Feast
-   rows, calls the serving router, marks events of held parts and events just below the threshold for
-   review, and produces `predictions.v1`. It commits offsets only after the predictions are flushed.
+   rows, calls the serving router, checks the rules that reviewers have written, marks events of held
+   parts and events just below the threshold for review, and produces `predictions.v1`. It commits offsets
+   only after the predictions are flushed.
 3. The **serving router** scores batches with ONNX Runtime. In shadow mode the challenger scores
    the same batch through `/score/shadow`; in canary mode a SHA-256 hash of the event id sends a
    fixed share to the challenger.
@@ -19,13 +20,14 @@ break another. This document explains why each component exists and which guaran
 5. The **orchestrator** runs the retraining strategy. For every finished day of event time it reads the
    labelled decisions, judges the serving model or a running trial, asks for a training run when the
    errors are past a limit, and moves MLflow aliases. The segment hold beside it publishes the parts
-   of the traffic that go to review.
+   of the traffic that go to review, and rules that are over or wrong too often end here.
 6. The **training flow** builds the newest labelled window, validates it, trains, sets the threshold on
    the scores of the exported model, and registers the version. It decides nothing.
 7. The **review service** lists the questions that wait for a person, takes the answers, and reports the
    final decision of an event, one by one or as a feed. It also shows what serves, what is held, how
-   good the model is on labelled events, and the latest drift events. People use it through the review
-   screen, a page that it serves itself, and other systems through its API.
+   good the model is on labelled events, and the latest drift events. Reviewers also write rules here and
+   see what these have met. People use the service through the review screen, a page that it serves
+   itself, and other systems through its API.
 8. The **monitor** reads flows, predictions, and labels, closes windows, computes drift signals, and
    emits `drift.events`. They are recorded; with the `drift_signals` strategy they also start a
    retraining, and the rollout controller then runs a PR-AUC gate and the canary stage.
@@ -36,12 +38,12 @@ break another. This document explains why each component exists and which guaran
 |---|---|---|
 | Kafka | Durable ordered log; consumers resume after a crash | At-least-once processing |
 | Schema Registry | Versioned Avro contracts with BACKWARD compatibility | Safe schema evolution |
-| Redis | Shared low-latency state: Feast online store, idempotency keys, window state, rollout and pause flags, held parts, running groups, and daily counters | Effectively-once scoring, stream features |
-| Postgres | Exact state that must survive a crash: decisions, labels, reviews, the strategy's state and its actions | One decision per event, no repeated or forgotten step |
+| Redis | Shared low-latency state: Feast online store, idempotency keys, window state, rollout and pause flags, held parts, rules, running groups, and daily counters | Effectively-once scoring, stream features |
+| Postgres | Exact state that must survive a crash: decisions, labels, reviews, rules, the strategy's state and its actions | One decision per event, no repeated or forgotten step |
 | Consumer | Scoring path with no training code and no blocking on retraining | Throughput during retraining |
 | Serving router | Alias-based model loading, shadow and canary routing, admin API | Gated promotion, one-command rollback |
 | Monitor | Windowed signals and a versioned policy | Drift detection with known delay and false-alarm rate |
-| Orchestrator | Retraining strategy, trials, segment hold | No model serves without winning a trial |
+| Orchestrator | Retraining strategy, trials, segment hold, end of rules | No model serves without winning a trial |
 | Review screen and API | One place for people to decide what the model should not | Every answer is kept with the name of who gave it, and one counts per event |
 | Prefect server and worker | Runs training outside the scoring path with a concurrency limit | Bounded retraining |
 | MLflow | Registry with aliases, tags, and run history | Reversible model changes |
@@ -225,6 +227,40 @@ Transactions of a source take turns, so an answer and new events of its group ca
 batch that is scored twice after a crash is stored once, and its groups ask a little earlier. E10 plays
 the same rule offline. See D-048 to D-050 and `docs/review-groups.md`.
 
+## Rules of the reviewers
+
+A rule has one to five conditions on inputs of the model, which must all hold, and a decision: attack or
+normal. A person's answer counts before a rule, and a rule before the model. `driftguard.rules` takes a rule
+through these stages:
+
+1. **Written.** `book` keeps every version in Postgres, and every change with the person who made it. A
+   version never changes what it checks. An edit is a new version, which starts from the beginning.
+2. **Past.** `record` reads the inputs of whole days from the offline store, one day at a time, and looks up
+   the decisions, labels, and answers of the events that meet the rule. Nothing is scored again.
+3. **Silent.** The consumer reads the rules from Redis with every batch and stores with each prediction which
+   ones the event has met. The model still decides about all of them.
+4. **Live.** The rule decides a share of its hits, chosen by a hash of its number and the event id, so a
+   larger share contains the smaller one. What a rule has decided does not go to review for its score or for a
+   hold. If two live rules disagree about an event, a person is asked, and so is one about 1% of the events
+   that rules call normal, as long as the day has room for questions.
+5. **Ended.** By a reviewer, 14 days after the last change of its share or renewal, or in the daily step when
+   more than 20% of its newest known hits were wrong.
+
+- **What counts as right.** A label, or the answer of a person until the label arrives. A hit without either is
+  shown as unknown. Hits on which the model says the same are counted apart, because the rule adds nothing
+  there.
+- **The same events.** Rules read the values that the model was given, and the offline store holds exactly
+  these. A silent day and a run over that day therefore find the same events, also for inputs that the
+  consumer computes.
+- **The model is judged alone.** The log keeps the decision of the model beside that of the rule, so the
+  strategy, the trials, and the hold see the errors of the model as if there were no rules.
+- **Publication.** The review service writes the rules to Redis after every change, and the orchestrator does
+  so again every few seconds. What was read from the log earlier never replaces newer rules. The consumer does
+  not check a rule after its last moment of event time, even if nobody has published its end.
+- **Time.** Days of a rule are days of event time, up to the newest event in the log.
+
+See D-056. `configs/rules.yaml` has the limits.
+
 ## Review screen
 
 `web/` holds the page: React and TypeScript, built by Vite into static files while the image is built.
@@ -234,8 +270,8 @@ description of the API, and CI fails if the file is not current.
 
 - **Access.** `scripts/account.py` makes accounts in the decision log database, and the person types the
   password. Signing in gives a random token in a cookie that no script can read and no other site sends;
-  the database holds hashes of tokens and passwords only. A viewer reads, a reviewer also answers, and
-  neither can change a model. Scripts send the admin token instead.
+  the database holds hashes of tokens and passwords only. A viewer reads, a reviewer also answers and
+  writes rules, and neither can change a model. Scripts send the admin token instead.
 - **News.** The page asks for the list and the status every 10 seconds while somebody looks at it. An open
   question stays as it is, so it does not change under the hands of the reviewer. The answer names the
   question number that was shown, and the service refuses it if the group has asked again.
@@ -284,6 +320,10 @@ the Compose stack. The chart has no Postgres, so it sets `RETRAIN_STRATEGY=drift
   inside a large segment, for example attacks that start to look like the normal traffic of that segment.
 - A flood of near-identical events costs a few questions, but many different events near the threshold can
   still use up the questions of a day (D-049).
+- A rule can test inputs of the model only. It cannot read the score, the addresses of the hosts, or what an
+  earlier event was.
+- With `drift_signals` there is no daily step, so a rule that is wrong too often goes on until a reviewer ends
+  it or its 14 days are over. Only the review service publishes rules then, after a change.
 - Evidently costs about 0.6 s per window at the default sample size, which bounds how fast the monitor can
   close windows on large streams.
 - The training flow validates with physical data-quality bounds (finite, non-null, within physical limits).

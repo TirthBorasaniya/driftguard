@@ -13,6 +13,8 @@ Until then the suspicious part of the traffic goes to people, who answer on a re
   back if it is better after all.
 - **People where the model is weak.** They see parts of the traffic in which errors pile up, and events
   just below the threshold. Near-identical events share one question.
+- **Rules that have to prove themselves.** A reviewer can write a rule. It runs over past traffic, is checked
+  silently on live traffic, and then decides a share of the events that meet it.
 
 It runs on two public datasets: Kyoto 2006+, ten years of honeypot traffic that changes slowly and
 sometimes abruptly, and CICIDS2017, five days of a laboratory network whose attacks differ from day to day.
@@ -53,7 +55,8 @@ flowchart LR
   P --> L[(MLflow: models)]
   O -->|which model serves| L
   L --> S
-  D <-->|questions, answers| V[Review service: screen and API]
+  D <-->|questions, answers, rules| V[Review service: screen and API]
+  V -->|rules| X
   K --> M[Monitor: drift signals]
   M -->|drift events| K
 ```
@@ -64,15 +67,15 @@ The stack has 14 services. Two more run on demand.
 |---|---|---|
 | `kafka` | Event log, one broker in KRaft mode | 9092 |
 | `schema-registry` | Avro schemas with backward compatibility | 8081 |
-| `redis` | Online features, idempotency keys, windows of the stream features, held parts, running groups | 6379 |
-| `postgres` | Decision log: decisions, labels, reviews, accounts, state of the strategy | not published |
+| `redis` | Online features, idempotency keys, windows of the stream features, held parts, rules, running groups | 6379 |
+| `postgres` | Decision log: decisions, labels, reviews, rules, accounts, state of the strategy | not published |
 | `mlflow` | Model versions and the aliases that say which one serves | 5001 |
 | `prefect-server` | Schedules training runs | 4200 |
 | `prefect-worker` | Runs them, outside the scoring path | not published |
 | `serving` | Scores with ONNX Runtime: champion, shadow model, canary | 8001 |
-| `consumer` | Validates, removes duplicates, computes stream features, scores, and marks events for review; a thread of it is the decision writer | 9101 |
+| `consumer` | Validates, removes duplicates, computes stream features, scores, checks rules, and marks events for review; a thread of it is the decision writer | 9101 |
 | `monitor` | Drift signals over windows of the traffic | 9102 |
-| `orchestrator` | Judges the model, starts trainings and trials, holds parts of the traffic | 9103 |
+| `orchestrator` | Judges the model, starts trainings and trials, holds parts of the traffic, ends rules | 9103 |
 | `reviews` | Review screen and its API | 8002 |
 | `prometheus` | Metrics and alerts | 9090 |
 | `grafana` | Dashboards | 3000 |
@@ -104,8 +107,8 @@ the threshold and waits for one answer:
 - **Three answers.** Attack, normal, and not sure, by click or by the keys A, N, and S. An answer also
   counts for later events of the group. When the group has grown tenfold, it asks again. An answer can be
   changed; the log keeps both.
-- **Accounts.** A reviewer answers, a viewer only reads. Every answer carries the name of the account, and
-  nobody can change a model from here.
+- **Accounts.** A reviewer answers and writes rules, a viewer only reads. Every answer carries the name of the
+  account, and nobody can change a model from here.
 
 After the answer all events of the group are decided, and the screen shows who gave it:
 
@@ -114,6 +117,22 @@ After the answer all events of the group are decided, and the screen shows who g
 The page follows the light or dark setting of the system and works with the keyboard alone. On small
 screens it shows the list and the question one after the other. Other systems read the final decisions from
 the same service with `GET /decisions?after=`.
+
+### Rules
+
+An answer decides about one group of events. When a reviewer knows more than that, for example that a kind of
+traffic is normal, they write a rule: up to five conditions on inputs of the model, and a decision.
+
+1. **Past.** The rule runs over up to 28 past days. The page shows how many of its hits were right, wrong, or
+   not known, and on how many of them the model had said the same.
+2. **Silent.** It is checked on live traffic and decides nothing, and the same numbers are counted again.
+3. **Share.** It decides 1%, 10%, 50%, or 100% of its hits. One reviewer can go up to 10% after 3 silent days
+   with few wrong hits. Anything else takes a second reviewer.
+4. **End.** After 14 days, unless somebody lets it go on, or when too many of its newest known hits were wrong.
+
+A person's answer counts before a rule, and a rule before the model. The model is still judged by its own
+decisions, so a rule cannot hide that it gets worse. [docs/runbook.md](docs/runbook.md#rules) has the limits
+and the API, and D-056 the reasons.
 
 ## Running it
 
@@ -283,6 +302,7 @@ own yet.
 - Reviewers in the experiments are right and answer by the next day, unless a table says otherwise.
 - The rule that groups events is only just within its limit, and it comes from one laboratory network whose
   attack tools send very uniform traffic.
+- No experiment has measured what rules are worth. Tests check that they do what is described above.
 - Throughput, latency, autoscaling, and the model quality of the first version have scripts and no committed
   results. This file therefore makes no claim about them.
 - Live services and replay make the same decisions in a test that runs them in one process. A full stream
@@ -293,6 +313,7 @@ own yet.
 - The strategies need labels. Without them only drift signals and holds after a surge react.
 - The model is judged once per day of event time, so a break is acted on the next day at the earliest.
 - An unknown attack that scores like normal traffic passes until its labels arrive.
+- A rule that says "normal" can hide an attack in the same way. A person sees only 1% of what it decides.
 - A new model serves right after a won trial, without a canary stage.
 - Answers of reviewers are not used as training labels.
 
@@ -307,7 +328,7 @@ own yet.
 
 | Path | Contents |
 |---|---|
-| `src/driftguard` | Services, strategies (`recovery`), decision log and review API (`decisions`), experiments (`benchmark`) |
+| `src/driftguard` | Services, strategies (`recovery`), decision log and review API (`decisions`), rules of reviewers (`rules`), experiments (`benchmark`) |
 | `web` | Review screen: React, TypeScript, Vite |
 | `configs` | Settings of the services, sources, and experiments |
 | `results` | One JSON file per experiment |
