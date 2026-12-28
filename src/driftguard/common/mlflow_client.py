@@ -110,7 +110,7 @@ class MlflowRegistry:
         if scheme not in ("http", "https"):
             raise ValueError(
                 "MLFLOW_TRACKING_URI must be the http address of the MLflow server that every "
-                "service uses (http://localhost:5000 for the local stack), not "
+                "service uses (http://localhost:5001 for the local stack), not "
                 f"{scheme or 'a path'}; check .env and the shell"
             )
         mlflow.set_tracking_uri(tracking_uri)

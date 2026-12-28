@@ -110,7 +110,8 @@ def test_init_env_names_addresses_that_an_older_version_left_behind(tmp_path, re
     target.write_text(old)
     said = module.complete(target, example)
     assert target.read_text().startswith(old)
-    assert "MLFLOW_TRACKING_URI" in said and "http://localhost:5000" in said
+    address = Settings.model_fields["mlflow_tracking_uri"].default
+    assert "MLFLOW_TRACKING_URI" in said and address in said
     # the other addresses are right or missing, and a missing one has a working default
     assert "KAFKA_BOOTSTRAP_SERVERS" not in said and "PREFECT_API_URL" not in said
     # the note stays until somebody changes the line, and it does not repeat a value that may hold
@@ -123,9 +124,7 @@ def test_init_env_names_addresses_that_an_older_version_left_behind(tmp_path, re
     target.write_text(module.render_env(example.read_text()))
     said = module.complete(target, example)
     assert "leaving it unchanged" in said and "MLFLOW_TRACKING_URI" not in said
-    target.write_text(
-        target.read_text().replace("=http://localhost:5000", '="http://localhost:5000"')
-    )
+    target.write_text(target.read_text().replace(f"={address}", f'="{address}"'))
     assert "MLFLOW_TRACKING_URI" not in module.complete(target, example)
 
 

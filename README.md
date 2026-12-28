@@ -66,7 +66,7 @@ The stack has 14 services. Two more run on demand.
 | `schema-registry` | Avro schemas with backward compatibility | 8081 |
 | `redis` | Online features, idempotency keys, windows of the stream features, held parts, running groups | 6379 |
 | `postgres` | Decision log: decisions, labels, reviews, accounts, state of the strategy | not published |
-| `mlflow` | Model versions and the aliases that say which one serves | 5000 |
+| `mlflow` | Model versions and the aliases that say which one serves | 5001 |
 | `prefect-server` | Schedules training runs | 4200 |
 | `prefect-worker` | Runs them, outside the scoring path | not published |
 | `serving` | Scores with ONNX Runtime: champion, shadow model, canary | 8001 |

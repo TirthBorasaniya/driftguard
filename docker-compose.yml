@@ -120,7 +120,8 @@ services:
       --backend-store-uri sqlite:////mlflow/mlflow.db
       --artifacts-destination /mlflow/artifacts --serve-artifacts
     ports:
-      - "127.0.0.1:5000:5000"
+      # not 5000: on a Mac the AirPlay receiver listens there
+      - "127.0.0.1:5001:5000"
     volumes:
       - mlflow_data:/mlflow
     healthcheck:

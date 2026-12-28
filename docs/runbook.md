@@ -174,7 +174,9 @@ window holds null, infinite, or physically impossible values; do not loosen thos
   a day ahead.
 - `serving` not ready: no champion is registered. Run `make bootstrap`.
 - `MLFLOW_TRACKING_URI must be the http address`: an `.env` of the first version has a database file
-  there. Remove the line, or set it to `http://localhost:5000`; `make env` names every such line.
+  there. Remove the line, or set it to `http://localhost:5001`; `make env` names every such line.
+- A command on the host cannot reach MLflow, or gets status 403: an older `.env` names port 5000, where
+  AirPlay answers on a Mac. Change the line in the same way (DECISIONS D-055).
 - `No such image: driftguard-app:dev`: run `docker compose build serving`. No other service builds the
   image (DECISIONS D-041).
 - Monitor logs `percentile_bounds_missing` and reports no percentile signal:

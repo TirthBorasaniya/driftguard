@@ -381,3 +381,10 @@ Context: both send reports to their makers by default. The Prefect server sends 
 Decision: `PREFECT_SERVER_ANALYTICS_ENABLED` and `GF_ANALYTICS_REPORTING_ENABLED` are `false` in the Compose stack and in the cluster. A unit test checks the four places, and that the pinned Prefect version knows its variable.
 Alternatives: block both addresses in the network (rejected: each has a switch, and a blocked report looks like an error in the log).
 Consequences: Grafana still asks grafana.com for new versions of itself and of its plugins. By its documentation these requests carry no data about its use.
+
+## D-055: MLflow is published on port 5001
+Status: accepted (2026-12-27)
+Context: on a Mac the AirPlay receiver listens on port 5000. Docker then cannot publish the port, or a request to `localhost` reaches AirPlay, which answers with status 403.
+Decision: the Compose stack publishes MLflow on port 5001 of the host. Inside the stack it stays on 5000. A unit test keeps every service off the two AirPlay ports.
+Alternatives: ask Mac users to switch AirPlay off (rejected: the first start fails before they read it), a port from an environment variable (rejected: every program on the host would have to know it as well).
+Consequences: an `.env` from before this change names the old port. Programs on the host then do not find MLflow, and `make env` names the line. The services in Docker and the tests against the stack do not read it.

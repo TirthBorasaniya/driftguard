@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     kafka_bootstrap_servers: str = Field(default="localhost:9092", alias="KAFKA_BOOTSTRAP_SERVERS")
     schema_registry_url: str = Field(default="http://localhost:8081", alias="SCHEMA_REGISTRY_URL")
     redis_url: str = Field(default="redis://localhost:6379/0", alias="REDIS_URL")
-    mlflow_tracking_uri: str = Field(default="http://localhost:5000", alias="MLFLOW_TRACKING_URI")
+    mlflow_tracking_uri: str = Field(default="http://localhost:5001", alias="MLFLOW_TRACKING_URI")
     prefect_api_url: str = Field(default="http://localhost:4200/api", alias="PREFECT_API_URL")
     serving_url: str = Field(default="http://localhost:8001", alias="SERVING_URL")
     reviews_url: str = Field(default="http://localhost:8002", alias="REVIEWS_URL")

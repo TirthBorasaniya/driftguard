@@ -27,6 +27,7 @@ PUBLISHED = {
     "REVIEWS_URL": "reviews",
     "PROMETHEUS_URL": "prometheus",
 }
+MLFLOW = stack_addresses()["MLFLOW_TRACKING_URI"]
 
 
 # ----- Prefect -----
@@ -108,7 +109,7 @@ def test_the_registry_has_to_be_a_server(uri):
     """
     with pytest.raises(ValueError, match="MLFLOW_TRACKING_URI") as error:
         MlflowRegistry(uri)
-    assert "http://localhost:5000" in str(error.value)
+    assert MLFLOW in str(error.value)
 
 
 def test_a_refused_registry_address_does_not_show_its_password():
@@ -129,6 +130,11 @@ def test_default_addresses_are_the_published_ports_of_the_compose_stack():
         port = re.search(r"localhost:(\d+)", address).group(1)
         published = [entry.split(":")[1] for entry in services[PUBLISHED[variable]]["ports"]]
         assert port in published, variable
+    # on a Mac the AirPlay receiver listens on 5000 and 7000
+    ports = [
+        entry.split(":")[1] for service in services.values() for entry in service.get("ports", [])
+    ]
+    assert not {"5000", "7000"} & set(ports)
 
 
 @pytest.fixture
@@ -152,14 +158,14 @@ def test_the_stack_tests_ignore_the_addresses_of_the_shell_and_of_env(monkeypatc
     monkeypatch.setattr(httpx, "get", get)
     assert get_settings().mlflow_tracking_uri == OLD_TRACKING_URI
     with local_stack():
-        assert get_settings().mlflow_tracking_uri == "http://localhost:5000"
+        assert get_settings().mlflow_tracking_uri == MLFLOW
         assert get_settings().prefect_api_url == "http://localhost:4200/api"
-    assert {"http://localhost:5000/health", "http://localhost:4200/api/health"} <= set(asked)
+    assert {f"{MLFLOW}/health", "http://localhost:4200/api/health"} <= set(asked)
     assert os.environ["MLFLOW_TRACKING_URI"] == OLD_TRACKING_URI
     assert get_settings().mlflow_tracking_uri == OLD_TRACKING_URI
 
 
-@pytest.mark.parametrize("down", ["http://localhost:5000", "http://localhost:4200"])
+@pytest.mark.parametrize("down", [MLFLOW, "http://localhost:4200"])
 def test_the_stack_tests_stop_at_once_when_a_service_does_not_answer(
     monkeypatch, old_environment, down
 ):

@@ -25,7 +25,7 @@ def settings(tmp_path):
         _env_file=None,
         DATASET="cicids2017",
         DECISION_LOG_URL=f"sqlite:///{tmp_path / 'log.db'}",
-        MLFLOW_TRACKING_URI="http://localhost:5000",
+        MLFLOW_TRACKING_URI="http://localhost:5001",
         OFFLINE_STORE_DIR=str(tmp_path / "offline"),
     )
 
