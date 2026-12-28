@@ -14,6 +14,7 @@ import {
   span,
   usual,
 } from "./format";
+import { Scroll } from "./Scroll";
 import { ACTIONS, ANSWERS, EXAMPLES, REASONS } from "./words";
 
 /** What the model made of these events, and why they wait for a person. */
@@ -45,10 +46,11 @@ function Values({ ranges, one }: { ranges: Range[]; one: boolean }) {
     return null;
   }
   const known = ranges.some((range) => usual(range) !== null);
+  const title = one ? "Its values" : "What they have in common";
   return (
-    <div className="scroll">
+    <Scroll name={title}>
       <table>
-        <caption>{one ? "Its values" : "What they have in common"}</caption>
+        <caption>{title}</caption>
         <thead>
           <tr>
             <th scope="col">Input</th>
@@ -82,7 +84,7 @@ function Values({ ranges, one }: { ranges: Range[]; one: boolean }) {
           ? "Usual: 90% of the normal traffic from which the model has learned."
           : "The usual values of this model are not stored."}
       </p>
-    </div>
+    </Scroll>
   );
 }
 
@@ -98,10 +100,11 @@ function Examples({ examples, newest }: { examples: Example[]; newest: number })
       ))}
     </tr>
   );
+  const title = examples.length === 1 ? "The event" : "Examples";
   return (
-    <div className="scroll">
+    <Scroll name={title}>
       <table>
-        <caption>{examples.length === 1 ? "The event" : "Examples"}</caption>
+        <caption>{title}</caption>
         {examples.length > 1 && (
           <thead>
             <tr>
@@ -130,7 +133,7 @@ function Examples({ examples, newest }: { examples: Example[]; newest: number })
           )}
         </tbody>
       </table>
-    </div>
+    </Scroll>
   );
 }
 

@@ -4,6 +4,14 @@ import { afterEach, beforeEach, vi } from "vitest";
 
 /** What the page asks the browser and jsdom does not know. */
 beforeEach(() => {
+  // nothing has a size in jsdom, so nothing changes it
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   showWidth(1200);
   window.history.replaceState(null, "", "/");
   window.localStorage.clear();
