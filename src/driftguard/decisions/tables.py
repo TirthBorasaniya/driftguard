@@ -131,6 +131,43 @@ review_answers = Table(
     # events of the group that were in review by then
     Column("seen", Integer, nullable=False),
 )
+# what people have taught the system to decide; every edit is a new version
+rules = Table(
+    "rules",
+    metadata,
+    Column("source", String(32), primary_key=True),
+    Column("rule", Integer, primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("name", String(80), nullable=False),
+    # conditions as JSON, and what they decide: 1 for an attack, 0 for normal traffic
+    Column("conditions", Text, nullable=False),
+    Column("decision", Integer, nullable=False),
+    # newest event when it was written; its author may have seen everything before that
+    Column("written_ms", BigInteger, nullable=False),
+    # draft, silent, live, or ended, see `STATES` in rules/book.py
+    Column("state", String(8), nullable=False),
+    # share of its hits that it decides while it is live
+    Column("share", Double, nullable=False),
+    # event time from which it is checked on live traffic, and at which it ends
+    Column("since_ms", BigInteger),
+    Column("until_ms", BigInteger),
+)
+# everything that happened to a rule, by whom, and when (wall clock and event time)
+rule_changes = Table(
+    "rule_changes",
+    metadata,
+    Column("source", String(32), primary_key=True),
+    Column("rule", Integer, primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("number", Integer, primary_key=True),
+    Column("kind", String(16), nullable=False),
+    Column("share", Double),
+    Column("reason", Text),
+    # empty when the rule ended by itself
+    Column("person", String(64)),
+    Column("changed_at", BigInteger, nullable=False),
+    Column("event_ms", BigInteger, nullable=False),
+)
 # windows in which the drift signals passed their limits
 drift_events = Table(
     "drift_events",
