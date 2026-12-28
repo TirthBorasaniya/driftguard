@@ -116,10 +116,13 @@ Retraining on labelled errors with the segment hold is the default.
    hold:
    - It keeps up with retraining every month: the loss is clearly smaller than 0.01 in ROC-AUC and than 0.03 in
      recall.
-   - It is clearly better than no retraining in one of the two, and clearly worse in neither.
+   - It beats no retraining: in one of the two the gain is clearly larger than the same margin, and in neither
+     the loss is.
 
-   If it keeps up, is not clearly worse than no retraining, and retraining every month is not clearly better
-   than no retraining either, nothing broke on this wiki, and the question is **not decided**.
+   Against no retraining only a difference counts that is clearly larger than its margin. With this many edits
+   a difference can be clear and still be far too small to matter. If the strategy keeps up and is not worse than
+   no retraining by that much, and if neither it nor retraining every month is better by that much, nothing broke
+   on this wiki, and the question is **not decided**.
 2. **Is the segment hold worth its reviews?** Its net benefit is clearly above zero, at the price of 5 reviews
    per wrong decision of E7 and E8.
 3. **Are reviews just below the threshold worth theirs?** The same for the default strategy with the thresholds of
@@ -175,9 +178,8 @@ on real edits, and what the test will be able to say.
 - **Bad edits.** There are far more than the strategies need.
 - **Question 1.** The intervals are several times narrower than the margins, so the test can tell whether
   retraining on labelled errors keeps up with retraining every month. Whether it beats no retraining depends on
-  the test years: in 2020 nothing broke, and the first model stayed as good as the others. With so many edits a
-  difference can be clear and still be far too small to matter. Here a recall that is less than one point below
-  that of no retraining decides the question.
+  the test years: in 2020 nothing broke, and the first model stayed as good as the others, so the question is
+  not decided there.
 - **Questions 2 and 3.** One year is enough to tell reviews that are worth their price from others.
 - **Question 4.** Edits are not copies of each other, so a shared answer is often wrong. The test will hardly say
   anything else.
@@ -288,3 +290,7 @@ _Source: `results/e11_revert_risk_rehearsal.json`, run `2026-12-28T04-44-47Z_e11
   pages that have been deleted since are left out. The first version kept those that were deleted later than 48
   hours after the edit. The dump turned out to have no comment for any of them and no age of the page for a tenth
   of them, so two inputs would have told the model about the future.
+- 28 December 2026, after the first rehearsal and before the test years were opened: against no retraining only
+  differences that are clearly larger than the margins count. The first version counted every clear difference.
+  In 2020 a recall that was 0.007 lower than without retraining would have decided the question, although 0.03
+  counts as keeping up. The change makes it harder to pass.

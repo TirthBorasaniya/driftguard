@@ -2194,6 +2194,30 @@ def render_detector(docs: dict[str, dict[str, Any]]) -> str:
 
 
 # blocks of the README with the results files that each of them needs
+def render_wikipedia(docs: dict[str, dict[str, Any]]) -> str:
+    """
+    The questions of the test on Wikipedia edits, and how Wikimedia's own model does.
+
+    Parameters
+    ----------
+    docs : dict
+        Results documents by name.
+    """
+    m, risk = docs["e11_wikipedia"]["metrics"], docs["e11_revert_risk"]["metrics"]["all"]
+    ours, theirs, change = (risk[name] for name in ("driftguard", "revert_risk", "difference"))
+    auc, recall = "roc_auc", "recall_at_budget"
+    return "\n".join(
+        [
+            _e11_answers(m),
+            "",
+            f"On the same {risk['edits']:,} edits of {risk['months']} months the default strategy "
+            f"reaches a ROC-AUC of {ours[auc]:.3f} and a recall of {ours[recall]:.3f}. Wikimedia's "
+            f"own model reaches {theirs[auc]:.3f} and {theirs[recall]:.3f}. The differences are "
+            f"{_bounds(change[auc], 3)} and {_bounds(change[recall], 3)}.",
+        ]
+    )
+
+
 README_BLOCKS: dict[str, tuple[tuple[str, ...], Callable[[dict[str, dict[str, Any]]], str]]] = {
     "summary": (
         (
@@ -2209,6 +2233,7 @@ README_BLOCKS: dict[str, tuple[tuple[str, ...], Callable[[dict[str, dict[str, An
     "reviews": (("e6_recovery", "e8_diagnostic", "e8_default_strategy"), render_reviews),
     "groups": (("e10_review_groups",), render_groups),
     "detector": (("e9_unknown_attacks",), render_detector),
+    "wikipedia": (("e11_wikipedia", "e11_revert_risk"), render_wikipedia),
 }
 
 

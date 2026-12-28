@@ -225,14 +225,18 @@ def main_answer(against: dict[str, dict[str, Any]], gain: dict[str, Any]) -> dic
     """
     Whether the default strategy keeps the model good.
 
+    It has to keep up with monthly retraining within the margins, and to beat no retraining. There
+    only a difference that is clearly larger than its margin counts, in either direction: with this
+    many edits a difference can be clear and still be far too small to matter.
+
     Parameters
     ----------
     against : dict
         `compare` of the default with monthly retraining (`keeps_up_with`) and with no retraining
         (`beats`), for ROC-AUC and for recall at the budget.
     gain : dict
-        The same for monthly retraining against no retraining. If it gains nothing either, nothing
-        broke that retraining could repair.
+        The same for monthly retraining against no retraining. If that gains no more than the
+        margins either, nothing broke that retraining could repair.
 
     Returns
     -------
@@ -241,9 +245,9 @@ def main_answer(against: dict[str, dict[str, Any]], gain: dict[str, Any]) -> dic
     """
     keeps_up = all(item["low"] > -item["margin"] for item in against["keeps_up_with"].values())
     ahead = against["beats"].values()
-    worse = any(item["high"] < 0 for item in ahead)
-    beats = any(item["low"] > 0 for item in ahead) and not worse
-    broke = any(item["low"] > 0 for item in gain.values())
+    worse = any(item["high"] < -item["margin"] for item in ahead)
+    beats = any(item["low"] > item["margin"] for item in ahead) and not worse
+    broke = any(item["low"] > item["margin"] for item in gain.values())
     verdict = PASSED if keeps_up and beats else FAILED
     if keeps_up and not (beats or worse or broke):
         verdict = NOT_DECIDED

@@ -16,7 +16,7 @@ from driftguard.benchmark.replay import ReplayHost
 from driftguard.benchmark.revert_risk import RevertRisk, Sample, compare_models, fetch
 from driftguard.common.clock import DAY_MS
 from driftguard.common.config import load_config
-from driftguard.common.render import E11_QUESTIONS, RENDERERS
+from driftguard.common.render import E11_QUESTIONS, RENDERERS, render_wikipedia
 from driftguard.common.results import _json_default
 from driftguard.common.settings import REPO_ROOT
 from driftguard.data.registry import dataset_config
@@ -203,21 +203,35 @@ def _difference(low, high, margin=None):
         # a loss that may be larger than the margin
         ((-0.012, 0.001), (0.02, 0.05), (0.02, 0.05), "failed"),
         # retraining every month gains something, and this strategy does not
-        ((-0.004, 0.003), (-0.01, 0.01), (0.001, 0.02), "failed"),
+        ((-0.004, 0.003), (-0.01, 0.01), (0.012, 0.03), "failed"),
         # nobody gains anything: nothing broke
         ((-0.004, 0.003), (-0.01, 0.01), (-0.01, 0.01), "not decided"),
-        # worse than never, whatever the others do
-        ((-0.004, 0.003), (-0.03, -0.01), (-0.02, 0.01), "failed"),
+        # differences that are clear and smaller than the margin do not count, in either direction
+        ((-0.004, 0.003), (0.002, 0.008), (0.002, 0.008), "not decided"),
+        ((-0.004, 0.003), (-0.009, -0.002), (-0.009, -0.002), "not decided"),
+        # clearly more than the margin worse than never, whatever the others do
+        ((-0.004, 0.003), (-0.03, -0.012), (-0.02, 0.01), "failed"),
     ],
 )
 def test_the_main_question_has_three_answers(monthly, never, gain, verdict):
     names = ("roc_auc", "recall_at_budget")
     against = {
         "keeps_up_with": {name: _difference(*monthly, margin=0.01) for name in names},
-        "beats": {name: _difference(*never) for name in names},
+        "beats": {name: _difference(*never, margin=0.01) for name in names},
     }
-    answer = e11.main_answer(against, {name: _difference(*gain) for name in names})
+    answer = e11.main_answer(against, {name: _difference(*gain, margin=0.01) for name in names})
     assert answer["verdict"] == verdict
+
+
+def test_one_measure_can_win_and_the_other_must_not_lose():
+    monthly = {name: _difference(-0.004, 0.003, margin=0.01) for name in e11.RANKING}
+    gain = {name: _difference(0.02, 0.05, margin=0.01) for name in e11.RANKING}
+    better, small = _difference(0.02, 0.05, margin=0.01), _difference(-0.02, -0.005, margin=0.01)
+    lost = _difference(-0.05, -0.02, margin=0.01)
+    for other, verdict in ((small, "passed"), (lost, "failed")):
+        beats = dict(zip(e11.RANKING, (better, other), strict=True))
+        answer = e11.main_answer({"keeps_up_with": monthly, "beats": beats}, gain)
+        assert answer["verdict"] == verdict
 
 
 def test_the_rehearsal_sees_nothing_of_the_test_years():
@@ -281,6 +295,14 @@ def test_the_evaluation_answers_every_question(config, edits, monkeypatch):
     metrics["stage"] = "test"
     text = RENDERERS["e11_wikipedia"][1]({"metrics": metrics})
     assert text.startswith("**Test on years that nobody had looked at, run once.**")
+
+    one = {name: 0.5 for name in e11.RANKING}
+    compared = {name: {"difference": 0.1, "low": 0.05, "high": 0.2} for name in e11.RANKING}
+    part = {"edits": 10, "months": 5, "driftguard": one, "revert_risk": one}
+    risk = {"metrics": {"all": {**part, "difference": compared}}}
+    text = render_wikipedia({"e11_wikipedia": {"metrics": metrics}, "e11_revert_risk": risk})
+    assert all(question in text for question in E11_QUESTIONS.values())
+    assert "On the same 10 edits" in text and "+0.100 [+0.050, +0.200]" in text
 
     # five months with 30 edits of each kind, none of them reverted by a bot
     assert len(sample.label) == 300 and sample.label.sum() == 150
