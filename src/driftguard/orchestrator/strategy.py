@@ -34,6 +34,7 @@ from driftguard.recovery.parts import BANDS, part_name, part_of
 from driftguard.recovery.quality import ATTACK, NORMAL, Rate
 from driftguard.recovery.segments import Segmenter
 from driftguard.recovery.strategies import LABEL_DRIVEN
+from driftguard.rules.book import RuleBook
 from driftguard.serving import admin
 from driftguard.serving.router import MODE_KEY
 from driftguard.training.recipe import load_model
@@ -259,6 +260,8 @@ class StrategyService:
         Set to stop the service.
     poll_s : float
         Seconds between checks for a finished day.
+    rules : RuleBook or None
+        Rules of reviewers, which are published beside the held parts; None publishes none.
     """
 
     def __init__(
@@ -273,8 +276,10 @@ class StrategyService:
         log_path: Path,
         stop: threading.Event,
         poll_s: float = 5.0,
+        rules: RuleBook | None = None,
     ):
         self.dataset = dataset
+        self.rules = rules
         self.name = model_name(dataset)
         self.strategy = strategy
         self.policy = policy
@@ -458,6 +463,8 @@ class StrategyService:
         self._set_shadow()
         cap = float(self.hold_config["cap"])
         publish_held(self.redis, self.dataset, self.now_ms, self.hold.left(), cap, self.edges)
+        if self.rules is not None:
+            self.rules.publish(self.redis)
         HELD_PARTS.labels(dataset=self.dataset).set(len(self.hold.holds))
         REVIEWS_OPEN.labels(dataset=self.dataset).set(self.queue.count())
 

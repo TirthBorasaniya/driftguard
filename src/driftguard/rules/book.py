@@ -1,10 +1,12 @@
 """The rules of a source: their versions, where each one stands, and who changed what."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Connection, Engine, func, select
+from sqlalchemy import Connection, Engine, func, select, update
 
+from driftguard.common.clock import DAY_MS
 from driftguard.decisions.tables import rule_changes, rules, take_turn
 from driftguard.rules.conditions import Rule
 from driftguard.rules.live import LiveRule, publish_rules
@@ -18,6 +20,10 @@ WRITTEN = "written"
 
 
 # ============= Records =============
+
+
+class RuleStateError(RuntimeError):
+    """The version is in a state that does not allow the change; the message says why."""
 
 
 @dataclass(frozen=True)
@@ -76,11 +82,14 @@ class RuleBook:
         Migrated decision log database.
     source : str
         Source whose events the rules are about.
+    config : mapping
+        `configs/rules.yaml` content.
     """
 
-    def __init__(self, engine: Engine, source: str):
+    def __init__(self, engine: Engine, source: str, config: Mapping[str, Any]):
         self.engine = engine
         self.source = source
+        self.lasts_ms = int(config["ends"]["days"]) * DAY_MS
 
     # ----- reading -----
 
@@ -181,6 +190,92 @@ class RuleBook:
             connection.execute(rules.insert(), [{"source": self.source, **row}])
             self._note(connection, number, version, WRITTEN, person, now_ms, event_ms)
         return _version(row)
+
+    # ----- changing the state -----
+
+    def silent(self, number: int, version: int, person: str, now_ms: int, event_ms: int) -> None:
+        """
+        Check a draft on live traffic from now on; it decides nothing.
+
+        Another silent version of the same rule ends, because the new one takes its place.
+
+        Raises
+        ------
+        KeyError
+            If there is no such version.
+        RuleStateError
+            If it is no draft.
+        """
+        with self.engine.begin() as connection:
+            take_turn(connection, self.source)
+            if self._own(connection, number, version).state != DRAFT:
+                raise RuleStateError("only a draft can be switched to silent")
+            self._replace(connection, number, version, SILENT, now_ms, event_ms)
+            times = {"since_ms": int(event_ms), "until_ms": int(event_ms) + self.lasts_ms}
+            self._set(connection, number, version, state=SILENT, **times)
+            self._note(connection, number, version, SILENT, person, now_ms, event_ms)
+
+    def end(self, number: int, version: int, person: str, now_ms: int, event_ms: int) -> None:
+        """
+        Stop checking a version; it never comes back, but it can be written again.
+
+        Raises
+        ------
+        KeyError
+            If there is no such version.
+        RuleStateError
+            If it is over already.
+        """
+        with self.engine.begin() as connection:
+            take_turn(connection, self.source)
+            if self._own(connection, number, version).state == ENDED:
+                raise RuleStateError("this version has ended already")
+            self._end(connection, number, version, person, now_ms, event_ms)
+
+    def _own(self, connection: Connection, number: int, version: int) -> Version:
+        own = (rules.c.source == self.source) & (rules.c.rule == number)
+        query = select(rules).where(own, rules.c.version == version)
+        row = connection.execute(query).mappings().first()
+        if row is None:
+            raise KeyError((number, version))
+        return _version(row)
+
+    def _set(self, connection: Connection, number: int, version: int, **values: Any) -> None:
+        own = (rules.c.source == self.source) & (rules.c.rule == number)
+        change = update(rules).where(own, rules.c.version == version).values(**values)
+        connection.execute(change)
+
+    def _end(
+        self,
+        connection: Connection,
+        number: int,
+        version: int,
+        person: str | None,
+        now_ms: int,
+        event_ms: int,
+        reason: str | None = None,
+    ) -> None:
+        """End a version, by a person or by itself."""
+        self._set(connection, number, version, state=ENDED, share=0.0, until_ms=int(event_ms))
+        self._note(connection, number, version, ENDED, person, now_ms, event_ms, reason=reason)
+
+    def _replace(
+        self,
+        connection: Connection,
+        number: int,
+        version: int,
+        state: str,
+        now_ms: int,
+        event_ms: int,
+    ) -> None:
+        """End the other versions of a rule that are in a state which only one can have."""
+        own = (rules.c.source == self.source) & (rules.c.rule == number)
+        others = select(rules.c.version).where(
+            own, rules.c.state == state, rules.c.version != version
+        )
+        for other in connection.execute(others).scalars().all():
+            reason = f"version {version} has taken its place"
+            self._end(connection, number, other, None, now_ms, event_ms, reason)
 
     def _note(
         self,

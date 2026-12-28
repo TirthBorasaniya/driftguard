@@ -416,14 +416,17 @@ def create_app(
         """Usual inputs of normal traffic for the model that serves, by name."""
         return (log.load_state() or {}).get("about", {}).get("usual", {})
 
+    rules_config = load_config(settings.config_path("rules.yaml")).data
+    book = RuleBook(engine, dataset, rules_config)
     app.include_router(
         rules_router(
-            RuleBook(engine, dataset),
+            book,
             RuleRecords(engine, dataset, offline, tables, shown),
-            load_config(settings.config_path("rules.yaml")).data,
+            rules_config,
             {name: named.get(name, {}) for held in tables.values() for name in held},
             usual,
             log.newest_event,
+            lambda: book.publish(redis_client),
             reader,
             reviewer,
         )

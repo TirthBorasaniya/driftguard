@@ -35,6 +35,8 @@ from driftguard.orchestrator.strategy import (
 )
 from driftguard.recovery.held import ReviewRouter, review_router
 from driftguard.recovery.segments import Segmenter
+from driftguard.rules.book import RuleBook
+from driftguard.rules.live import RuleChecker
 from driftguard.serving.model_store import ModelStore
 from driftguard.serving.router import Router
 from driftguard.streamfeatures.keys import HostKeyer
@@ -207,6 +209,8 @@ class LiveStack:
         self.trained: list[str] = []
         self.results: dict[str, str] = {}
         self.queue = ReviewQueue(self.engine, dataset)
+        config = load_config(REPO_ROOT / "configs" / "rules.yaml").data
+        self.rules = RuleBook(self.engine, dataset, config)
 
     # ----- services -----
 
@@ -252,6 +256,7 @@ class LiveStack:
             behavior_sink=BehaviorSink(self.dataset, self.offline, None) if computer else None,
             reviews=self.router_of(self.redis, self.dataset, float(self.hold["cap"])),
             host_key=HostKeyer(SALT).key if computer else None,
+            rules=RuleChecker(self.redis, self.dataset),
         )
 
     def start_writer(self):
@@ -303,6 +308,7 @@ class LiveStack:
             self.folder / "promotions.jsonl",
             stop,
             poll_s=0.0,
+            rules=self.rules,
         )
 
     def _run_flow(self, parameters, key):

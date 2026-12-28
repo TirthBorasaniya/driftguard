@@ -149,6 +149,25 @@ export interface HeldPart {
   confirmed: boolean;
 }
 
+/** A version of a rule, and what it has met on live traffic. */
+export interface MeasuredVersion {
+  version: number;
+  name: string;
+  conditions: RuleCondition[];
+  decision: "normal" | "attack";
+  /** newest event when it was written */
+  written_ms: number;
+  state: "draft" | "silent" | "live" | "ended";
+  /** share of its hits that it decides */
+  share: number;
+  /** event time from which it is checked on live traffic */
+  since_ms: number | null;
+  /** event time at which it ends */
+  until_ms: number | null;
+  /** null for a draft, and for what is long over */
+  record: RuleRecord | null;
+}
+
 /** The model that serves. */
 export interface ModelStatus {
   version: string;
@@ -278,7 +297,7 @@ export interface RuleDay {
 /** A rule and everything that happened to it, the oldest first. */
 export interface RuleDetail {
   rule: number;
-  versions: RuleVersion[];
+  versions: MeasuredVersion[];
   changes: RuleChange[];
 }
 
@@ -323,6 +342,13 @@ export interface RuleRecord {
   total: RuleDay;
   days: RuleDay[];
   examples: RuleExample[];
+}
+
+/** What happens to a version next. */
+export interface RuleStep {
+  to: "silent" | "ended";
+  /** who wants it; for scripts */
+  reviewer?: string | null;
 }
 
 /** A rule with its versions, the oldest first. */

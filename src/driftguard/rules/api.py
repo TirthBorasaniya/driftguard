@@ -8,16 +8,19 @@ from itertools import groupby
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from redis.exceptions import RedisError
 
 from driftguard.common.clock import DAY_MS, day_start
+from driftguard.common.logging import get_logger
 from driftguard.decisions import shapes
 from driftguard.decisions.accounts import Caller
-from driftguard.rules.book import RuleBook, Version
+from driftguard.rules.book import ENDED, SILENT, RuleBook, RuleStateError, Version
 from driftguard.rules.conditions import Condition, Rule
 from driftguard.rules.record import Day, Record, RuleRecords
 
 # ============= Constants =============
 
+logger = get_logger("reviews.rules")
 NAMES = {0: "normal", 1: "attack"}
 DECISIONS = {name: value for value, name in NAMES.items()}
 
@@ -74,6 +77,7 @@ def rules_router(
     inputs: Mapping[str, dict[str, float]],
     usual: Callable[[], Mapping[str, list[float]]],
     newest: Callable[[], int | None],
+    publish: Callable[[], None],
     reader: Callable[..., Caller],
     reviewer: Callable[..., Caller],
 ) -> APIRouter:
@@ -92,6 +96,8 @@ def rules_router(
         Lowest and highest usual value of normal traffic by input, as far as they are known.
     newest : callable
         Newest event time in the log.
+    publish : callable
+        Tells the consumer about a change.
     reader, reviewer : callable
         Dependencies that let somebody read, or change something.
     """
@@ -117,11 +123,16 @@ def rules_router(
         versions = book.versions(number)
         if not versions:
             raise HTTPException(404, "no such rule")
-        return shapes.RuleDetail(
-            rule=number,
-            versions=[_version(version) for version in versions],
-            changes=book.changes(number),
-        )
+        end_ms = day_start(newest() or 0) + DAY_MS
+        # an ended version is measured until a newer one has met something
+        started = [version for version in versions if version.since_ms is not None]
+        measured = [v for v in started if v.state != ENDED] or started[-1:]
+        shown = []
+        for version in versions:
+            until_ms = version.until_ms if version.state == ENDED else end_ms
+            found = record_shape(records.live(version, until_ms)) if version in measured else None
+            shown.append({**_version(version), "record": found})
+        return shapes.RuleDetail(rule=number, versions=shown, changes=book.changes(number))
 
     @router.get("/options", dependencies=protected)
     def options() -> shapes.RuleOptions:
@@ -172,6 +183,30 @@ def rules_router(
     @router.get("/{number}", dependencies=protected)
     def rule(number: int) -> shapes.RuleDetail:
         """A rule, its versions, and everything that happened to it."""
+        return detail(number)
+
+    @router.post("/{number}/versions/{version}")
+    def step(
+        number: int,
+        version: int,
+        body: shapes.RuleStep,
+        caller: Annotated[Caller, Depends(reviewer)],
+    ) -> shapes.RuleDetail:
+        """Check a draft silently on live traffic, or end a version."""
+        person, now_ms = name_of(caller, body.reviewer), int(time.time() * 1000)
+        change = {SILENT: book.silent, ENDED: book.end}[body.to]
+        try:
+            change(number, version, person, now_ms, event_ms())
+        except KeyError as exc:
+            raise HTTPException(404, "no such version of a rule") from exc
+        except RuleStateError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        try:
+            publish()
+        except RedisError as exc:
+            # the strategy service publishes the rules again and again
+            logger.warning("rules_not_published", error=type(exc).__name__)
+            raise HTTPException(503, "the change is stored and counts within a minute") from exc
         return detail(number)
 
     return router

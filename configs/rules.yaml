@@ -3,3 +3,5 @@
 version: 1
 # past days that a rule runs over: how many by default, and at most
 past_days: {default: 7, most: 28}
+# a rule on live traffic ends by itself after this many days of event time
+ends: {days: 14}

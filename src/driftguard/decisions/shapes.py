@@ -219,6 +219,15 @@ class RuleRecord(BaseModel):
     examples: list[RuleExample]
 
 
+class RuleStep(BaseModel):
+    """What happens to a version next."""
+
+    to: Literal["silent", "ended"]
+    reviewer: str | None = Field(
+        default=None, min_length=1, max_length=64, description="who wants it; for scripts"
+    )
+
+
 class RuleVersion(BaseModel):
     """One version of a rule; its conditions and its decision never change."""
 
@@ -259,9 +268,17 @@ class RuleChange(BaseModel):
     event_ms: int
 
 
-class RuleDetail(RuleSummary):
+class MeasuredVersion(RuleVersion):
+    """A version of a rule, and what it has met on live traffic."""
+
+    record: RuleRecord | None = Field(description="None for a draft, and for what is long over")
+
+
+class RuleDetail(BaseModel):
     """A rule and everything that happened to it, the oldest first."""
 
+    rule: int
+    versions: list[MeasuredVersion]
     changes: list[RuleChange]
 
 

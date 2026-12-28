@@ -120,6 +120,7 @@ def build_strategy(name: str, settings, stop: threading.Event):
         labels_stored,
     )
     from driftguard.recovery.segments import Segmenter
+    from driftguard.rules.book import RuleBook
 
     url = settings.decision_log_url.get_secret_value()
     if not url:
@@ -166,6 +167,7 @@ def build_strategy(name: str, settings, stop: threading.Event):
         redis,
         settings.promotions_log_path,
         stop,
+        rules=RuleBook(log.engine, dataset, load_config(settings.config_path("rules.yaml")).data),
     )
 
 

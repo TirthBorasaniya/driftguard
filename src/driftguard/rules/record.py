@@ -1,4 +1,4 @@
-"""How often a rule was right: on past traffic, as far as labels and answers say."""
+"""How often a rule was right on past and on live traffic, as far as labels and answers say."""
 
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -9,8 +9,9 @@ import pyarrow.dataset as ds
 from sqlalchemy import Engine, and_, case, func, select
 
 from driftguard.common.clock import DAY_MS, day_start
-from driftguard.decisions.tables import decisions, labels, review_answers, reviews
+from driftguard.decisions.tables import decisions, labels, review_answers, reviews, rule_hits
 from driftguard.features.offline import OfflineStore
+from driftguard.rules.book import Version
 from driftguard.rules.conditions import Rule
 
 # ============= Constants =============
@@ -19,6 +20,13 @@ from driftguard.rules.conditions import Rule
 MOST_EXAMPLES, PORTION = 10, 1000
 # a label says what an event was; until it arrives, the answer of a person does
 known_truth = func.coalesce(labels.c.label, review_answers.c.verdict)
+EVENT = (
+    decisions.c.event_id,
+    decisions.c.event_time,
+    decisions.c.score,
+    decisions.c.decision,
+    known_truth.label("truth"),
+)
 
 
 # ============= Records =============
@@ -127,15 +135,16 @@ class RuleRecords:
         self.tables = tables
         self.shown = list(shown)
 
-    def _known(self, *columns):
-        """Decisions of this source with their label and the answer of a person."""
+    def _known(self, *columns, joined=None):
+        """Decisions of this source with their label and the answer of a person, or some of them."""
         given = and_(
             review_answers.c.group_id == reviews.c.group_id,
             review_answers.c.number == reviews.c.answer,
         )
+        events = decisions if joined is None else decisions.join(*joined)
         return (
             select(*columns)
-            .select_from(decisions)
+            .select_from(events)
             .outerjoin(labels, labels.c.event_id == decisions.c.event_id)
             .outerjoin(reviews, reviews.c.event_id == decisions.c.event_id)
             .outerjoin(review_answers, given)
@@ -162,13 +171,6 @@ class RuleRecords:
         """
         first_ms, wrong = day_start(first_ms), []
         days = self._days(rule.decision, first_ms, end_ms)
-        columns = (
-            decisions.c.event_id,
-            decisions.c.event_time,
-            decisions.c.score,
-            decisions.c.decision,
-            known_truth.label("truth"),
-        )
         for number, day in days.items():
             inputs = self.offline.inputs(self.source, self.tables, day.day_ms, rule.inputs)
             ids = inputs.loc[rule.matches(inputs), "event_id"].tolist()
@@ -176,12 +178,49 @@ class RuleRecords:
             with self.engine.connect() as connection:
                 for start in range(0, len(ids), PORTION):
                     own = decisions.c.event_id.in_(ids[start : start + PORTION])
-                    rows = connection.execute(self._known(*columns).where(own)).mappings().all()
+                    rows = connection.execute(self._known(*EVENT).where(own)).mappings().all()
                     counts.update((row["decision"], row["truth"]) for row in rows)
                     wrong += [row for row in rows if row["truth"] == 1 - rule.decision]
             wrong = sorted(wrong, key=lambda row: row["event_time"])[-MOST_EXAMPLES:]
             self._count(days[number], rule.decision, counts)
         return Record(first_ms, end_ms, list(days.values()), self._examples(rule, wrong))
+
+    def live(self, version: Version, end_ms: int) -> Record:
+        """
+        What a version has met on live traffic since it is checked there.
+
+        Parameters
+        ----------
+        version : Version
+            One that is, or was, silent or live.
+        end_ms : int
+            Event time up to which its hits count.
+        """
+        decision, first_ms = version.rule.decision, int(version.since_ms)
+        met = (
+            rule_hits.c.source == self.source,
+            rule_hits.c.rule == version.number,
+            rule_hits.c.version == version.version,
+            rule_hits.c.event_time >= first_ms,
+            rule_hits.c.event_time < int(end_ms),
+        )
+        day = (rule_hits.c.event_time // DAY_MS).label("day")
+        known = decisions.c.decision, known_truth
+        joined = rule_hits, rule_hits.c.event_id == decisions.c.event_id
+        counted = self._known(day, *known, func.count(), joined=joined).where(*met)
+        newest = self._known(*EVENT, joined=joined).where(*met, known_truth == 1 - decision)
+        newest = newest.order_by(decisions.c.event_time.desc()).limit(MOST_EXAMPLES)
+        counts: dict[int, dict[tuple[int, int | None], int]] = {}
+        with self.engine.connect() as connection:
+            for number, model, truth, hits in connection.execute(counted.group_by(day, *known)):
+                counts.setdefault(number, {})[model, truth] = hits
+            wrong = connection.execute(newest).mappings().all()
+        # read last, so that it has every day on which something was met
+        days = self._days(decision, first_ms, end_ms)
+        for number, own in counts.items():
+            self._count(days[number], decision, own)
+        examples = self._examples(version.rule, wrong[::-1])
+        return Record(first_ms, end_ms, list(days.values()), examples)
 
     @staticmethod
     def _count(day: Day, decision: int, counts: Mapping[tuple[int, int | None], int]) -> None:

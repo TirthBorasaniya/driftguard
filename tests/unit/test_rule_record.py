@@ -11,6 +11,7 @@ from driftguard.decisions.reviews import ReviewQueue
 from driftguard.decisions.tables import migrate
 from driftguard.features.offline import OfflineStore
 from driftguard.recovery.parts import HELD_PART
+from driftguard.rules.book import SILENT, Version
 from driftguard.rules.conditions import Condition, Rule
 from driftguard.rules.record import RuleRecords
 from tests.unit.test_decision_writer import SEGMENTS, _label, _prediction
@@ -41,15 +42,16 @@ def served(log, records, events):
     """
     Put scored events into the log and their inputs into the offline store.
 
-    An event is (number, time in days from the first one, duration, model decision, truth). The
-    truth is a label, `None`, or an answer such as `("ana", 1)`.
+    An event is (number, time in days from the first one, duration, model decision, truth), and what
+    else its prediction says. The truth is a label, `None`, or an answer such as `("ana", 1)`.
     """
     rows, predictions, labels, answers = [], [], [], []
-    for number, days, duration, decision, truth in events:
+    for number, days, duration, decision, truth, *more in events:
         at_ms = FIRST + int(days * DAY_MS)
         rows.append({"event_id": f"e{number}", "at": at_ms, "duration": duration, "size": number})
         o_person = isinstance(truth, tuple)
         asked = {"review": o_person, "review_reason": HELD_PART if o_person else None}
+        asked |= more[0] if more else {}
         predictions.append(_prediction(number, at_ms, decision=decision, **asked))
         if o_person:
             answers.append((f"e{number}", truth[1]))
@@ -109,6 +111,34 @@ def test_a_rule_for_normal_traffic_is_compared_with_false_alarms(log, records):
     (day,) = records.past(FAST, FIRST, FIRST + DAY_MS).days
     assert counts(day.changed) == (2, 1, 1, 0) and counts(day.same) == (1, 1, 0, 0)
     assert day.left == 1
+
+
+def test_a_silent_rule_is_measured_by_the_events_that_it_has_met(log, records):
+    """The same events as in the run over the past, but only those since the rule is checked."""
+    since_ms = FIRST + DAY_MS // 4
+    version = Version(3, 2, "slow", SLOW, FIRST, SILENT, 0.0, since_ms, FIRST + 14 * DAY_MS)
+    met = {"rule_hits": [{"rule": 3, "version": 2, "decided": False}]}
+    other = {"rule_hits": [{"rule": 3, "version": 1, "decided": False}]}
+    served(
+        log,
+        records,
+        [
+            (1, 0.1, 90, 0, 1, met),  # met before the version was switched on
+            (2, 0.3, 90, 0, 1, met),
+            (3, 0.4, 90, 1, 1, met),
+            (4, 0.5, 90, 0, 0, met),
+            (5, 0.6, 90, 0, 1, other),  # an older version of the rule
+            (6, 1.5, 90, 0, None, met),
+            (7, 1.6, 30, 0, 1),
+        ],
+    )
+    record = records.live(version, FIRST + 2 * DAY_MS)
+    first, second = record.days
+    assert (record.first_ms, first.day_ms, first.events, first.left) == (since_ms, FIRST, 4, 1)
+    assert counts(first.changed) == (2, 1, 1, 0) and counts(first.same) == (1, 1, 0, 0)
+    assert counts(second.changed) == (1, 0, 0, 1) and (second.events, second.left) == (2, 1)
+    (mistake,) = record.examples
+    assert mistake["event_id"] == "e4" and mistake["values"]["duration"] == 90
 
 
 def test_the_newest_mistakes_are_shown_with_their_inputs(log, records):

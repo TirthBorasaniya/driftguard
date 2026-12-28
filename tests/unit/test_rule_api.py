@@ -7,6 +7,7 @@ import fakeredis
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
+from redis.exceptions import ConnectionError as RedisDownError
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
 
@@ -49,9 +50,14 @@ def log(monkeypatch):
 
 
 @pytest.fixture
-def app(log, tmp_path):
+def redis():
+    return fakeredis.FakeRedis(decode_responses=True)
+
+
+@pytest.fixture
+def app(log, redis, tmp_path):
     settings = Settings(_env_file=None, ADMIN_TOKEN=TOKEN, DATASET=DATASET, OFFLINE_DIR=tmp_path)
-    return create_app(settings, log.engine, fakeredis.FakeRedis(decode_responses=True))
+    return create_app(settings, log.engine, redis)
 
 
 @pytest.fixture
@@ -141,7 +147,8 @@ def test_a_rule_is_kept_as_a_draft_and_an_edit_as_a_new_version(traffic, signed_
     assert [v["name"] for v in second["versions"]] == ["udp scan", "scan"]
     assert [(c["version"], c["person"]) for c in second["changes"]] == [(1, "ana"), (2, "ben")]
     listed = signed_in("vic").get("/rules").raise_for_status().json()
-    assert listed["rules"] == [{"rule": 1, "versions": second["versions"]}]
+    versions = [{k: v for k, v in x.items() if k != "record"} for x in second["versions"]]
+    assert listed["rules"] == [{"rule": 1, "versions": versions}]
     assert ben.get("/rules/1").json() == second
     assert ben.get("/rules/7").status_code == 404
     assert ben.post("/rules", json={**wider, "rule": 7}).status_code == 404
@@ -171,3 +178,53 @@ def test_the_writer_sees_what_a_condition_can_read(log, signed_in):
     assert offered["protocol"]["named"] == {"icmp": 0.0, "tcp": 1.0, "udp": 2.0}
     assert (options["past_days"], options["most_past_days"]) == (7, 28)
     assert "src_ip" not in json.dumps(options)
+
+
+# ----- on live traffic -----
+
+
+@pytest.fixture
+def draft(traffic, signed_in):
+    ana = signed_in("ana")
+    ana.post("/rules", json={**SCAN, "name": "udp scan"}).raise_for_status()
+    return ana
+
+
+def published(redis):
+    return [rule["number"] for rule in json.loads(redis.get("dg:rules:kyoto"))["rules"]]
+
+
+def test_a_draft_is_switched_to_silent_and_ended_through_the_api(draft, redis, log, signed_in):
+    before = draft.get("/rules/1").json()["versions"][0]
+    assert before["record"] is None
+    silent = draft.post("/rules/1/versions/1", json={"to": "silent"}).raise_for_status().json()
+    (version,) = silent["versions"]
+    assert version["state"] == "silent" and version["since_ms"] == NOON + DAY_MS + 5
+    assert published(redis) == [1]
+    # it has met one event since then, and the model has missed it
+    hit = [{"rule": 1, "version": 1, "decided": False}]
+    log.store([_prediction(9, NOON + DAY_MS + 9, decision=0, rule_hits=hit)], [_label(9, 1)], {})
+    record = signed_in("vic").get("/rules/1").json()["versions"][0]["record"]
+    assert record["total"]["changed"] == {"hits": 1, "right": 1, "wrong": 0, "unknown": 0}
+    ended = draft.post("/rules/1/versions/1", json={"to": "ended"}).raise_for_status().json()
+    assert ended["versions"][0]["state"] == "ended" and published(redis) == []
+    assert [c["kind"] for c in ended["changes"]] == ["written", "silent", "ended"]
+
+
+def test_a_step_that_makes_no_sense_or_is_not_allowed_is_refused(draft, signed_in):
+    url = "/rules/1/versions/1"
+    assert signed_in("vic").post(url, json={"to": "silent"}).status_code == 403
+    assert draft.post("/rules/1/versions/2", json={"to": "silent"}).status_code == 404
+    draft.post(url, json={"to": "ended"}).raise_for_status()
+    refused = draft.post(url, json={"to": "silent"})
+    assert refused.status_code == 409 and "only a draft" in refused.json()["detail"]
+
+
+def test_a_change_that_the_consumer_cannot_hear_of_is_kept(draft, redis, monkeypatch):
+    def down(*args):
+        raise RedisDownError("connection refused")
+
+    monkeypatch.setattr(redis, "transaction", down)
+    refused = draft.post("/rules/1/versions/1", json={"to": "silent"})
+    assert refused.status_code == 503 and "stored" in refused.json()["detail"]
+    assert draft.get("/rules/1").json()["versions"][0]["state"] == "silent"
