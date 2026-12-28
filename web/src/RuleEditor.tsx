@@ -72,7 +72,7 @@ function ConditionLine({ line, number, inputs, onChange, onRemove }: LineProps) 
     });
   };
   return (
-    <fieldset className="condition">
+    <fieldset className="row condition">
       <legend>Condition {number}</legend>
       <select aria-label="Input" value={line.input} onChange={(e) => choose(e.target.value)}>
         {inputs.map(({ name }) => (
@@ -215,17 +215,17 @@ export function RuleEditor({ options, from, onKept, onCancel }: Props) {
             }
           />
         ))}
-        <p>
+        <p className="row">
           <button
             type="button"
             disabled={lines.length >= MOST_CONDITIONS}
             onClick={() => edit(() => setLines([...lines, line()]))}
           >
             Add a condition
-          </button>{" "}
+          </button>
           <span className="quiet">All of them have to hold, at most {MOST_CONDITIONS}.</span>
         </p>
-        <fieldset className="decision">
+        <fieldset className="row decision">
           <legend>Such an event is</legend>
           {(["attack", "normal"] as const).map((value) => (
             <label key={value}>
@@ -239,7 +239,7 @@ export function RuleEditor({ options, from, onKept, onCancel }: Props) {
             </label>
           ))}
         </fieldset>
-        <p className="run">
+        <p className="row run">
           <button type="button" disabled={!complete || busy !== ""} onClick={run}>
             Run it over the last days
           </button>
@@ -274,10 +274,10 @@ export function RuleEditor({ options, from, onKept, onCancel }: Props) {
             />
           </section>
         )}
-        <p>
+        <p className="row">
           <button type="submit" disabled={!complete || busy !== ""}>
             Keep it as a draft
-          </button>{" "}
+          </button>
           <button type="button" onClick={onCancel}>
             Cancel
           </button>

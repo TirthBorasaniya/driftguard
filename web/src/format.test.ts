@@ -38,7 +38,7 @@ describe("format", () => {
     expect(featureValue("total_fwd_packet", 0.536)).toBe("1");
     expect(featureValue("total_length_of_fwd_packet", 11_600)).toBe("11,600");
     expect(featureValue("same_srv_rate", 0.1234)).toBe("0.123");
-    expect(featureName("same_srv_rate")).toBe("same srv rate");
+    expect(featureName("same_srv_rate")).toBe("Same srv rate");
   });
 
   it("names a unit once if both ends of a range have it", () => {
@@ -64,9 +64,7 @@ describe("format", () => {
   });
 
   it("writes amounts", () => {
-    expect(counted(1, "attack that both miss", "attacks that both miss")).toBe(
-      "1 attack that both miss",
-    );
+    expect(counted(1, "attack", "attacks")).toBe("1 attack");
     expect([events(1), events(1200), percent(0.028), percent(0)]).toEqual([
       "1 event",
       "1,200 events",

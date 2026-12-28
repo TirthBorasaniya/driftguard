@@ -507,6 +507,8 @@ tbody th {
 }
 
 .pages a {
+  display: inline-flex;
+  align-items: center;
   padding: 0.35rem 0.7rem;
   border-radius: 6px;
   color: inherit;
@@ -522,6 +524,42 @@ tbody th {
   font-weight: 600;
 }
 
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 1rem 0;
+}
+
+.head h2 {
+  padding: 0;
+}
+
+.head a {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.head a:hover,
+.head a[aria-current="true"] {
+  border-color: var(--accent);
+  background: var(--chosen);
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  max-width: 62rem;
+}
+
 .question article > section {
   max-width: 62rem;
   margin-top: 1rem;
@@ -531,9 +569,32 @@ tbody th {
   margin-top: 0.6rem;
 }
 
+.question .standing {
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+
+/* the columns of both tables are at the same places */
+.numbers {
+  max-width: 44rem;
+  table-layout: fixed;
+}
+
+.numbers thead tr > :first-child {
+  width: 34%;
+}
+
 .numbers td,
 .numbers thead th:not(:first-child) {
   text-align: right;
+}
+
+.numbers tr > :last-child {
+  padding-right: 0;
+}
+
+.mistakes tbody th {
+  white-space: nowrap;
 }
 
 .editor > * {
@@ -561,9 +622,16 @@ tbody th {
   width: min(24rem, 60vw);
 }
 
-.condition,
-.decision,
-.run {
+.editor input[type="radio"] {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.editor section > * + * {
+  margin-top: 0.6rem;
+}
+
+.row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -585,6 +653,12 @@ tbody th {
 
 .condition input {
   width: 9rem;
+}
+
+.decision label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
 }
 
 .run input {
@@ -718,7 +792,12 @@ dialog dt {
   }
 
   button,
-  .queue li a {
+  .pages a,
+  .head a,
+  .queue li a,
+  .decision label,
+  .editor select,
+  .editor input:not([type="radio"]) {
     min-height: 2.75rem;
   }
 
@@ -746,17 +825,31 @@ dialog dt {
   .answer p {
     flex-basis: 100%;
   }
-}
 
-/* the header holds one line; ? shows the keys as well */
-@media (max-width: 479px) {
-  .keys {
-    display: none;
+  .numbers thead tr > :first-child {
+    width: 28%;
+  }
+
+  .steps fieldset {
+    flex-wrap: wrap;
+  }
+
+  .steps legend {
+    flex: 1 1 100%;
   }
 }
 
-@media (max-width: 359px) {
-  .screen > header span {
+/* the header holds one line: the links matter more than the name, and ? shows the keys as well */
+@media (max-width: 479px) {
+  .screen > header h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .keys {
     display: none;
   }
 }

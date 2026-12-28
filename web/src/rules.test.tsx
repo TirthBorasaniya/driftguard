@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { FakeService, question, rule, silent, version } from "./fake-service";
 import { showWidth } from "./test-setup";
@@ -43,7 +43,7 @@ describe("the rules", () => {
   it("show what they have met next to what the model says", async () => {
     opened(rule(1, silent()));
     await heading("slow requests");
-    expect(screen.getByText(/protocol is tcp and Duration above 1 min/)).toBeInTheDocument();
+    expect(screen.getByText(/Protocol is tcp and duration above 1 min/)).toBeInTheDocument();
     const numbers = screen.getByRole("table", { name: "Hits, and whether they were right" });
     expect(cellsOf(numbers)).toEqual([
       ["", "Hits", "Right", "Wrong", "Not known yet"],
@@ -52,7 +52,7 @@ describe("the rules", () => {
     ]);
     expect(screen.getByText(/371/, { selector: "p strong" }).closest("p")).toHaveTextContent(
       "If it decided all of its hits: 371 wrong decisions fewer, 9 more. " +
-        "57 attacks that both miss, in 3,000 events.",
+        "57 attacks would still be missed, in 3,000 events.",
     );
     const days = screen.getByRole("table", { name: "Per day, where only the rule says attack" });
     expect(cellsOf(days)[2]).toEqual(["16 Jul", "12", "6", "4", "2"]);
@@ -66,6 +66,34 @@ describe("the rules", () => {
       "1.5 min",
       "80",
     ]);
+  });
+
+  it("tell what happened by the time of the traffic, as they do everywhere else", async () => {
+    opened(rule(1, silent()));
+    const history = (await heading("What happened", 3)).parentElement as HTMLElement;
+    const entry = within(history).getByRole("listitem");
+    expect(entry).toHaveTextContent(/^16 JulVersion 1: Written, ana\.$/);
+    expect(within(entry).getByTitle(/^On 16 Jul 2017/)).toBeInTheDocument();
+  });
+
+  it("have tables that the keyboard can scroll where they are wider than the screen", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly changed: () => void) {}
+        observe() {
+          this.changed();
+        }
+        disconnect() {}
+      },
+    );
+    const width = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(600);
+    opened(rule(1, silent()));
+    expect(await screen.findByRole("region", { name: "Its newest mistakes" })).toHaveAttribute(
+      "tabindex",
+      "0",
+    );
+    width.mockRestore();
   });
 
   it("go from a draft to silent and to a share that one reviewer can switch on", async () => {

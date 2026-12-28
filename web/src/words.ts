@@ -118,10 +118,11 @@ export function valueText(inputs: RuleInput[], name: string, value: number): str
 /** What a rule checks, as a sentence without an end. */
 export const checks = (conditions: RuleCondition[], inputs: RuleInput[]) =>
   conditions
-    .map(
-      ({ input, test, value }) =>
-        `${featureName(input)} ${TESTS[test]} ${valueText(inputs, input, value)}`,
-    )
+    .map(({ input, test, value }, position) => {
+      const name = featureName(input);
+      const start = position === 0 ? name : name.charAt(0).toLowerCase() + name.slice(1);
+      return `${start} ${TESTS[test]} ${valueText(inputs, input, value)}`;
+    })
     .join(" and ");
 
 /** The version of a rule that matters most: the newest on live traffic, or else the newest. */

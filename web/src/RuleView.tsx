@@ -92,7 +92,7 @@ function VersionView(props: Props & { version: MeasuredVersion }) {
   const several = rule.versions.length > 1;
   return (
     <section>
-      <h3>
+      <h3 className="standing">
         {several && `Version ${version}: `}
         {standing(own)}
         {since_ms !== null && `, on live traffic since ${day(since_ms)}`}
@@ -127,16 +127,16 @@ export function RuleView(props: Props) {
   );
   return (
     <article>
-      <h2 ref={heading} tabIndex={-1}>
-        {present(rule.versions)?.name}
-      </h2>
-      {session.role === "reviewer" && (
-        <p>
+      <div className="title">
+        <h2 ref={heading} tabIndex={-1}>
+          {present(rule.versions)?.name}
+        </h2>
+        {session.role === "reviewer" && (
           <button type="button" onClick={onEdit}>
             Write a new version
           </button>
-        </p>
-      )}
+        )}
+      </div>
       {now.reverse().map((version) => (
         <VersionView key={version.version} {...props} version={version} />
       ))}
@@ -145,10 +145,8 @@ export function RuleView(props: Props) {
         <ol className="history">
           {rule.changes.map((change) => (
             <li key={`${change.version} ${change.kind} ${change.changed_at}`}>
-              <time dateTime={new Date(change.changed_at).toISOString()}>
-                {day(change.changed_at)}
-              </time>
-              <div title={date(change.changed_at)}>{happened(change)}</div>
+              <time dateTime={new Date(change.event_ms).toISOString()}>{day(change.event_ms)}</time>
+              <div title={`On ${date(change.changed_at)}`}>{happened(change)}</div>
             </li>
           ))}
         </ol>

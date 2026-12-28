@@ -28,14 +28,14 @@ function Rules({ list, openId, reviewer }: ListProps) {
   const n = list.rules.length;
   return (
     <nav className="queue" aria-label="Rules">
-      <h2>{n === 0 ? "No rule yet" : n === 1 ? "1 rule" : `${n} rules`}</h2>
-      {reviewer && (
-        <p>
+      <div className="head">
+        <h2>{n === 0 ? "No rule yet" : n === 1 ? "1 rule" : `${n} rules`}</h2>
+        {reviewer && (
           <a href={linkToRule(NEW)} aria-current={openId === NEW ? "true" : undefined}>
             Write a rule
           </a>
-        </p>
-      )}
+        )}
+      </div>
       <ol>
         {list.rules.map(({ rule, versions }) => {
           const now = present(versions);

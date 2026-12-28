@@ -1,5 +1,6 @@
 import type { RuleCount, RuleInput, RuleRecord, RuleVersion } from "./api-types";
 import { count, counted, day, events, featureName, score, span } from "./format";
+import { Scroll } from "./Scroll";
 import { valueText } from "./words";
 
 type Decision = RuleVersion["decision"];
@@ -22,16 +23,20 @@ function Row({ title, hits, right, wrong, unknown }: RuleCount & { title: string
 export function RuleNumbers({ record, decision }: { record: RuleRecord; decision: Decision }) {
   const { total, days } = record;
   const { changed, same, left } = total;
-  const kept =
+  const still =
     decision === "attack"
-      ? counted(left, "attack that both miss", "attacks that both miss")
-      : counted(left, "false alarm that stays", "false alarms that stay");
+      ? `${counted(left, "attack", "attacks")} would still be missed`
+      : `${counted(left, "false alarm", "false alarms")} would stay`;
   const met = days.filter((one) => one.changed.hits > 0);
+  const [all, daily] = [
+    "Hits, and whether they were right",
+    `Per day, where only the rule says ${decision}`,
+  ];
   return (
     <>
-      <div className="scroll">
+      <Scroll name={all}>
         <table className="numbers">
-          <caption>Hits, and whether they were right</caption>
+          <caption>{all}</caption>
           <thead>
             <tr>
               <td />
@@ -46,16 +51,16 @@ export function RuleNumbers({ record, decision }: { record: RuleRecord; decision
             <Row title="The model says it as well" {...same} />
           </tbody>
         </table>
-      </div>
+      </Scroll>
       <p>
         If it decided all of its hits: <strong>{count(changed.right)}</strong>{" "}
         {changed.right === 1 ? "wrong decision" : "wrong decisions"} fewer,{" "}
-        <strong>{count(changed.wrong)}</strong> more. {kept}, in {events(total.events)}.
+        <strong>{count(changed.wrong)}</strong> more. {still}, in {events(total.events)}.
       </p>
       {met.length > 1 && (
-        <div className="scroll">
+        <Scroll name={daily}>
           <table className="numbers">
-            <caption>Per day, where only the rule says {decision}</caption>
+            <caption>{daily}</caption>
             <thead>
               <tr>
                 <th scope="col">Day</th>
@@ -71,7 +76,7 @@ export function RuleNumbers({ record, decision }: { record: RuleRecord; decision
               ))}
             </tbody>
           </table>
-        </div>
+        </Scroll>
       )}
     </>
   );
@@ -92,10 +97,11 @@ export function RuleMistakes({ record, conditions, inputs }: Mistakes) {
   const read = conditions.map(({ input }) => input);
   const names = [...new Set([...read, ...Object.keys(examples[0]?.values ?? {})])];
   const shown = names.slice(0, MOST_VALUES);
+  const title = "Its newest mistakes";
   return (
-    <div className="scroll">
-      <table>
-        <caption>Its newest mistakes</caption>
+    <Scroll name={title}>
+      <table className="mistakes">
+        <caption>{title}</caption>
         <thead>
           <tr>
             <th scope="col">Time</th>
@@ -124,6 +130,6 @@ export function RuleMistakes({ record, conditions, inputs }: Mistakes) {
           ))}
         </tbody>
       </table>
-    </div>
+    </Scroll>
   );
 }
