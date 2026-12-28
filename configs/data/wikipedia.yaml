@@ -8,7 +8,7 @@ url: https://dumps.wikimedia.org/other/mediawiki_history/2026-11/elwiki/2026-11.
 archive: 2026-11.elwiki.all-time.tsv.bz2
 bytes: 975799044
 # Wikimedia publishes no checksum; scripts/download_wikipedia.py records this one on the first download
-sha256: null
+sha256: c3d9ab6d8d9b6314183dcc995fa3ee7a4bbd8dac135d822ed10b5096a2c98bc0
 raw_dir: data/raw/wikipedia
 processed_dir: data/processed/wikipedia
 
