@@ -16,6 +16,7 @@ from driftguard.benchmark.replay import ReplayHost
 from driftguard.benchmark.revert_risk import RevertRisk, Sample, compare_models, fetch
 from driftguard.common.clock import DAY_MS
 from driftguard.common.config import load_config
+from driftguard.common.render import E11_QUESTIONS, RENDERERS
 from driftguard.common.results import _json_default
 from driftguard.common.settings import REPO_ROOT
 from driftguard.data.registry import dataset_config
@@ -251,8 +252,9 @@ def test_the_evaluation_answers_every_question(config, edits, monkeypatch):
         shrink(self)
 
     monkeypatch.setattr(e11.EditEvaluation, "__init__", small)
-    metrics, sample = e11.run_e11(config, "rehearsal", workers=2, threads=1, edits=(edits, {}))
-    json.dumps(metrics, default=_json_default, allow_nan=False)
+    report = {"revisions": 90_000, "left_out": {"by a bot": 500, "page not known": 0}}
+    metrics, sample = e11.run_e11(config, "rehearsal", workers=2, threads=1, edits=(edits, report))
+    metrics = json.loads(json.dumps(metrics, default=_json_default, allow_nan=False))
     assert set(metrics["answers"]) == {
         "keeps_the_model_good",
         "hold_is_worth_it",
@@ -271,6 +273,14 @@ def test_the_evaluation_answers_every_question(config, edits, monkeypatch):
     )
     assert counted["bad_in_a_trial"]["share_with_enough"] == 1.0
     assert "temporary/desktop" in metrics["segments"]
+
+    text = RENDERERS["e11_rehearsal"][1]({"metrics": metrics})
+    assert text.startswith("**Rehearsal, not a result.**") and "Left out of 90,000" in text
+    assert all(question in text for question in E11_QUESTIONS.values())
+    assert "| passed | Against every month" in text and "by a bot: 500." in text
+    metrics["stage"] = "test"
+    text = RENDERERS["e11_wikipedia"][1]({"metrics": metrics})
+    assert text.startswith("**Test on years that nobody had looked at, run once.**")
 
     # five months with 30 edits of each kind, none of them reverted by a bot
     assert len(sample.label) == 300 and sample.label.sum() == 150
@@ -358,6 +368,8 @@ def test_both_models_are_compared_on_the_same_edits(config, edits):
     assert result["all"]["revert_risk"]["roc_auc"] > 0.95
     assert result["all"]["difference"]["roc_auc"]["verdict"] == "lower"
     assert revert_risk.RANKING == e11.RANKING
+    text = RENDERERS["e11_revert_risk"][1]({"metrics": result})
+    assert "All 5 months, ROC-AUC" in text and "Newest 2 months, recall" in text
 
 
 def test_a_sample_survives_its_file(tmp_path, config, edits):

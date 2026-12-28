@@ -1593,6 +1593,221 @@ def _headline_e10(doc: dict[str, Any]) -> str:
     )
 
 
+E11_QUESTIONS = {
+    "keeps_the_model_good": "1. Does retraining on labelled errors keep the model good?",
+    "hold_is_worth_it": "2. Is the segment hold worth its reviews?",
+    "near_threshold_is_worth_it": "3. Are reviews just below the threshold worth theirs?",
+    "shared_answers_hold": "4. Does one answer for near-identical edits hold?",
+}
+
+
+def _bounds(item: dict[str, Any], digits: int = 4) -> str:
+    """A difference with its interval."""
+    form = f"+.{digits}f"
+    return f"{item['difference']:{form}} [{item['low']:{form}}, {item['high']:{form}}]"
+
+
+def _net(item: dict[str, Any]) -> str:
+    """Net benefit of reviews with its interval, and how many there were."""
+    found = item["review_yield"]
+    share = "" if found is None else f", {found:.0%} of the reviews found a wrong decision"
+    return (
+        f"{item['net_per_1000_events']:+.2f} [{item['low']:+.2f}, {item['high']:+.2f}] wrong "
+        f"decisions avoided per 1,000 edits, net of the reviews{share}"
+    )
+
+
+def _e11_answers(m: dict[str, Any]) -> str:
+    """The four questions of the protocol with their verdicts and the numbers behind them."""
+    main, against = m["answers"]["keeps_the_model_good"], m["against"]["people"]
+    ranked = {
+        name: ", ".join(
+            f"{title} {_bounds(against[name][value])}"
+            for value, title in (("roc_auc", "ROC-AUC"), ("recall_at_budget", "recall"))
+        )
+        for name in ("monthly", "static")
+    }
+    held = m["hold"]["variants"][str(m["hold_cap"])]["edits"]
+    shared = m["shared_answers"]
+    numbers = {
+        "keeps_the_model_good": (
+            f"Against every month: {ranked['monthly']}. Against never: {ranked['static']}"
+        ),
+        "hold_is_worth_it": _net(held),
+        "near_threshold_is_worth_it": _net(m["near_threshold"]),
+        "shared_answers_hold": (
+            f"{shared['share_wrong']:.2%} of {shared['decided']:,.0f} edits decided wrongly, with "
+            f"{shared['questions']:,.0f} answers"
+        ),
+    }
+    rows = [
+        [title, main["verdict"] if name == "keeps_the_model_good" else m["answers"][name]]
+        + [numbers[name]]
+        for name, title in E11_QUESTIONS.items()
+    ]
+    return table(["Question", "Answer", "Numbers"], rows)
+
+
+def _e11_arms(arms: dict[str, dict[str, Any]], budget: str) -> str:
+    """Every strategy with its monthly means."""
+    rows = [
+        [
+            E6_ARMS[arm],
+            row["roc_auc"],
+            row["recall_at_budget"],
+            f"{row['false_alarm_rate']:.2%}",
+            f"{row['recall']:.1%}",
+            f"{row['model_changes']:.1f} / {row['trainings']:.1f}",
+            f"{row['labels_used']:,.0f} / {row['reviews']:,.0f}",
+        ]
+        for arm, row in arms.items()
+    ]
+    headers = [
+        "Strategy",
+        "ROC-AUC",
+        f"Recall at {budget} false alarms",
+        "Normal edits with an alarm",
+        "Bad edits caught",
+        "Model changes / trainings",
+        "Labels used / reviews",
+    ]
+    return table(headers, rows, digits=3)
+
+
+def render_e11_edits(doc: dict[str, Any]) -> str:
+    """
+    Render the replay of edits of a Wikipedia, as a rehearsal or as the test.
+
+    Parameters
+    ----------
+    doc : dict[str, Any]
+        Results document (`results/<name>.json`) with its `metrics` block.
+
+    Returns
+    -------
+    markdown : str
+        The questions with their answers, then a table each for the strategies, their differences,
+        the years, the reviews, and the traffic types.
+    """
+    m = doc["metrics"]
+    budget, report, enough = f"{m['budget']:.0%}", m["report"], m["enough"]
+    trial, months = enough["bad_in_a_trial"], enough["months"]
+    edits, people, bots = (sum(one[n] for one in months) for n in ("edits", "people", "bots"))
+    title = (
+        "**Rehearsal, not a result.** It tries the evaluation on years that are not the test."
+        if m["stage"] == "rehearsal"
+        else "**Test on years that nobody had looked at, run once.**"
+    )
+    ours = m["against"]["people"]
+    differences = [
+        [
+            f"Error-triggered minus {E6_ARMS[other][0].lower()}{E6_ARMS[other][1:]}",
+            *(_interval(compared[value]) for value in (*E6_RANKING, *E6_SERVED)),
+        ]
+        for other, compared in ours.items()
+    ]
+    shown = [arm for arm in E6_ARMS if arm in m["per_year"] and not arm.endswith("_hold")]
+    years = [row["period"] for row in m["per_year"][shown[0]]]
+    per_year = [
+        [E6_ARMS[arm], *(row["roc_auc"] for row in m["per_year"][arm])]
+        + [row["recall_at_budget"] for row in m["per_year"][arm]]
+        for arm in shown
+    ]
+    kinds = [
+        [name, f"{item['share']:.1%}", f"{item['bad']:.1%}"]
+        for name, item in sorted(m["segments"].items(), key=lambda one: -one[1]["share"])
+    ]
+    left = "; ".join(f"{reason}: {n:,}" for reason, n in report["left_out"].items() if n)
+    period = years[0] if len(years) == 1 else f"{years[0]} to {years[-1]}"
+    parts = [
+        f"{title} {edits:,} edits from {m['period']['first']} until before {m['period']['end']}, "
+        f"mean over {len(m['seeds'])} seeds. People reverted {people:,} of them "
+        f"({people / edits:.1%}), and bots {bots:,}. In {trial['days']} days there were at least "
+        f"{trial['fewest']:,} bad edits, and a trial of a new model needs {trial['needed']}.",
+        "",
+        _e11_answers(m),
+        "",
+        "Every strategy, measured on the edits that people reverted, as means over months:",
+        "",
+        _e11_arms(m["arms"]["people"], budget),
+        "",
+        table(
+            [
+                "",
+                "ROC-AUC",
+                f"Recall at {budget} false alarms",
+                "False alarms served",
+                "Recall served",
+            ],
+            differences,
+        ),
+        "",
+        table(
+            ["", *(f"ROC-AUC {year}" for year in years), *(f"Recall {year}" for year in years)],
+            per_year,
+            digits=3,
+        ),
+        "",
+        "The segment hold beside retraining on labelled errors:",
+        "",
+        _benefit_table(m["hold"]["variants"], {"edits": period}),
+        "",
+        "Is the net benefit clearly above zero with other reviewers and other prices?",
+        "",
+        _still_helps_table(m["hold"]["still_helps"], {"edits": period}),
+        "",
+        table(["Traffic type", "Share of the edits", "Bad"], kinds),
+        "",
+        f"Left out of {report['revisions']:,} revisions since {m['period']['history']}: {left}.",
+    ]
+    if "bots" in m["arms"]:
+        parts += [
+            "",
+            "The same strategies, measured on the edits that bots reverted:",
+            "",
+            _e11_arms(m["arms"]["bots"], budget),
+        ]
+    return "\n".join(parts)
+
+
+def render_e11_revert_risk(doc: dict[str, Any]) -> str:
+    """
+    Render the comparison with Wikimedia's own model on the same edits.
+
+    Parameters
+    ----------
+    doc : dict[str, Any]
+        Results document (`results/<name>.json`) with its `metrics` block.
+
+    Returns
+    -------
+    markdown : str
+        One row for all months and one for the newest ones.
+    """
+    m, rows = doc["metrics"], []
+    for name in ("all", "newest"):
+        part = m[name]
+        title = "All" if name == "all" else "Newest"
+        for value, label in (("roc_auc", "ROC-AUC"), ("recall_at_budget", "recall")):
+            rows.append(
+                [
+                    f"{title} {part['months']} months, {label}",
+                    part["driftguard"][value],
+                    part["revert_risk"][value],
+                    _bounds(part["difference"][value], 3),
+                ]
+            )
+    return "\n".join(
+        [
+            f"The same {m['all']['edits']:,} edits for both models, {m['all']['bad']:,} of them "
+            f"reverted by people; {m['without_a_score']:,} more had no score. Wikimedia's model "
+            "reads what an edit changed, and it knows what the author has done until today.",
+            "",
+            table(["", "DriftGuard", "Wikimedia's model", "Difference"], rows, digits=3),
+        ]
+    )
+
+
 RENDERERS: dict[str, tuple[str, Renderer | None]] = {
     "e1_model_quality": ("make eval-e1", render_e1_model_quality),
     "e2_drift_detection": ("make benchmark-drift", render_e2_drift_detection),
@@ -1608,6 +1823,10 @@ RENDERERS: dict[str, tuple[str, Renderer | None]] = {
     "e8_diagnostic": ("make eval-e8-diagnostic", render_e8_diagnostic),
     "e9_unknown_attacks": ("make eval-e9", render_e9_unknown_attacks),
     "e10_review_groups": ("make eval-e10", render_e10_review_groups),
+    "e11_rehearsal": ("make eval-e11-rehearsal", render_e11_edits),
+    "e11_revert_risk_rehearsal": ("make eval-e11-rehearsal", render_e11_revert_risk),
+    "e11_wikipedia": ("make eval-e11", render_e11_edits),
+    "e11_revert_risk": ("make eval-e11", render_e11_revert_risk),
 }
 
 

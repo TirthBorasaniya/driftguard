@@ -419,7 +419,8 @@ def run_e11(
     units = {n: np.mean([one[n] for one in sweeps], axis=0) for n in sweeps[0]}
     hold = benefits({"edits": (units, draws)}, breaks)
     near = benefit(near_days, float(breaks["reviews_per_error"]), draws)
-    answers = {n: sum(one["answers"][n] for one in results) for n in results[0]["answers"]}
+    counts = [one["answers"] for one in results]
+    answers = {n: float(np.mean([one[n] for one in counts])) for n in counts[0]}
     wrong = answers["wrong"] / max(answers["decided"], 1)
     held = hold["variants"][str(evaluation.hold["cap"])]["edits"]
     most_wrong = float(config["near_threshold"]["most_wrong"])
@@ -444,13 +445,15 @@ def run_e11(
             view: {
                 other: against(view, default, other)
                 for other in config["arms"]
-                if other not in (default, config["held"])
+                # a hold changes who decides, and not what a strategy serves
+                if other != default and not other.endswith("_hold")
             }
             for view in views
         },
         "gain_of_monthly": gain,
         "actions": results[0]["actions"],
         "hold": hold,
+        "hold_cap": evaluation.hold["cap"],
         "routes": add_routes([one["routes"] for one in results]),
         "near_threshold": {**near, "settings": config["near_threshold"]["policy"]},
         "shared_answers": {**answers, "share_wrong": wrong},

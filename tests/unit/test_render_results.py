@@ -104,7 +104,7 @@ def test_check_fails_on_a_stale_table(tmp_path):
     assert subprocess.run(command, capture_output=True, text=True, check=False).returncode == 1
 
 
-@pytest.mark.parametrize("name", ["README.md", "docs/results.md"])
+@pytest.mark.parametrize("name", ["README.md", "docs/results.md", "docs/wikipedia-edits.md"])
 def test_the_committed_documents_match_the_committed_results(name):
     text = (REPO_ROOT / name).read_text()
     assert "not yet run" not in text.lower()

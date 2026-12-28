@@ -9,7 +9,11 @@ from driftguard.common.settings import REPO_ROOT
 
 # ============= Constants =============
 
-DOCUMENTS = (REPO_ROOT / "README.md", REPO_ROOT / "docs" / "results.md")
+DOCUMENTS = (
+    REPO_ROOT / "README.md",
+    REPO_ROOT / "docs" / "results.md",
+    REPO_ROOT / "docs" / "wikipedia-edits.md",
+)
 
 
 # ============= CLI =============
