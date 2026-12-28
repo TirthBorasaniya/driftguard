@@ -18,6 +18,8 @@ Until then the suspicious part of the traffic goes to people, who answer on a re
 
 It runs on two public datasets: Kyoto 2006+, ten years of honeypot traffic that changes slowly and
 sometimes abruptly, and CICIDS2017, five days of a laboratory network whose attacks differ from day to day.
+The strategies were then tested once on data that nobody had looked at, edits of Greek Wikipedia from 2021 to
+2026.
 
 ## Results at a glance
 
@@ -34,8 +36,10 @@ sometimes abruptly, and CICIDS2017, five days of a laboratory network whose atta
 _Source: `results/e6_recovery.json` (git `2a2bfae`), `results/e7_injected_breaks.json` (git `550bfec`), `results/e8_default_strategy.json` (git `adf926f`), `results/e10_review_groups.json` (git `c56291e`), `results/e9_unknown_attacks.json` (git `4af56e2`)._
 <!-- results:summary:end -->
 
-None of these runs is an untouched test. [Results](#results) says what each number means and what it does
-not.
+These runs used data that had been seen before. The untouched test came last, on edits of Greek Wikipedia
+([E11](#the-untouched-test-edits-of-greek-wikipedia-e11)). No way of retraining gained much there, so the
+first question stays open. Both kinds of review were worth their cost, the segment hold only by little. One
+answer for similar events failed. [Results](#results) says what each number means and what it does not.
 
 ## Architecture
 
@@ -185,6 +189,7 @@ because its results file names the commit.
 | E8 default strategy, and the diagnostic replay | `make eval-e8`, `make eval-e8-diagnostic` |
 | E9 detector for unknown attacks | `make eval-e9` |
 | E10 questions about groups | `make eval-e10` |
+| E11 edits of Greek Wikipedia | `make download-wikipedia`, `make eval-e11-rehearsal`, and `make eval-e11 ARGS=--o-open-the-test-years` at the commit that its results file names; it refuses to run while a result exists |
 | E6 and E7 recovery policy | `make eval-e6-tune`, `make eval-e7`, `make eval-e6`, each at the commit that its results file names; the last two refuse the present configs |
 
 `make results-check` compares every table in this file and in [docs/results.md](docs/results.md) with the
@@ -196,7 +201,8 @@ results files. CI runs the same check.
 
 - **The years had been seen.** Kyoto 2011 to 2015 had been looked at while the strategies were designed. The
   settings were chosen on 2008 to 2010 and frozen before the run. E6 is therefore an evaluation on known
-  years and not an untouched test. The days of CICIDS2017 had been seen as well.
+  years and not an untouched test. The days of CICIDS2017 had been seen as well. Only E11 used years that
+  nobody had looked at.
 - **E6 ran before a fix.** In August 2014 the recovery policy promoted a model whose threshold missed most
   attacks until it was replaced ten days later. The day that had set this threshold was the busiest one of
   a new kind of traffic, and the model had not learned from it. Since then one hour in five is held out
@@ -214,8 +220,50 @@ results files. CI runs the same check.
 
 A wrong decision is a false alarm or a missed attack. Intervals cover 95%. The rules of each experiment were
 committed before its run:
-[strategies](docs/evaluation-protocol.md), [unknown attacks](docs/unknown-attacks.md), and
-[groups](docs/review-groups.md). [docs/results.md](docs/results.md) has every table.
+[strategies](docs/evaluation-protocol.md), [unknown attacks](docs/unknown-attacks.md),
+[groups](docs/review-groups.md), and [Wikipedia edits](docs/wikipedia-edits.md).
+[docs/results.md](docs/results.md) has every table.
+
+### The untouched test: edits of Greek Wikipedia (E11)
+
+An edit is bad if somebody else reverts it and the revert still stands after 48 hours. The model sees 18 facts
+about the author, the page, and the edit, and nothing of its text. The [protocol](docs/wikipedia-edits.md) was
+committed before the download and amended twice while only 2019 and 2020 were open. The years after them were
+opened once.
+
+<!-- results:wikipedia:start -->
+| Question | Answer | Numbers |
+|---|---|---|
+| 1. Does retraining on labelled errors keep the model good? | not decided | Against every month: ROC-AUC -0.0025 [-0.0036, -0.0017], recall -0.0008 [-0.0043, +0.0023]. Against never: ROC-AUC +0.0024 [+0.0013, +0.0033], recall +0.0025 [-0.0013, +0.0063] |
+| 2. Is the segment hold worth its reviews? | passed | +0.08 [+0.02, +0.16] wrong decisions avoided per 1,000 edits, net of the reviews, 27% of the reviews found a wrong decision |
+| 3. Are reviews just below the threshold worth theirs? | passed | +7.11 [+6.61, +7.56] wrong decisions avoided per 1,000 edits, net of the reviews, 51% of the reviews found a wrong decision |
+| 4. Does one answer for near-identical edits hold? | failed | 4.73% of 56,922 edits decided wrongly, with 45,615 answers |
+
+On the same 36,734 edits of 46 months the default strategy reaches a ROC-AUC of 0.908 and a recall of 0.224. Wikimedia's own model reaches 0.881 and 0.158. The differences are +0.027 [+0.024, +0.030] and +0.067 [+0.049, +0.089].
+
+_Source: `results/e11_wikipedia.json` (git `55dba1f`), `results/e11_revert_risk.json` (git `2c9c1e0`)._
+<!-- results:wikipedia:end -->
+
+- **Retraining stays undecided.** The model of 2019 and 2020 hardly aged on this wiki, so there was little to
+  repair. Retraining every month gained 0.005 in ROC-AUC and the default strategy 0.002, and only a gain above
+  0.01 counts. The 74 trainings of the default were not needed here.
+- **The segment hold passes by little.** 27% of its reviews found a wrong decision, and 48% of as many reviews
+  nearest the threshold.
+- **Reviews just below the threshold pass clearly.** They avoid 20% of all wrong decisions for 25 reviews a
+  day.
+- **One answer for similar edits fails.** Edits are not copies of each other. The rule stays on for CICIDS2017
+  only.
+- **The trial kept bad models out.** The protocol has no question about this. When the wiki switched to
+  temporary accounts in autumn 2025, monthly retraining without a trial caught only 1% to 3% of the bad edits
+  for four months. The default refused such models and caught 14% to 20%, and the model that was never
+  retrained 15% to 28%.
+
+DriftGuard ranks these edits better than Wikimedia's
+[revert-risk model](https://meta.wikimedia.org/wiki/Machine_learning_models/Production/Language-agnostic_revert_risk),
+although that one also reads what an edit changed. But it is one model for all Wikipedias, and DriftGuard
+learned from this wiki, with the definition of a bad edit on which both are measured. Retraining explains
+little of the lead: over the same months the model that was never retrained ranks only 0.003 below the
+default.
 
 ### Retraining on five years of traffic (E6)
 
@@ -259,6 +307,7 @@ _Source: `results/e6_recovery.json` (git `2a2bfae`), `results/e8_diagnostic.json
 <!-- results:reviews:end -->
 
 The first row was measured with the recovery policy and before the fix, and so were the causes named in E7.
+On Wikipedia edits the order is reversed: 27% for the hold and 48% nearest the threshold (E11).
 
 ### One answer for similar events (E10)
 
@@ -274,8 +323,8 @@ _Source: `results/e10_review_groups.json` (git `c56291e`)._
 <!-- results:groups:end -->
 
 The limit in questions stays, because it needs fewer answers on each day and finds no less of the unknown
-attacks. The rule was made on these three days, so this is no test of it. The last column shows its price:
-a mistake counts for the whole group.
+attacks. The last column shows its price: a mistake counts for the whole group. The rule was made on these
+three days, so this is no test of it. It is on for CICIDS2017 only, and on Wikipedia edits it failed (E11).
 
 ### Unknown attacks (E9)
 
@@ -297,19 +346,21 @@ _Source: `results/e9_unknown_attacks.json` (git `4af56e2`)._
 <!-- results:detector:end -->
 
 A unit test lets a source use the detector only if the results file says that all conditions hold (D-046).
-On CICIDS2017 events just below the threshold go to review instead (D-047). That rule has had no test of its
-own yet.
+On CICIDS2017 events just below the threshold go to review instead (D-047). On Wikipedia edits such reviews are
+worth their cost (E11), which says nothing about unknown attacks.
 
 ## Limitations
 
 **Evidence**
 
-- There is no untouched test yet. Both datasets were seen during the design, and the injected breaks are
-  real days in random order with one artificial change.
+- The untouched test could not decide whether retraining on labelled errors helps. The evidence for it comes
+  from Kyoto, whose years were seen during the design, and from injected breaks, which are real days in random
+  order with one artificial change.
+- That test is a single wiki, and its model reads no text: at 1% false alarms it finds 21% of the bad edits.
 - Every event of the replays gets a label within days. Real systems label fewer events, and later.
 - Reviewers in the experiments are right and answer by the next day, unless a table says otherwise.
-- The rule that groups events is only just within its limit, and it comes from one laboratory network whose
-  attack tools send very uniform traffic.
+- The rule that groups events is only just within its limit on one laboratory network, whose attack tools
+  send very uniform traffic, and it fails on Wikipedia edits.
 - No experiment has measured what rules are worth. Tests check that they do what is described above.
 - Throughput, latency, autoscaling, and the model quality of the first version have scripts and no committed
   results. This file therefore makes no claim about them.
@@ -329,8 +380,8 @@ own yet.
 
 - The stack is made for one machine: one Kafka broker, no replication, and plain HTTP. The review screen
   needs TLS in front of it before anybody uses it over a network.
-- The Kubernetes chart runs the earlier strategy, which retrains on drift signals. It has no Postgres and no
-  review screen.
+- The Kubernetes chart runs the earlier strategy, which retrains on drift signals and does worse in E6 and
+  E11. It has no Postgres and no review screen.
 
 ## Repository
 
@@ -345,5 +396,7 @@ own yet.
 | `docs` | Architecture, runbook, demo, protocols, results |
 
 The code is under the MIT license ([LICENSE](LICENSE)). The datasets are not part of the repository: Kyoto
-2006+ in the version of [AnoShift](https://github.com/bit-ml/AnoShift), and the
-[improved CICIDS2017](https://intrusion-detection.distrinet-research.be/CNS2022/) of DistriNet.
+2006+ in the version of [AnoShift](https://github.com/bit-ml/AnoShift), the
+[improved CICIDS2017](https://intrusion-detection.distrinet-research.be/CNS2022/) of DistriNet, and the
+[MediaWiki History dump](https://dumps.wikimedia.org/other/mediawiki_history/readme.html) of Greek Wikipedia from
+November 2026. Wikimedia keeps only the last two versions of that dump online.

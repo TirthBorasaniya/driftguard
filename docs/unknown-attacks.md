@@ -165,4 +165,5 @@ So the detector is switched off (DECISIONS D-046). Its code and this result stay
 These days have now judged the detector as well, so another version of it needs other data.
 
 Reviews just below the threshold are in use instead (D-047). This protocol planned such reviews only as
-comparisons for the detector and set no criterion for them, so their test is still to come.
+comparisons for the detector and set no criterion for them, so E9 is no test of them. On Wikipedia edits
+they are worth their cost ([E11](wikipedia-edits.md)), which says nothing about unknown attacks.

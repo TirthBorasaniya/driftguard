@@ -17,7 +17,7 @@ They are committed before the run and do not change after it.
 
 E10 uses Monday to Wednesday of CICIDS2017 only, and the script refuses the other two days. The
 grouping rule and its values were found by trying a few on these three days, so the result shows how
-the rule does where it was made. The untouched test will be Wikipedia edits.
+the rule does where it was made. The untouched test is [E11](wikipedia-edits.md), on Wikipedia edits.
 
 ## Data and models
 

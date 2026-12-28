@@ -18,6 +18,169 @@ has an empty place here, and the README quotes nothing from it.
 | Named cause of a break and time to a useful action, injected breaks | Cause of 86% of 360 breaks named rightly; mean days to a useful action on the 264 harmful ones (30 if none): 10.7 with the segment hold, 19.1 without | `results/e7_injected_breaks.json` |
 <!-- results:headline:end -->
 
+## The untouched test
+
+### E11 Edits of Greek Wikipedia
+
+Do the same strategies work on a source on which nobody had tried anything? The settings of the live
+stack meet edits of Greek Wikipedia from January 2021 to October 2026. An edit is bad if somebody else
+has reverted it and the revert still stands 48 hours after the edit. The model sees 18 facts about the
+author, the page, and the edit, and no text. `docs/wikipedia-edits.md` fixes the data, the four
+questions, and their criteria. It was amended twice while only 2019 and 2020 were open. The later years
+were opened once, on 28 December 2026.
+
+**Retraining on labelled errors: not decided.** The default keeps up with retraining every month. It
+ranks 0.0025 lower, which is clear and far within the margin of 0.01, and it finds as many bad edits at
+1% false alarms. But it does not beat the model that is never retrained by more than the margins, and
+retraining every month does not either. That model knows only 2019 and 2020 and still reaches a ROC-AUC
+of 0.927 in 2026, against 0.928 for both others. So the default does no harm on a source that hardly
+changes, and its 74 trainings and 37 model changes were not needed there. What it is worth after a break
+this test cannot say. The recovery policy trained 14 times and ranks 0.0019 below the default.
+
+**Segment hold: passed, by little.** Its net benefit is above zero, but it reviews only 0.13% of the
+edits and avoids 0.6% of the wrong decisions. The same number of reviews nearest the threshold avoids
+more. On Kyoto it was the other way round (E6, E8). If reviewers are wrong about one edit in ten, the
+hold is no longer worth the price of 5 reviews per wrong decision.
+
+**Reviews just below the threshold: passed.** 51% of them find a wrong decision. They avoid 20% of all
+wrong decisions for 25 reviews a day.
+
+**One answer for near-identical edits: failed.** A shared answer decides 4.73% of the edits wrongly, and
+0.1% is allowed. It would also save only 20% of the answers. The rehearsal had shown the same. Edits are
+not copies of each other, as the flows of a flood or a scan are. The rule is on for CICIDS2017 only, and
+it is not recommended for a source like this one.
+
+Three more observations. The protocol has no criterion for them:
+
+- The strategies raise more alarms than their budget of 1% of the normal edits: 1.31% with the default,
+  1.43% without retraining, and 1.08% with monthly retraining.
+- From October 2025 to January 2026 monthly retraining without a trial catches only 1% to 3% of the bad
+  edits. On 10 September 2025 the wiki had replaced IP addresses by temporary accounts. The thresholds of
+  the models trained after that are far too high: at most 0.04% of the normal edits raise an alarm. The
+  default catches 14% to 20% in these months, because its trial compares the decisions at the thresholds
+  in use (D-037). In the run whose actions are stored it refused all ten candidates of that time, nine of
+  them for more wrong decisions. The model that is never retrained catches 15% to 28%. A trial is all
+  that separates the two monthly strategies: over 2025 the one with it catches 21.6%, the one without it
+  17.7%.
+- Retraining on drift signals raises an alarm on 25% of the normal edits. This strategy sets its
+  threshold to catch 95% of the bad edits that it holds out, and it has no limit on false alarms. The
+  Kubernetes chart runs it.
+
+`make download-wikipedia` fetches the dump, `make eval-e11-rehearsal` repeats the rehearsal, and
+`make eval-e11 ARGS=--o-open-the-test-years` repeats the test at the commit named below. It refuses to
+run while a result exists.
+
+<!-- results:e11_wikipedia:start -->
+**Test on years that nobody had looked at, run once.** 2,266,880 edits from 2021-01-01 until before 2026-11-01, mean over 5 seeds. People reverted 140,939 of them (6.2%), and bots 82. In 14 days there were at least 275 bad edits, and a trial of a new model needs 200.
+
+| Question | Answer | Numbers |
+|---|---|---|
+| 1. Does retraining on labelled errors keep the model good? | not decided | Against every month: ROC-AUC -0.0025 [-0.0036, -0.0017], recall -0.0008 [-0.0043, +0.0023]. Against never: ROC-AUC +0.0024 [+0.0013, +0.0033], recall +0.0025 [-0.0013, +0.0063] |
+| 2. Is the segment hold worth its reviews? | passed | +0.08 [+0.02, +0.16] wrong decisions avoided per 1,000 edits, net of the reviews, 27% of the reviews found a wrong decision |
+| 3. Are reviews just below the threshold worth theirs? | passed | +7.11 [+6.61, +7.56] wrong decisions avoided per 1,000 edits, net of the reviews, 51% of the reviews found a wrong decision |
+| 4. Does one answer for near-identical edits hold? | failed | 4.73% of 56,922 edits decided wrongly, with 45,615 answers |
+
+Every strategy, measured on the edits that people reverted, as means over months:
+
+| Strategy | ROC-AUC | Recall at 1% false alarms | Normal edits with an alarm | Bad edits caught | Model changes / trainings | Labels used / reviews |
+|---|---|---|---|---|---|---|
+| Never retrain | 0.905 | 0.208 | 1.43% | 25.4% | 0.0 / 0.0 | 0 / 0 |
+| Monthly, always deploy | 0.910 | 0.212 | 1.08% | 21.3% | 69.0 / 69.0 | 2,239,607 / 0 |
+| Monthly, ranking gate | 0.907 | 0.209 | 1.34% | 24.4% | 32.4 / 69.0 | 2,252,371 / 0 |
+| Quarterly, ranking gate | 0.905 | 0.205 | 1.33% | 23.7% | 8.2 / 23.0 | 2,249,416 / 0 |
+| Error-triggered, ranking gate | 0.908 | 0.211 | 1.31% | 24.2% | 37.0 / 74.2 | 2,185,643 / 0 |
+| Error-triggered with segment hold | 0.908 | 0.211 | 1.30% | 24.6% | 37.0 / 74.2 | 2,185,643 / 2,859 |
+| Drift signals, PR-AUC gate | 0.901 | 0.198 | 24.93% | 89.8% | 4.0 / 17.0 | 2,264,523 / 0 |
+| Recovery policy | 0.906 | 0.208 | 1.40% | 25.0% | 8.8 / 14.0 | 1,521,199 / 0 |
+| Recovery policy with segment hold | 0.906 | 0.208 | 1.35% | 25.2% | 8.8 / 14.0 | 1,521,199 / 3,557 |
+
+|  | ROC-AUC | Recall at 1% false alarms | False alarms served | Recall served |
+|---|---|---|---|---|
+| Error-triggered minus never retrain | +0.0024 [+0.0013, +0.0033], better | +0.0025 [-0.0013, +0.0063], tie | -0.0013 [-0.0019, -0.0008], lower | -0.0128 [-0.0185, -0.0078], lower |
+| Error-triggered minus monthly, always deploy | -0.0025 [-0.0036, -0.0017], worse, within margin | -0.0008 [-0.0043, +0.0023], tie | +0.0023 [+0.0019, +0.0028], higher | +0.0285 [+0.0251, +0.0321], higher |
+| Error-triggered minus monthly, ranking gate | +0.0005 [-0.0009, +0.0016], tie | +0.0014 [-0.0014, +0.0043], tie | -0.0003 [-0.0009, +0.0004], no clear difference | -0.0020 [-0.0077, +0.0046], no clear difference |
+| Error-triggered minus quarterly, ranking gate | +0.0024 [+0.0012, +0.0034], better | +0.0058 [+0.0022, +0.0087], better | -0.0003 [-0.0007, +0.0002], no clear difference | +0.0044 [+0.0005, +0.0076], higher |
+| Error-triggered minus drift signals, PR-AUC gate | +0.0064 [+0.0052, +0.0074], better | +0.0124 [+0.0088, +0.0159], better | -0.2363 [-0.2497, -0.2278], lower | -0.6561 [-0.6650, -0.6484], lower |
+| Error-triggered minus recovery policy | +0.0019 [+0.0007, +0.0030], better | +0.0023 [-0.0015, +0.0062], tie | -0.0009 [-0.0018, -0.0001], lower | -0.0083 [-0.0171, +0.0004], no clear difference |
+
+|  | ROC-AUC 2021 | ROC-AUC 2022 | ROC-AUC 2023 | ROC-AUC 2024 | ROC-AUC 2025 | ROC-AUC 2026 | Recall 2021 | Recall 2022 | Recall 2023 | Recall 2024 | Recall 2025 | Recall 2026 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Never retrain | 0.905 | 0.902 | 0.893 | 0.908 | 0.900 | 0.927 | 0.197 | 0.217 | 0.184 | 0.215 | 0.207 | 0.234 |
+| Monthly, always deploy | 0.905 | 0.906 | 0.898 | 0.916 | 0.909 | 0.928 | 0.201 | 0.217 | 0.189 | 0.208 | 0.208 | 0.254 |
+| Monthly, ranking gate | 0.905 | 0.904 | 0.896 | 0.910 | 0.905 | 0.927 | 0.196 | 0.216 | 0.187 | 0.212 | 0.207 | 0.244 |
+| Quarterly, ranking gate | 0.905 | 0.903 | 0.895 | 0.906 | 0.902 | 0.925 | 0.197 | 0.215 | 0.183 | 0.215 | 0.199 | 0.224 |
+| Error-triggered, ranking gate | 0.905 | 0.904 | 0.896 | 0.912 | 0.904 | 0.928 | 0.199 | 0.214 | 0.190 | 0.210 | 0.207 | 0.252 |
+| Drift signals, PR-AUC gate | 0.902 | 0.898 | 0.891 | 0.905 | 0.894 | 0.922 | 0.196 | 0.209 | 0.182 | 0.195 | 0.195 | 0.217 |
+| Recovery policy | 0.905 | 0.902 | 0.894 | 0.908 | 0.903 | 0.926 | 0.197 | 0.217 | 0.185 | 0.213 | 0.207 | 0.238 |
+
+The segment hold beside retraining on labelled errors:
+
+|  | Events reviewed | Reviews that avoided a wrong decision | Wrong decisions avoided | Net wrong decisions avoided per 1,000 events |
+|---|---|---|---|---|
+| Hold, at most 2% reviewed, 2021 to 2026 | 0.13% | 27% | 0.6% | +0.09 [+0.05, +0.14] |
+| Hold, at most 5% reviewed, 2021 to 2026 | 0.13% | 27% | 0.6% | +0.08 [+0.02, +0.16] |
+| Hold, at most 10% reviewed, 2021 to 2026 | 0.19% | 27% | 0.9% | +0.13 [+0.03, +0.25] |
+| Same reviews nearest the threshold, 2021 to 2026 | 0.13% | 48% | 1.0% | +0.36 [+0.35, +0.37] |
+
+Is the net benefit clearly above zero with other reviewers and other prices?
+
+|  | Worth 2 reviews | Worth 5 reviews | Worth 10 reviews | Worth 20 reviews |
+|---|---|---|---|---|
+| Reviewers right, next day | no (-0.3) | yes (+0.1) | yes (+0.2) | yes (+0.3) |
+| Reviewers 10% wrong, next day | no (-1.3) | no (-0.1) | yes (+0.3) | yes (+0.5) |
+| Reviewers right, after 3 days | no (-0.5) | yes (+0.1) | yes (+0.3) | yes (+0.4) |
+| Reviewers 10% wrong, after 3 days | no (-1.4) | no (-0.2) | yes (+0.2) | yes (+0.4) |
+
+| Traffic type | Share of the edits | Bad |
+|---|---|---|
+| older/desktop | 65.4% | 1.2% |
+| older/mobile | 11.6% | 2.5% |
+| ip/desktop | 8.9% | 19.2% |
+| ip/mobile | 7.8% | 31.2% |
+| new/desktop | 2.8% | 11.4% |
+| temporary/mobile | 1.3% | 20.9% |
+| temporary/desktop | 1.3% | 14.4% |
+| new/mobile | 1.0% | 27.6% |
+
+Left out of 4,548,901 revisions since 2019-01-01: outside of the articles: 737,033; by a bot: 460,408; first version of a page: 194,793; author, comment, or text hidden later: 5,980; after the period, or no label yet: 2,280; page deleted before the label: 35,935; page deleted later: 58,401; name of the one who reverted hidden later: 1.
+
+_Source: `results/e11_wikipedia.json`, run `2026-12-28T18-43-19Z_e11_wikipedia`, git `55dba1f`, hardware: Apple M4, 10 logical CPUs, 16 GB._
+<!-- results:e11_wikipedia:end -->
+
+#### Wikimedia's own model
+
+Wikimedia's
+[revert-risk model](https://meta.wikimedia.org/wiki/Machine_learning_models/Production/Language-agnostic_revert_risk)
+is one model for all Wikipedias and learned from edits of 2022. Both models are measured on the same
+edits, 400 that people reverted and 400 others from every month since January 2023. The protocol sets no
+criterion for this comparison. `make eval-e11` also asks for these scores, which takes at least two
+hours. The service answers with what it knows today, so a repeated run gives slightly different numbers.
+
+DriftGuard ranks these edits better, and it finds more of the bad ones at 1% false alarms. The lead is at
+least as large in the newest 12 months, where the service knows the least of an author's future. This
+does not show a better method:
+
+- DriftGuard learned from this wiki, with the definition of a bad edit on which both are measured.
+  Wikimedia's model works on every wiki without that.
+- Retraining explains little of the lead. Over the same months, on all edits, the model that was never
+  retrained ranks only 0.003 below the default.
+- DriftGuard is measured for each model that served in a month, as in E6, and so on smaller groups of
+  edits. There the recall at 1% false alarms comes out slightly too high, which favours DriftGuard. Edits
+  of a model that served fewer than 100 good or bad ones in a month are left out.
+
+<!-- results:e11_revert_risk:start -->
+The same 36,734 edits for both models, 18,371 of them reverted by people; 66 more had no score. Wikimedia's model reads what an edit changed, and it knows what the author has done until today.
+
+|  | DriftGuard | Wikimedia's model | Difference |
+|---|---|---|---|
+| All 46 months, ROC-AUC | 0.908 | 0.881 | +0.027 [+0.024, +0.030] |
+| All 46 months, recall | 0.224 | 0.158 | +0.067 [+0.049, +0.089] |
+| Newest 12 months, ROC-AUC | 0.920 | 0.892 | +0.028 [+0.021, +0.035] |
+| Newest 12 months, recall | 0.274 | 0.161 | +0.113 [+0.079, +0.160] |
+
+_Source: `results/e11_revert_risk.json`, run `2026-12-28T21-04-48Z_e11_revert_risk`, git `2c9c1e0`, hardware: Apple M4, 10 logical CPUs, 16 GB._
+<!-- results:e11_revert_risk:end -->
+
 ## Retraining strategies and the segment hold
 
 ### E6 Recovery policy (Kyoto 2006+)
@@ -365,7 +528,7 @@ _Source: `results/e8_default_strategy.json`, run `2026-12-25T20-58-18Z_e8_defaul
 #### Diagnostic replay of 2011 to 2015
 
 What the changes do on the years that suggested them. This is not a test: the years had been seen, and
-the default was chosen on them. The untouched test will be Wikipedia edits. Reproduce with
+the default was chosen on them. The untouched test is E11. Reproduce with
 `make eval-e8-diagnostic`.
 
 The default ties with monthly retraining and with the recovery policy on ranking, and it catches
@@ -454,7 +617,7 @@ before the run, as two comparisons for the detector. The one that needs no detec
 finds 57%, but whether its reviews are worth their cost is not clear: +3.66 [-3.72, +10.42] missed
 attacks avoided per 1,000 events. The protocol set no criterion for it, and the live rule differs,
 because the arm looks at ten minutes of traffic before it chooses. So E9 is a reason to try these
-reviews, not a test of them. Their untouched test will be Wikipedia edits.
+reviews, not a test of them. On Wikipedia edits they are worth their cost (E11).
 
 <!-- results:e9_unknown_attacks:start -->
 **Thursday and Friday had been seen before the detector existed**; it was developed without them. 909,632 events with 8 attacks of families that the classifier has never seen, mean over 5 seeds. The classifier may flag 0.1% of normal events, the detector 0.1%, and at most 5% of a day goes to review. Share of the events of each attack that raise an alarm or go to review:
@@ -542,7 +705,8 @@ _Source: `results/e9_unknown_attacks.json`, run `2026-12-26T02-43-57Z_e9_unknown
 How many answers does it save to ask once about near-identical events, and how many decisions does a
 shared answer spoil? E10 compares five ways to group the events just below the threshold, and a daily
 limit in questions with the one in events. It uses Monday to Wednesday only. The grouping rule was made
-on these days, so this is not a test. The rules for the choice are fixed in `docs/review-groups.md`.
+on these days, so this is not a test. In the untouched test it fails (E11). The rules for the choice are
+fixed in `docs/review-groups.md`.
 Reproduce with `make eval-e10`.
 
 The way in use, same sizes, needs one question for 28 events and decides 0.096% of them wrongly. That is

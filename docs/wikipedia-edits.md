@@ -170,6 +170,13 @@ login, and names this repository as its contact.
 4. The test runs once, from January 2021 on. The script refuses to start if the code or a config has changed
    since the committed rehearsal, or if a result exists.
 
+## Result
+
+The years from January 2021 on were opened once, on 28 December 2026, with the code and the settings of the
+rehearsal below. The main question is not decided, questions 2 and 3 pass, and question 4 fails. On the sample
+from 2023 on DriftGuard ranks edits better than Wikimedia's own model.
+[results.md](results.md#e11-edits-of-greek-wikipedia) has the tables and what they mean.
+
 ## Rehearsal
 
 A model of 2019 served 2020 with every strategy. These numbers are no result. They show that the evaluation runs
