@@ -6,7 +6,7 @@ from driftguard.common.config import load_config
 from driftguard.common.mlflow_client import MlflowRegistry
 from driftguard.common.settings import Settings
 from driftguard.data.registry import dataset_config, feature_names, stream_features_enabled
-from driftguard.features.offline import OfflineStore
+from driftguard.features.offline import OfflineStore, offline_tables
 from driftguard.novelty.package import novelty_config
 from driftguard.recovery.segments import Segmenter
 from driftguard.recovery.strategies import source_policy
@@ -21,16 +21,6 @@ RESULT_TTL_S = 7 * 24 * 3600
 
 
 # ============= Builders =============
-
-
-def offline_tables(dataset: str) -> dict[str, list[str]]:
-    """Offline table to the model inputs it holds, in the order of the model's columns."""
-    tables = {"flow_features": feature_names(dataset)}
-    if stream_features_enabled(dataset):
-        from driftguard.streamfeatures.windows import BEHAVIOR_FEATURES
-
-        tables["flow_behavior"] = list(BEHAVIOR_FEATURES)
-    return tables
 
 
 def model_features(dataset: str) -> list[str]:

@@ -14,11 +14,11 @@ from driftguard.data.registry import stream_features_enabled
 from driftguard.data.schemas import subject_name
 from driftguard.data.serde import register_subject, registry_client
 from driftguard.decisions.tables import connect, migrate
-from driftguard.features.offline import OfflineStore
+from driftguard.features.offline import OfflineStore, offline_tables
 from driftguard.features.store import build_store, definitions, redis_online_store
 from driftguard.novelty.package import novelty_config
 from driftguard.recovery.strategies import DRIFT_SIGNALS, source_policy, strategy_name
-from driftguard.training.deps import model_features, offline_tables
+from driftguard.training.deps import model_features
 from driftguard.training.flow import compare_on_holdout, train_and_package
 from driftguard.training.recipe import first_model, store_history
 from driftguard.training.window import data_hash, split_window

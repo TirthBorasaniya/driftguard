@@ -158,6 +158,17 @@ export interface ModelStatus {
   recall: number;
 }
 
+/** A rule to keep, or a new version of one. */
+export interface NewRule {
+  conditions: RuleCondition[];
+  decision: "normal" | "attack";
+  name: string;
+  /** rule that gets the new version */
+  rule?: number | null;
+  /** who wrote it; for scripts */
+  reviewer?: string | null;
+}
+
 /**
  * What is decided about one event, and by whom.
  *
@@ -190,6 +201,14 @@ export interface OutcomeList {
   next: string;
 }
 
+/** A rule to run over the last days of past traffic. */
+export interface PastRun {
+  conditions: RuleCondition[];
+  decision: "normal" | "attack";
+  /** the default of the source without it */
+  days?: number | null;
+}
+
 /** When a group asked, and how many events the question covers. */
 export interface Question {
   number: number;
@@ -212,6 +231,121 @@ export interface Range {
   high: number;
   usual_low: number | null;
   usual_high: number | null;
+}
+
+/** Something that happened to a rule. */
+export interface RuleChange {
+  version: number;
+  kind: string;
+  share: number | null;
+  reason: string | null;
+  /** null when it happened by itself */
+  person: string | null;
+  /** wall-clock time in epoch ms */
+  changed_at: number;
+  event_ms: number;
+}
+
+/** One input of the model compared with a value. */
+export interface RuleCondition {
+  input: string;
+  test: "<" | "<=" | ">" | ">=" | "=";
+  value: number;
+}
+
+/** Hits of a rule: events that meet it, and how many of them it decides rightly. */
+export interface RuleCount {
+  hits: number;
+  right: number;
+  wrong: number;
+  /** hits without a label and without an answer */
+  unknown: number;
+}
+
+/** What a rule met on one day, or in all days together. */
+export interface RuleDay {
+  day_ms: number;
+  /** scored events */
+  events: number;
+  /** hits on which the model has decided otherwise */
+  changed: RuleCount;
+  /** hits on which the model says the same */
+  same: RuleCount;
+  /** mistakes of the model that the rule does not meet: attacks that both miss, or false alarms that stay */
+  left: number;
+}
+
+/** A rule and everything that happened to it, the oldest first. */
+export interface RuleDetail {
+  rule: number;
+  versions: RuleVersion[];
+  changes: RuleChange[];
+}
+
+/** A hit that the rule decides wrongly. */
+export interface RuleExample {
+  event_id: string;
+  event_time: number;
+  score: number;
+  model_decision: "normal" | "attack";
+  truth: "normal" | "attack";
+  values: Record<string, number>;
+}
+
+/** An input of the model that a condition can read. */
+export interface RuleInput {
+  name: string;
+  /** usual range of normal traffic, if it is known */
+  usual_low: number | null;
+  usual_high: number | null;
+  /** values that stand for something, by name */
+  named: Record<string, number>;
+}
+
+/** Every rule of the source. */
+export interface RuleList {
+  dataset: string;
+  rules: RuleSummary[];
+}
+
+/** What the writer of a rule can choose from. */
+export interface RuleOptions {
+  inputs: RuleInput[];
+  /** days that a rule runs over by default */
+  past_days: number;
+  most_past_days: number;
+}
+
+/** What a rule met in a range of days, and its newest mistakes. */
+export interface RuleRecord {
+  first_ms: number;
+  end_ms: number;
+  total: RuleDay;
+  days: RuleDay[];
+  examples: RuleExample[];
+}
+
+/** A rule with its versions, the oldest first. */
+export interface RuleSummary {
+  rule: number;
+  versions: RuleVersion[];
+}
+
+/** One version of a rule; its conditions and its decision never change. */
+export interface RuleVersion {
+  version: number;
+  name: string;
+  conditions: RuleCondition[];
+  decision: "normal" | "attack";
+  /** newest event when it was written */
+  written_ms: number;
+  state: "draft" | "silent" | "live" | "ended";
+  /** share of its hits that it decides */
+  share: number;
+  /** event time from which it is checked on live traffic */
+  since_ms: number | null;
+  /** event time at which it ends */
+  until_ms: number | null;
 }
 
 /** Name and password of an account. */

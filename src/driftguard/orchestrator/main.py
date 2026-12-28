@@ -111,7 +111,7 @@ def build_strategy(name: str, settings, stop: threading.Event):
     from driftguard.data.registry import dataset_config, feature_names
     from driftguard.decisions.live import LiveLog
     from driftguard.decisions.tables import connect
-    from driftguard.features.offline import OfflineStore
+    from driftguard.features.offline import OfflineStore, offline_tables
     from driftguard.orchestrator.runs import TrainingRuns
     from driftguard.orchestrator.strategy import (
         LiveHost,
@@ -120,7 +120,6 @@ def build_strategy(name: str, settings, stop: threading.Event):
         labels_stored,
     )
     from driftguard.recovery.segments import Segmenter
-    from driftguard.training.deps import offline_tables
 
     url = settings.decision_log_url.get_secret_value()
     if not url:

@@ -10,6 +10,8 @@ import pyarrow as pa
 import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 
+from driftguard.data.registry import feature_names, stream_features_enabled
+
 # ============= Constants =============
 
 TABLES = ("flow_features", "labels", "flow_behavior")
@@ -21,6 +23,16 @@ TIMESTAMP_COLUMN = {
 
 
 # ============= Store =============
+
+
+def offline_tables(dataset: str) -> dict[str, list[str]]:
+    """Offline table to the model inputs it holds, in the order of the model's columns."""
+    tables = {"flow_features": feature_names(dataset)}
+    if stream_features_enabled(dataset):
+        from driftguard.streamfeatures.windows import BEHAVIOR_FEATURES
+
+        tables["flow_behavior"] = list(BEHAVIOR_FEATURES)
+    return tables
 
 
 def file_name() -> str:

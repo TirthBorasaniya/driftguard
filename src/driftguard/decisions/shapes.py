@@ -142,6 +142,146 @@ class Answered(BaseModel):
     decided: int = Field(description="events that it decided")
 
 
+# ============= Rules =============
+
+
+class RuleCondition(BaseModel):
+    """One input of the model compared with a value."""
+
+    input: str
+    test: Literal["<", "<=", ">", ">=", "="]
+    value: float
+
+
+class RuleDraft(BaseModel):
+    """What a rule checks, and what it decides about the events that meet every condition."""
+
+    conditions: list[RuleCondition] = Field(min_length=1, max_length=5)
+    decision: Decision
+
+
+class PastRun(RuleDraft):
+    """A rule to run over the last days of past traffic."""
+
+    days: int | None = Field(default=None, ge=1, description="the default of the source without it")
+
+
+class NewRule(RuleDraft):
+    """A rule to keep, or a new version of one."""
+
+    name: str = Field(min_length=1, max_length=80)
+    rule: int | None = Field(default=None, description="rule that gets the new version")
+    reviewer: str | None = Field(
+        default=None, min_length=1, max_length=64, description="who wrote it; for scripts"
+    )
+
+
+class RuleCount(BaseModel):
+    """Hits of a rule: events that meet it, and how many of them it decides rightly."""
+
+    hits: int
+    right: int
+    wrong: int
+    unknown: int = Field(description="hits without a label and without an answer")
+
+
+class RuleDay(BaseModel):
+    """What a rule met on one day, or in all days together."""
+
+    day_ms: int
+    events: int = Field(description="scored events")
+    changed: RuleCount = Field(description="hits on which the model has decided otherwise")
+    same: RuleCount = Field(description="hits on which the model says the same")
+    left: int = Field(
+        description="mistakes of the model that the rule does not meet: attacks that both miss, "
+        "or false alarms that stay"
+    )
+
+
+class RuleExample(BaseModel):
+    """A hit that the rule decides wrongly."""
+
+    event_id: str
+    event_time: int
+    score: float
+    model_decision: Decision
+    truth: Decision
+    values: dict[str, float]
+
+
+class RuleRecord(BaseModel):
+    """What a rule met in a range of days, and its newest mistakes."""
+
+    first_ms: int
+    end_ms: int
+    total: RuleDay
+    days: list[RuleDay]
+    examples: list[RuleExample]
+
+
+class RuleVersion(BaseModel):
+    """One version of a rule; its conditions and its decision never change."""
+
+    version: int
+    name: str
+    conditions: list[RuleCondition]
+    decision: Decision
+    written_ms: int = Field(description="newest event when it was written")
+    state: Literal["draft", "silent", "live", "ended"]
+    share: float = Field(description="share of its hits that it decides")
+    since_ms: int | None = Field(description="event time from which it is checked on live traffic")
+    until_ms: int | None = Field(description="event time at which it ends")
+
+
+class RuleSummary(BaseModel):
+    """A rule with its versions, the oldest first."""
+
+    rule: int
+    versions: list[RuleVersion]
+
+
+class RuleList(BaseModel):
+    """Every rule of the source."""
+
+    dataset: str
+    rules: list[RuleSummary]
+
+
+class RuleChange(BaseModel):
+    """Something that happened to a rule."""
+
+    version: int
+    kind: str
+    share: float | None
+    reason: str | None
+    person: str | None = Field(description="None when it happened by itself")
+    changed_at: int = Field(description="wall-clock time in epoch ms")
+    event_ms: int
+
+
+class RuleDetail(RuleSummary):
+    """A rule and everything that happened to it, the oldest first."""
+
+    changes: list[RuleChange]
+
+
+class RuleInput(BaseModel):
+    """An input of the model that a condition can read."""
+
+    name: str
+    usual_low: float | None = Field(description="usual range of normal traffic, if it is known")
+    usual_high: float | None
+    named: dict[str, float] = Field(description="values that stand for something, by name")
+
+
+class RuleOptions(BaseModel):
+    """What the writer of a rule can choose from."""
+
+    inputs: list[RuleInput]
+    past_days: int = Field(description="days that a rule runs over by default")
+    most_past_days: int
+
+
 # ============= Decisions =============
 
 

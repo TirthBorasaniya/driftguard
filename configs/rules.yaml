@@ -1,0 +1,5 @@
+# Rules that reviewers write (DECISIONS D-056): tested on past traffic, then checked silently on live
+# traffic, and only then a rule decides a share of the events that meet it.
+version: 1
+# past days that a rule runs over: how many by default, and at most
+past_days: {default: 7, most: 28}

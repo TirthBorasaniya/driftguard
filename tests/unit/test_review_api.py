@@ -96,10 +96,10 @@ def sign_in(browser, name="ana", password=PASSWORD):
 def test_every_endpoint_about_traffic_needs_the_token_or_a_session(client, browser):
     open_paths = {"/healthz", "/readyz", "/metrics", "/session"}
     paths = {path: list(methods) for path, methods in client.app.openapi()["paths"].items()}
-    assert open_paths < set(paths) and len(paths) == 11
-    for path in set(paths) - open_paths:
-        (method,) = paths[path]
-        url = path.format(group_id="e1", event_id="e1")
+    assert open_paths < set(paths) and len(paths) == 15
+    protected = [(path, method) for path, methods in paths.items() for method in methods]
+    for path, method in [found for found in protected if found[0] not in open_paths]:
+        url = path.format(group_id="e1", event_id="e1", number=1)
         body = {"json": BODY} if method == "post" else {}
         for headers in ({"Authorization": ""}, {"Authorization": "Bearer something-else"}):
             assert client.request(method, url, headers=headers, **body).status_code == 401, path

@@ -25,7 +25,7 @@ from driftguard.decisions.live import LiveLog
 from driftguard.decisions.reviews import ReviewQueue
 from driftguard.decisions.tables import migrate
 from driftguard.decisions.writer import DECISIONS, LABELS, DecisionWriter
-from driftguard.features.offline import OfflineStore
+from driftguard.features.offline import OfflineStore, offline_tables
 from driftguard.orchestrator.runs import TrainingRuns
 from driftguard.orchestrator.strategy import (
     LiveHost,
@@ -40,7 +40,7 @@ from driftguard.serving.router import Router
 from driftguard.streamfeatures.keys import HostKeyer
 from driftguard.streamfeatures.push import BehaviorSink
 from driftguard.streamfeatures.windows import StreamFeatureComputer
-from driftguard.training.deps import model_features, offline_tables
+from driftguard.training.deps import model_features
 from driftguard.training.flow import STATUS_REGISTERED
 from driftguard.training.recipe import RecipeDeps, first_model, run_recipe, store_history
 from driftguard.training.validate import ValidationReport

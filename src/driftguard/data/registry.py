@@ -61,3 +61,24 @@ def feature_names(dataset: str, source: str | None = None) -> list[str]:
 def stream_features_enabled(dataset: str) -> bool:
     """Return True if stream-computed behavioral features are enabled for the dataset."""
     return bool(dataset_config(dataset).get("stream_features", {}).get("enabled", False))
+
+
+def named_values(dataset: str) -> dict[str, dict[str, float]]:
+    """
+    Values of an input that stand for something, by input and by name.
+
+    These are the categories of a vocabulary, and the values that a segment column names, such as 6
+    for TCP.
+    """
+    config = dataset_config(dataset)
+    vocabularies = config.get("vocabularies", {})
+    named = {
+        spec["name"]: {str(name): float(i) for i, name in enumerate(vocabularies[spec["vocabulary"]])}
+        for spec in config["features"]
+        if spec.get("vocabulary")
+    }
+    for column in config["segments"]:
+        if "values" in column:
+            values = {str(name): float(value) for value, name in column["values"].items()}
+            named[column["feature"]] = values
+    return named

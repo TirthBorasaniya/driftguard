@@ -69,6 +69,35 @@ class Session:
     expires_at: int
 
 
+@dataclass(frozen=True)
+class Caller:
+    """Who sends a request: somebody who has signed in, or a script, which has no name."""
+
+    name: str | None
+    role: str
+
+    def named(self, given: str | None) -> str:
+        """
+        The name under which a change is stored.
+
+        Parameters
+        ----------
+        given : str or None
+            The name in the request; a script has to say who decided.
+
+        Raises
+        ------
+        ValueError
+            If there is no name, or somebody who has signed in uses another one.
+        """
+        name = self.name or given
+        if name is None:
+            raise ValueError("`reviewer` has to say who decided")
+        if given not in (None, name):
+            raise ValueError("whoever has signed in answers under that name")
+        return name
+
+
 class RefusedError(RuntimeError):
     """The name is unknown or the password is wrong; which of the two stays open."""
 

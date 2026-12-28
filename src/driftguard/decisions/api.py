@@ -3,7 +3,6 @@
 import math
 import time
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlsplit
@@ -21,21 +20,26 @@ from driftguard.common.config import load_config
 from driftguard.common.logging import configure_logging, get_logger
 from driftguard.common.metrics import REVIEWS_ANSWERED
 from driftguard.common.settings import REPO_ROOT, Settings, get_settings
-from driftguard.data.registry import dataset_config, feature_names
+from driftguard.data.registry import dataset_config, feature_names, named_values
 from driftguard.decisions import shapes
 from driftguard.decisions.accounts import (
     REVIEWER,
     SESSION_MS,
     Accounts,
+    Caller,
     LockedError,
     RefusedError,
 )
 from driftguard.decisions.live import LiveLog
 from driftguard.decisions.reviews import AnsweredError, OutdatedError, ReviewQueue
 from driftguard.decisions.tables import connect
+from driftguard.features.offline import OfflineStore, offline_tables
 from driftguard.recovery.held import day_so_far
 from driftguard.recovery.parts import part_name
 from driftguard.recovery.segments import Segmenter
+from driftguard.rules.api import rules_router
+from driftguard.rules.book import RuleBook
+from driftguard.rules.record import RuleRecords
 
 # ============= Constants =============
 
@@ -60,14 +64,6 @@ HEADERS = {
 
 
 # ============= Access =============
-
-
-@dataclass(frozen=True)
-class Caller:
-    """Who sends a request: somebody who has signed in, or a script, which has no name."""
-
-    name: str | None
-    role: str
 
 
 def _now_ms() -> int:
@@ -341,11 +337,10 @@ def create_app(
         group_id: str, body: shapes.Answer, caller: Annotated[Caller, Depends(reviewer)]
     ) -> shapes.Answered:
         """Decide a group; a question keeps its first answer unless `change` is set."""
-        name = caller.name or body.reviewer
-        if name is None:
-            raise HTTPException(422, "`reviewer` has to say who decided")
-        if body.reviewer not in (None, name):
-            raise HTTPException(422, "whoever has signed in answers under that name")
+        try:
+            name = caller.named(body.reviewer)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
         verdict = VERDICTS[body.verdict]
         try:
             decided = queue.answer(group_id, verdict, body.question, name, _now_ms(), body.change)
@@ -409,6 +404,30 @@ def create_app(
             questions={"waiting": queue.count(), "asked": asked, "room": room},
             **known,
         )
+
+    # ----- rules -----
+
+    tables = offline_tables(dataset)
+    reviewed = dataset_config(dataset)["reviews"]
+    shown = [*reviewed.get("groups", {}).get("columns", []), *reviewed["show"]]
+    offline, named = OfflineStore(settings.offline_store_dir), named_values(dataset)
+
+    def usual() -> dict[str, list[float]]:
+        """Usual inputs of normal traffic for the model that serves, by name."""
+        return (log.load_state() or {}).get("about", {}).get("usual", {})
+
+    app.include_router(
+        rules_router(
+            RuleBook(engine, dataset),
+            RuleRecords(engine, dataset, offline, tables, shown),
+            load_config(settings.config_path("rules.yaml")).data,
+            {name: named.get(name, {}) for held in tables.values() for name in held},
+            usual,
+            log.newest_event,
+            reader,
+            reviewer,
+        )
+    )
 
     # last, because it takes every path that is left
     if page.is_dir():
