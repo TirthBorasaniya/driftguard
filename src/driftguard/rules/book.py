@@ -1,6 +1,6 @@
 """The rules of a source: their versions, where each one stands, and who changed what."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,8 +15,8 @@ from driftguard.rules.live import LiveRule, publish_rules
 
 # written, checked without deciding, deciding a share of its hits, and over
 STATES = DRAFT, SILENT, LIVE, ENDED = "draft", "silent", "live", "ended"
-# kinds of changes besides the states
-WRITTEN = "written"
+# kinds of changes besides the states: a request that waits for a second reviewer, and a later end
+WRITTEN, ASKED, RENEWED = "written", "asked", "renewed"
 
 
 # ============= Records =============
@@ -64,6 +64,36 @@ def _version(row) -> Version:
     rule = Rule.from_json(row["conditions"], row["decision"])
     names = ("version", "name", "written_ms", "state", "share", "since_ms", "until_ms")
     return Version(number=row["rule"], rule=rule, **{name: row[name] for name in names})
+
+
+def missing(version: Version, known: int, wrong: int, event_ms: int, limits) -> list[str]:
+    """
+    What a version still has to show before one reviewer can switch it on alone.
+
+    Parameters
+    ----------
+    version : Version
+        One that is silent or live.
+    known, wrong : int
+        Hits whose truth is known since it is checked, and how many of them it decides wrongly.
+    event_ms : int
+        Newest event time.
+    limits : mapping
+        `silent` block of `configs/rules.yaml`.
+
+    Returns
+    -------
+    texts : list of str
+        One entry per limit that it does not meet; empty if it meets all of them.
+    """
+    days, out = (event_ms - version.since_ms) / DAY_MS, []
+    if days < limits["days"]:
+        out.append(f"{limits['days']} days on live traffic, so far {days:.1f}")
+    if known < limits["known"]:
+        out.append(f"{limits['known']} hits whose truth is known, so far {known}")
+    if known and wrong / known > limits["wrong"]:
+        out.append(f"at most {limits['wrong']:.0%} wrong hits, so far {wrong / known:.0%}")
+    return out
 
 
 # ============= Book =============
@@ -216,6 +246,101 @@ class RuleBook:
             self._set(connection, number, version, state=SILENT, **times)
             self._note(connection, number, version, SILENT, person, now_ms, event_ms)
 
+    def share(
+        self,
+        number: int,
+        version: int,
+        share: float,
+        unmet: Sequence[str],
+        person: str,
+        now_ms: int,
+        event_ms: int,
+    ) -> bool:
+        """
+        Let a version decide a share of its hits, or keep the request for a second reviewer.
+
+        One reviewer is enough for a smaller share than now, and for up to `alone` if the version
+        has shown what it has to. Otherwise the request waits until somebody else asks for the same.
+        The version that was live before ends.
+
+        Parameters
+        ----------
+        number, version : int
+            The version.
+        share : float
+            One of the `shares` in `configs/rules.yaml`.
+        unmet : sequence of str
+            What `missing` has said.
+        person : str
+            Who wants it.
+        now_ms, event_ms : int
+            Wall-clock time, and the newest event time.
+
+        Returns
+        -------
+        o_on : bool
+            False while a second reviewer has to agree.
+
+        Raises
+        ------
+        KeyError
+            If there is no such version.
+        ValueError
+            If a rule cannot decide this share.
+        RuleStateError
+            If the version is not on live traffic, or decides this share already.
+        """
+        if share not in self.config["shares"]:
+            offered = ", ".join(f"{value:.0%}" for value in self.config["shares"])
+            raise ValueError(f"a rule decides one of these shares of its hits: {offered}")
+        with self.engine.begin() as connection:
+            take_turn(connection, self.source)
+            own = self._own(connection, number, version)
+            if own.state not in (SILENT, LIVE):
+                raise RuleStateError("only a version that is checked on live traffic can decide")
+            if share == own.share:
+                raise RuleStateError(f"it decides {share:.0%} of its hits already")
+            asked = self._asked(connection, number, version)
+            o_same = asked is not None and asked["share"] == share
+            o_second = o_same and asked["person"] != person
+            o_alone = share < own.share or (share <= self.config["alone"] and not unmet)
+            if not (o_alone or o_second):
+                if not o_same:
+                    reason = "; ".join(unmet) or None
+                    self._note(
+                        connection, number, version, ASKED, person, now_ms, event_ms, share, reason
+                    )
+                return False
+            self._replace(connection, number, version, LIVE, now_ms, event_ms)
+            until_ms = int(event_ms) + self.lasts_ms
+            self._set(connection, number, version, state=LIVE, share=share, until_ms=until_ms)
+            reason = f"asked by {asked['person']}" if o_second and not o_alone else None
+            self._note(connection, number, version, LIVE, person, now_ms, event_ms, share, reason)
+        return True
+
+    def renew(self, number: int, version: int, person: str, now_ms: int, event_ms: int) -> None:
+        """
+        Let a version go on for as long as a new one from now on.
+
+        Raises
+        ------
+        KeyError
+            If there is no such version.
+        RuleStateError
+            If it is not on live traffic.
+        """
+        with self.engine.begin() as connection:
+            take_turn(connection, self.source)
+            if self._own(connection, number, version).state not in (SILENT, LIVE):
+                raise RuleStateError("only a version that is checked on live traffic can go on")
+            self._set(connection, number, version, until_ms=int(event_ms) + self.lasts_ms)
+            self._note(connection, number, version, RENEWED, person, now_ms, event_ms)
+
+    def asked(self, number: int, version: int) -> dict[str, Any] | None:
+        """The request that waits for a second reviewer: its `share`, `person`, and `reason`."""
+        with self.engine.connect() as connection:
+            return self._asked(connection, number, version)
+
     def end(self, number: int, version: int, person: str, now_ms: int, event_ms: int) -> None:
         """
         Stop checking a version; it never comes back, but it can be written again.
@@ -240,6 +365,19 @@ class RuleBook:
         if row is None:
             raise KeyError((number, version))
         return _version(row)
+
+    def _asked(self, connection: Connection, number: int, version: int) -> dict[str, Any] | None:
+        """The newest change of a version if it is a request; only a renewal leaves it open."""
+        own = (rule_changes.c.source == self.source) & (rule_changes.c.rule == number)
+        own &= rule_changes.c.kind != RENEWED
+        query = (
+            select(rule_changes)
+            .where(own, rule_changes.c.version == version)
+            .order_by(rule_changes.c.number.desc())
+            .limit(1)
+        )
+        row = connection.execute(query).mappings().first()
+        return dict(row) if row is not None and row["kind"] == ASKED else None
 
     def _set(self, connection: Connection, number: int, version: int, **values: Any) -> None:
         own = (rules.c.source == self.source) & (rules.c.rule == number)

@@ -149,7 +149,7 @@ export interface HeldPart {
   confirmed: boolean;
 }
 
-/** A version of a rule, and what it has met on live traffic. */
+/** A version of a rule, what it has met on live traffic, and what comes next. */
 export interface MeasuredVersion {
   version: number;
   name: string;
@@ -166,6 +166,10 @@ export interface MeasuredVersion {
   until_ms: number | null;
   /** null for a draft, and for what is long over */
   record: RuleRecord | null;
+  /** what it has to show before one reviewer can switch it on alone */
+  missing: string[];
+  /** request that waits for a second reviewer */
+  asked: RuleRequest | null;
 }
 
 /** The model that serves. */
@@ -335,6 +339,10 @@ export interface RuleOptions {
   /** days that a rule runs over by default */
   past_days: number;
   most_past_days: number;
+  /** shares of its hits that a live rule can decide */
+  shares: number[];
+  /** largest share that one reviewer can switch on */
+  alone: number;
 }
 
 /** What a rule met in a range of days, and its newest mistakes. */
@@ -346,9 +354,19 @@ export interface RuleRecord {
   examples: RuleExample[];
 }
 
+/** A share that somebody wants a rule to decide, which takes a second reviewer. */
+export interface RuleRequest {
+  share: number;
+  person: string;
+  /** what the version has not shown yet */
+  reason: string | null;
+}
+
 /** What happens to a version next. */
 export interface RuleStep {
-  to: "silent" | "ended";
+  to: "silent" | "live" | "renewed" | "ended";
+  /** share of its hits that a live version decides */
+  share?: number | null;
   /** who wants it; for scripts */
   reviewer?: string | null;
 }

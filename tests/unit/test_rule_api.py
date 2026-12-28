@@ -147,7 +147,8 @@ def test_a_rule_is_kept_as_a_draft_and_an_edit_as_a_new_version(traffic, signed_
     assert [v["name"] for v in second["versions"]] == ["udp scan", "scan"]
     assert [(c["version"], c["person"]) for c in second["changes"]] == [(1, "ana"), (2, "ben")]
     listed = signed_in("vic").get("/rules").raise_for_status().json()
-    versions = [{k: v for k, v in x.items() if k != "record"} for x in second["versions"]]
+    measured = {"record", "missing", "asked"}
+    versions = [{k: x[k] for k in x.keys() - measured} for x in second["versions"]]
     assert listed["rules"] == [{"rule": 1, "versions": versions}]
     assert ben.get("/rules/1").json() == second
     assert ben.get("/rules/7").status_code == 404
@@ -177,6 +178,7 @@ def test_the_writer_sees_what_a_condition_can_read(log, signed_in):
     assert offered["count"] == {"usual_low": 1.0, "usual_high": 40.0, "named": {}}
     assert offered["protocol"]["named"] == {"icmp": 0.0, "tcp": 1.0, "udp": 2.0}
     assert (options["past_days"], options["most_past_days"]) == (7, 28)
+    assert (options["shares"], options["alone"]) == ([0.01, 0.1, 0.5, 1.0], 0.1)
     assert "src_ip" not in json.dumps(options)
 
 
@@ -228,3 +230,44 @@ def test_a_change_that_the_consumer_cannot_hear_of_is_kept(draft, redis, monkeyp
     refused = draft.post("/rules/1/versions/1", json={"to": "silent"})
     assert refused.status_code == 503 and "stored" in refused.json()["detail"]
     assert draft.get("/rules/1").json()["versions"][0]["state"] == "silent"
+
+
+def met(log, first, n, at_ms, wrong=0):
+    """The model misses `n` attacks that the first rule meets, or as many normal events."""
+    hit = [{"rule": 1, "version": 1, "decided": False}]
+    numbers = range(first, first + n)
+    events = [_prediction(i, at_ms + i, decision=0, rule_hits=hit) for i in numbers]
+    truth = [_label(i, int(i >= first + wrong)) for i in numbers]
+    log.store(events, truth, {("decisions", 0): at_ms + first + n})
+
+
+def test_a_silent_rule_is_switched_on_once_it_has_shown_enough(draft, redis, log, signed_in):
+    url, tenth = "/rules/1/versions/1", {"to": "live", "share": 0.1}
+    assert draft.post(url, json=tenth).status_code == 409  # still a draft
+    draft.post(url, json={"to": "silent"}).raise_for_status()
+    met(log, 100, 40, NOON + 2 * DAY_MS)
+    asked = draft.post(url, json=tenth).raise_for_status().json()["versions"][0]
+    assert asked["state"] == "silent" and asked["asked"]["person"] == "ana"
+    assert [text.split(",")[0] for text in asked["missing"]] == [
+        "3 days on live traffic",
+        "50 hits whose truth is known",
+    ]
+    met(log, 200, 20, NOON + 5 * DAY_MS, wrong=2)
+    live = draft.post(url, json=tenth).raise_for_status().json()["versions"][0]
+    assert (live["state"], live["share"], live["missing"], live["asked"]) == ("live", 0.1, [], None)
+    assert json.loads(redis.get("dg:rules:kyoto"))["rules"][0]["share"] == 0.1
+    # more than a tenth takes somebody else, whatever the rule has shown
+    half = {"to": "live", "share": 0.5}
+    assert draft.post(url, json=half).json()["versions"][0]["share"] == 0.1
+    assert signed_in("ben").post(url, json=half).json()["versions"][0]["share"] == 0.5
+    assert draft.post(url, json={"to": "live", "share": 0.3}).status_code == 422
+    renewed = draft.post(url, json={"to": "renewed"}).raise_for_status().json()
+    assert renewed["changes"][-1]["kind"] == "renewed"
+
+
+def test_a_rule_that_is_wrong_too_often_takes_a_second_reviewer(draft, log):
+    url = "/rules/1/versions/1"
+    draft.post(url, json={"to": "silent"}).raise_for_status()
+    met(log, 100, 60, NOON + 5 * DAY_MS, wrong=9)
+    asked = draft.post(url, json={"to": "live", "share": 0.01}).json()["versions"][0]
+    assert asked["state"] == "silent" and asked["missing"] == ["at most 10% wrong hits, so far 15%"]

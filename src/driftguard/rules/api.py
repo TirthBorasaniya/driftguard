@@ -14,7 +14,16 @@ from driftguard.common.clock import DAY_MS, day_start
 from driftguard.common.logging import get_logger
 from driftguard.decisions import shapes
 from driftguard.decisions.accounts import Caller
-from driftguard.rules.book import ENDED, SILENT, RuleBook, RuleStateError, Version
+from driftguard.rules.book import (
+    ENDED,
+    LIVE,
+    RENEWED,
+    SILENT,
+    RuleBook,
+    RuleStateError,
+    Version,
+    missing,
+)
 from driftguard.rules.conditions import Condition, Rule
 from driftguard.rules.record import Day, Record, RuleRecords
 
@@ -119,19 +128,31 @@ def rules_router(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
+    def unmet(version: Version, record: Record, now_ms: int) -> list[str]:
+        """What a version still has to show before one reviewer can switch it on alone."""
+        parts = record.total.changed, record.total.same
+        known, wrong = sum(c.right + c.wrong for c in parts), sum(c.wrong for c in parts)
+        return missing(version, known, wrong, now_ms, config["silent"])
+
     def detail(number: int) -> shapes.RuleDetail:
-        versions = book.versions(number)
+        versions, now_ms = book.versions(number), newest() or 0
         if not versions:
             raise HTTPException(404, "no such rule")
-        end_ms = day_start(newest() or 0) + DAY_MS
-        # an ended version is measured until a newer one has met something
+        # an ended version is measured until a newer one is checked on live traffic
         started = [version for version in versions if version.since_ms is not None]
         measured = [v for v in started if v.state != ENDED] or started[-1:]
         shown = []
         for version in versions:
-            until_ms = version.until_ms if version.state == ENDED else end_ms
-            found = record_shape(records.live(version, until_ms)) if version in measured else None
-            shown.append({**_version(version), "record": found})
+            extra: dict[str, Any] = {"record": None, "missing": [], "asked": None}
+            if version in measured:
+                o_over = version.state == ENDED
+                until_ms = version.until_ms if o_over else day_start(now_ms) + DAY_MS
+                record = records.live(version, until_ms)
+                extra["record"] = record_shape(record)
+                if not o_over:
+                    extra["missing"] = unmet(version, record, now_ms)
+                    extra["asked"] = book.asked(number, version.version)
+            shown.append({**_version(version), **extra})
         return shapes.RuleDetail(rule=number, versions=shown, changes=book.changes(number))
 
     @router.get("/options", dependencies=protected)
@@ -143,7 +164,11 @@ def rules_router(
             low, high = ranges.get(name, (None, None))
             offered.append({"name": name, "usual_low": low, "usual_high": high, "named": named})
         return shapes.RuleOptions(
-            inputs=offered, past_days=days["default"], most_past_days=days["most"]
+            inputs=offered,
+            past_days=days["default"],
+            most_past_days=days["most"],
+            shares=config["shares"],
+            alone=config["alone"],
         )
 
     @router.post("/past", dependencies=[Depends(reviewer)])
@@ -185,6 +210,17 @@ def rules_router(
         """A rule, its versions, and everything that happened to it."""
         return detail(number)
 
+    def share(number: int, version: int, wanted: float | None, who: dict[str, Any]) -> None:
+        """Let a version decide a share of its hits, if one reviewer is enough for it."""
+        found = next((v for v in book.versions(number) if v.version == version), None)
+        if found is None:
+            raise KeyError((number, version))
+        lacks = []
+        if found.since_ms is not None:
+            record = records.live(found, day_start(who["event_ms"]) + DAY_MS)
+            lacks = unmet(found, record, who["event_ms"])
+        book.share(number, version, wanted, lacks, **who)
+
     @router.post("/{number}/versions/{version}")
     def step(
         number: int,
@@ -192,13 +228,24 @@ def rules_router(
         body: shapes.RuleStep,
         caller: Annotated[Caller, Depends(reviewer)],
     ) -> shapes.RuleDetail:
-        """Check a draft silently on live traffic, or end a version."""
-        person, now_ms = name_of(caller, body.reviewer), int(time.time() * 1000)
-        change = {SILENT: book.silent, ENDED: book.end}[body.to]
+        """
+        Check a draft silently on live traffic, let a version decide a share of its hits, let it go
+        on for longer, or end it.
+
+        A share that takes a second reviewer is kept as a request until somebody else asks for it.
+        """
+        person = name_of(caller, body.reviewer)
+        who = {"person": person, "now_ms": int(time.time() * 1000), "event_ms": event_ms()}
         try:
-            change(number, version, person, now_ms, event_ms())
+            if body.to == LIVE:
+                share(number, version, body.share, who)
+            else:
+                change = {SILENT: book.silent, RENEWED: book.renew, ENDED: book.end}[body.to]
+                change(number, version, **who)
         except KeyError as exc:
             raise HTTPException(404, "no such version of a rule") from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
         except RuleStateError as exc:
             raise HTTPException(409, str(exc)) from exc
         try:

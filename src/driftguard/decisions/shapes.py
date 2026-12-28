@@ -222,7 +222,10 @@ class RuleRecord(BaseModel):
 class RuleStep(BaseModel):
     """What happens to a version next."""
 
-    to: Literal["silent", "ended"]
+    to: Literal["silent", "live", "renewed", "ended"]
+    share: float | None = Field(
+        default=None, description="share of its hits that a live version decides"
+    )
     reviewer: str | None = Field(
         default=None, min_length=1, max_length=64, description="who wants it; for scripts"
     )
@@ -268,10 +271,22 @@ class RuleChange(BaseModel):
     event_ms: int
 
 
+class RuleRequest(BaseModel):
+    """A share that somebody wants a rule to decide, which takes a second reviewer."""
+
+    share: float
+    person: str
+    reason: str | None = Field(description="what the version has not shown yet")
+
+
 class MeasuredVersion(RuleVersion):
-    """A version of a rule, and what it has met on live traffic."""
+    """A version of a rule, what it has met on live traffic, and what comes next."""
 
     record: RuleRecord | None = Field(description="None for a draft, and for what is long over")
+    missing: list[str] = Field(
+        description="what it has to show before one reviewer can switch it on alone"
+    )
+    asked: RuleRequest | None = Field(description="request that waits for a second reviewer")
 
 
 class RuleDetail(BaseModel):
@@ -297,6 +312,8 @@ class RuleOptions(BaseModel):
     inputs: list[RuleInput]
     past_days: int = Field(description="days that a rule runs over by default")
     most_past_days: int
+    shares: list[float] = Field(description="shares of its hits that a live rule can decide")
+    alone: float = Field(description="largest share that one reviewer can switch on")
 
 
 # ============= Decisions =============

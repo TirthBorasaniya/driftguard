@@ -3,6 +3,12 @@
 version: 1
 # past days that a rule runs over: how many by default, and at most
 past_days: {default: 7, most: 28}
+# what a silent rule has to show before one reviewer can switch it on alone: days of event time, hits
+# whose truth is known, and the largest share of these that it decides wrongly
+silent: {days: 3, known: 50, wrong: 0.1}
+# shares of its hits that a live rule can decide; above `alone` it always takes a second reviewer
+shares: [0.01, 0.1, 0.5, 1.0]
+alone: 0.1
 # a rule on live traffic ends by itself after this many days of event time
 ends: {days: 14}
 # share of the events that rules call normal which a person sees nevertheless
