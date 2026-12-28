@@ -6,7 +6,9 @@ from sqlalchemy import select
 from driftguard.common.clock import DAY_MS
 from driftguard.decisions.tables import rule_hits
 from driftguard.producer.replay import flow_record
+from driftguard.rules.book import ENDED
 from driftguard.rules.conditions import Condition, Rule
+from driftguard.rules.keeper import RULE_ENDED
 from driftguard.rules.record import RuleRecords
 from tests.unit.test_live_detector import DATASET, START_MS, N, serve_a_day
 from tests.unit.test_live_strategy import live_configs
@@ -70,3 +72,16 @@ def test_the_strategy_service_publishes_the_rules_again(served):
     assert served.service.load()
     served.service.reconcile()
     assert served.redis.get(key) == before
+
+
+def test_a_live_rule_that_is_wrong_too_often_ends_with_the_next_step(served):
+    """And everybody can see why, next to what the strategy did."""
+    stack, day_ms = served, START_MS + 2 * DAY_MS
+    assert not stack.rules.share(1, 1, 1.0, [], "ana", 3, day_ms)
+    assert stack.rules.share(1, 1, 1.0, [], "ben", 4, day_ms)
+    stack.step(day_ms)
+    assert stack.rules.versions(1)[0].state == ENDED
+    ended = [action for action in stack.service.log.taken() if action["kind"] == RULE_ENDED]
+    assert len(ended) == 1 and ended[0]["at_ms"] == day_ms
+    assert ended[0]["reason"].startswith("busy: ") and ended[0]["evidence"]["wrong"] > 40
+    assert '"rules": []' in stack.redis.get("dg:rules:cicids2017")

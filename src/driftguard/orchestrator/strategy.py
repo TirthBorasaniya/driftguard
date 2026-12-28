@@ -2,6 +2,8 @@
 
 import tempfile
 import threading
+import time
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -34,7 +36,7 @@ from driftguard.recovery.parts import BANDS, part_name, part_of
 from driftguard.recovery.quality import ATTACK, NORMAL, Rate
 from driftguard.recovery.segments import Segmenter
 from driftguard.recovery.strategies import LABEL_DRIVEN
-from driftguard.rules.book import RuleBook
+from driftguard.rules.keeper import RULE_ENDED, RuleEnd, RuleKeeper
 from driftguard.serving import admin
 from driftguard.serving.router import MODE_KEY
 from driftguard.training.recipe import load_model
@@ -46,7 +48,7 @@ REPLACED = "replaced_by_operator"
 # every kind of action that is counted
 KINDS = (controller.WAIT, controller.BURST, controller.RECALIBRATE, controller.RETRAIN)
 KINDS += (controller.PROMOTE, controller.REFUSE, controller.ROLL_BACK, controller.ESCALATE)
-KINDS += (HOLD, CONFIRM, RELEASE, REPLACED)
+KINDS += (HOLD, CONFIRM, RELEASE, REPLACED, RULE_ENDED)
 
 
 # ============= Host =============
@@ -260,8 +262,8 @@ class StrategyService:
         Set to stop the service.
     poll_s : float
         Seconds between checks for a finished day.
-    rules : RuleBook or None
-        Rules of reviewers, which are published beside the held parts; None publishes none.
+    rules : RuleKeeper or None
+        Rules of reviewers, which are judged with every step and published beside the held parts.
     """
 
     def __init__(
@@ -276,7 +278,7 @@ class StrategyService:
         log_path: Path,
         stop: threading.Event,
         poll_s: float = 5.0,
-        rules: RuleBook | None = None,
+        rules: RuleKeeper | None = None,
     ):
         self.dataset = dataset
         self.rules = rules
@@ -384,8 +386,10 @@ class StrategyService:
             )
         taken = [self._plain(action) for action in actions]
         taken += [self._plain(self._described(event)) for event in self.hold.events[seen:]]
+        ends = self.rules.due(day_ms) if self.rules is not None else []
+        taken += [self._plain(end.action(day_ms)) for end in ends]
         self.now_ms = day_ms
-        self._save(day_ms, taken, verdicts.event_ids)
+        self._save(day_ms, taken, verdicts.event_ids, ends)
         for action in taken:
             STRATEGY_ACTIONS.labels(dataset=self.dataset, kind=action["kind"]).inc()
             logger.info("strategy_action", **{k: action[k] for k in ("kind", "reason")})
@@ -425,7 +429,7 @@ class StrategyService:
     def _plain(action: Action) -> dict[str, Any]:
         return {"kind": action.kind, "reason": action.reason, "evidence": action.evidence}
 
-    def _save(self, now_ms: int, taken=(), used=()) -> None:
+    def _save(self, now_ms: int, taken=(), used=(), ends: Sequence[RuleEnd] = ()) -> None:
         state = {
             "strategy": self.strategy,
             "now_ms": now_ms,
@@ -436,7 +440,12 @@ class StrategyService:
             "errors": self.errors,
             "about": self.host.about(self.keeper.model.version),
         }
-        self.log.save_step(now_ms, state, taken, used)
+
+        def end_rules(connection) -> None:
+            if ends:
+                self.rules.end(connection, ends, int(time.time() * 1000), now_ms)
+
+        self.log.save_step(now_ms, state, taken, used, end_rules)
 
     # ----- registry, rollout mode, held parts -----
 

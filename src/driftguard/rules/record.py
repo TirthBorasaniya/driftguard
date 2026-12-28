@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pyarrow.dataset as ds
-from sqlalchemy import Engine, and_, case, func, select
+from sqlalchemy import ColumnElement, Engine, FromClause, and_, case, func, select
 
 from driftguard.common.clock import DAY_MS, day_start
 from driftguard.decisions.tables import decisions, labels, review_answers, reviews, rule_hits
@@ -27,6 +27,19 @@ EVENT = (
     decisions.c.decision,
     known_truth.label("truth"),
 )
+
+
+def with_truth(events: FromClause, event_id: ColumnElement) -> FromClause:
+    """Events with their label and the answer of a person, for `known_truth`."""
+    given = and_(
+        review_answers.c.group_id == reviews.c.group_id,
+        review_answers.c.number == reviews.c.answer,
+    )
+    return (
+        events.outerjoin(labels, labels.c.event_id == event_id)
+        .outerjoin(reviews, reviews.c.event_id == event_id)
+        .outerjoin(review_answers, given)
+    )
 
 
 # ============= Records =============
@@ -136,20 +149,10 @@ class RuleRecords:
         self.shown = list(shown)
 
     def _known(self, *columns, joined=None):
-        """Decisions of this source with their label and the answer of a person, or some of them."""
-        given = and_(
-            review_answers.c.group_id == reviews.c.group_id,
-            review_answers.c.number == reviews.c.answer,
-        )
+        """Decisions of this source with what is known about their events, or some of them."""
         events = decisions if joined is None else decisions.join(*joined)
-        return (
-            select(*columns)
-            .select_from(events)
-            .outerjoin(labels, labels.c.event_id == decisions.c.event_id)
-            .outerjoin(reviews, reviews.c.event_id == decisions.c.event_id)
-            .outerjoin(review_answers, given)
-            .where(decisions.c.source == self.source)
-        )
+        known = with_truth(events, decisions.c.event_id)
+        return select(*columns).select_from(known).where(decisions.c.source == self.source)
 
     def _days(self, decision: int, first_ms: int, end_ms: int) -> dict[int, Day]:
         """Every day with events; `left` still holds all mistakes that the rule could correct."""

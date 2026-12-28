@@ -1,12 +1,12 @@
 """What the live strategy reads from the decision log, and the state it keeps there."""
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from sqlalchemy import case, func, select, update
+from sqlalchemy import Connection, case, func, select, update
 
 from driftguard.common.clock import DAY_MS, day_start
 from driftguard.decisions.log import SqlDecisionLog
@@ -245,6 +245,7 @@ class LiveLog(SqlDecisionLog):
         state: dict[str, Any],
         taken: Sequence[dict[str, Any]] = (),
         used: Sequence[str] = (),
+        also: Callable[[Connection], None] = lambda connection: None,
     ) -> None:
         """
         Finish a step: its state, its actions, and the verdicts it used, all of it or nothing.
@@ -259,8 +260,11 @@ class LiveLog(SqlDecisionLog):
             Actions in their order, each with `at_ms`, `kind`, `reason`, and `evidence`.
         used : sequence of str
             Event ids whose verdicts the step has counted.
+        also : callable
+            Writes what else belongs to the step.
         """
         with self.engine.begin() as connection:
+            also(connection)
             statement = insert(connection, strategy_state)
             row = {"source": self.source, "now_ms": int(now_ms), "state": json.dumps(state)}
             new = {name: statement.excluded[name] for name in ("now_ms", "state")}

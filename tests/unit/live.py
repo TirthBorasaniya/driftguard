@@ -36,6 +36,7 @@ from driftguard.orchestrator.strategy import (
 from driftguard.recovery.held import ReviewRouter, review_router
 from driftguard.recovery.segments import Segmenter
 from driftguard.rules.book import RuleBook
+from driftguard.rules.keeper import RuleKeeper
 from driftguard.rules.live import RuleChecker
 from driftguard.serving.model_store import ModelStore
 from driftguard.serving.router import Router
@@ -308,7 +309,7 @@ class LiveStack:
             self.folder / "promotions.jsonl",
             stop,
             poll_s=0.0,
-            rules=self.rules,
+            rules=RuleKeeper(self.rules),
         )
 
     def _run_flow(self, parameters, key):

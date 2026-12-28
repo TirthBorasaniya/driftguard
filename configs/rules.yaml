@@ -9,7 +9,8 @@ silent: {days: 3, known: 50, wrong: 0.1}
 # shares of its hits that a live rule can decide; above `alone` it always takes a second reviewer
 shares: [0.01, 0.1, 0.5, 1.0]
 alone: 0.1
-# a rule on live traffic ends by itself after this many days of event time
-ends: {days: 14}
+# a rule ends by itself after this many days of event time, and a live one also when more than `wrong`
+# of its newest known hits were wrong: of the `last` ones, and from `known` hits on
+ends: {days: 14, wrong: 0.2, known: 20, last: 200}
 # share of the events that rules call normal which a person sees nevertheless
 sample: 0.01

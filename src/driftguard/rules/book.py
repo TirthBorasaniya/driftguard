@@ -358,6 +358,22 @@ class RuleBook:
                 raise RuleStateError("this version has ended already")
             self._end(connection, number, version, person, now_ms, event_ms)
 
+    def state_of(self, connection: Connection, number: int, version: int) -> str:
+        """State of a version within a transaction."""
+        return self._own(connection, number, version).state
+
+    def end_by_itself(
+        self,
+        connection: Connection,
+        number: int,
+        version: int,
+        now_ms: int,
+        event_ms: int,
+        reason: str,
+    ) -> None:
+        """End a version within a transaction, without a person."""
+        self._end(connection, number, version, None, now_ms, event_ms, reason)
+
     def _own(self, connection: Connection, number: int, version: int) -> Version:
         own = (rules.c.source == self.source) & (rules.c.rule == number)
         query = select(rules).where(own, rules.c.version == version)

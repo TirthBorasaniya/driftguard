@@ -121,6 +121,7 @@ def build_strategy(name: str, settings, stop: threading.Event):
     )
     from driftguard.recovery.segments import Segmenter
     from driftguard.rules.book import RuleBook
+    from driftguard.rules.keeper import RuleKeeper
 
     url = settings.decision_log_url.get_secret_value()
     if not url:
@@ -129,9 +130,9 @@ def build_strategy(name: str, settings, stop: threading.Event):
             f"set RETRAIN_STRATEGY={DRIFT_SIGNALS} to run without a decision log"
         )
     dataset = settings.dataset
-    policy, hold, retrain, model = (
+    policy, hold, retrain, model, rules = (
         load_config(settings.config_path(f"{file}.yaml")).data
-        for file in ("recovery_policy", "segment_hold", "retrain", "model")
+        for file in ("recovery_policy", "segment_hold", "retrain", "model", "rules")
     )
     policy = source_policy(policy, dataset)
     segmenter = Segmenter.from_config(dataset_config(dataset).data, feature_names(dataset))
@@ -167,7 +168,7 @@ def build_strategy(name: str, settings, stop: threading.Event):
         redis,
         settings.promotions_log_path,
         stop,
-        rules=RuleBook(log.engine, dataset, load_config(settings.config_path("rules.yaml")).data),
+        rules=RuleKeeper(RuleBook(log.engine, dataset, rules)),
     )
 
 
