@@ -167,6 +167,30 @@ login, and names this repository as its contact.
 4. The test runs once, from January 2021 on. The script refuses to start if the code or a config has changed
    since the committed rehearsal, or if a result exists.
 
+## Rehearsal
+
+A model of 2019 served 2020 with every strategy. These numbers are no result. They show that the evaluation runs
+on real edits, and what the test will be able to say.
+
+- **Bad edits.** There are far more than the strategies need.
+- **Question 1.** The intervals are several times narrower than the margins, so the test can tell whether
+  retraining on labelled errors keeps up with retraining every month. Whether it beats no retraining depends on
+  the test years: in 2020 nothing broke, and the first model stayed as good as the others. With so many edits a
+  difference can be clear and still be far too small to matter. Here a recall that is less than one point below
+  that of no retraining decides the question.
+- **Questions 2 and 3.** One year is enough to tell reviews that are worth their price from others.
+- **Question 4.** Edits are not copies of each other, so a shared answer is often wrong. The test will hardly say
+  anything else.
+- **Bots** revert almost nothing here, so there will be no table for them.
+
+<!-- results:e11_rehearsal:start -->
+<!-- results:e11_rehearsal:end -->
+
+Wikimedia's own model on a small sample of the same year, to try the comparison:
+
+<!-- results:e11_revert_risk_rehearsal:start -->
+<!-- results:e11_revert_risk_rehearsal:end -->
+
 ## Limitations
 
 - A revert is a judgement of whoever happened to look. Some follow from a dispute, and some bad edits stay.
