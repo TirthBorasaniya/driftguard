@@ -110,7 +110,7 @@ def test_the_limits_of_rules_in_the_text_are_those_of_the_settings():
         ],
         "docs/architecture.md": [
             f"{rules['sample']:.0%} of the events that rules call normal",
-            f"{ends['days']} days after the last change of its share",
+            f"or {ends['days']} days after somebody has last switched it to silent",
             f"more than {wrong} of its newest known hits",
         ],
     }

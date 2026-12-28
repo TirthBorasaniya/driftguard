@@ -243,8 +243,8 @@ through these stages:
    larger share contains the smaller one. What a rule has decided does not go to review for its score or for a
    hold. If two live rules disagree about an event, a person is asked, and so is one about 1% of the events
    that rules call normal, as long as the day has room for questions.
-5. **Ended.** By a reviewer, 14 days after the last change of its share or renewal, or in the daily step when
-   more than 20% of its newest known hits were wrong.
+5. **Ended.** By a reviewer, in the daily step when more than 20% of its newest known hits were wrong, or 14
+   days after somebody has last switched it to silent, changed its share, or renewed it.
 
 - **What counts as right.** A label, or the answer of a person until the label arrives. A hit without either is
   shown as unknown. Hits on which the model says the same are counted apart, because the rule adds nothing
@@ -252,8 +252,8 @@ through these stages:
 - **The same events.** Rules read the values that the model was given, and the offline store holds exactly
   these. A silent day and a run over that day therefore find the same events, also for inputs that the
   consumer computes.
-- **The model is judged alone.** The log keeps the decision of the model beside that of the rule, so the
-  strategy, the trials, and the hold see the errors of the model as if there were no rules.
+- **The model is judged alone.** The log keeps the decision of the model beside that of the rule, and the
+  strategy, the trials, and the hold compare labels with the decision of the model only.
 - **Publication.** The review service writes the rules to Redis after every change, and the orchestrator does
   so again every few seconds. What was read from the log earlier never replaces newer rules. The consumer does
   not check a rule after its last moment of event time, even if nobody has published its end.
