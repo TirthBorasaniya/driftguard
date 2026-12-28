@@ -79,11 +79,13 @@ is refused with `asked again`, look at the group once more: it has grown tenfold
 was answered. To correct an answer, run `scripts/review.py <group> <verdict> --question <number>
 --change`; both answers stay in the log. With `unsure` the model's decision stands.
 
-A day has room for a limited number of questions, for all reasons together. On a source with
-`reviews.groups` in its config these are 50 when the day begins and one more per 1,000 events; `/status`
-shows how many were asked and for how many there is room. On the others every event asks for itself, up
-to 5% of a day. Without the `groups` block a source goes back to that; restart `consumer` and `reviews`
-after a change.
+A day has room for a limited number of questions, for all reasons together. On a source with groups
+these are 50 when the day begins and one more per 1,000 events; `/status` shows how many were asked and
+for how many there is room. On the others every event asks for itself, up to 5% of a day.
+
+Groups are off by default, and only CICIDS2017 has them (D-060). `enabled` in `reviews.groups` of
+`configs/data/<dataset>.yaml` switches them on or off; restart `consumer` and `reviews` after a change.
+Before you switch them on, [test whether they suit the source](review-groups.md#groups-on-another-source).
 
 ## Rules
 

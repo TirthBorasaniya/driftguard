@@ -118,3 +118,45 @@ share found.
 ## Amendments
 
 None.
+
+## Groups on another source
+
+Groups are off by default. A source switches them on with `enabled: true` in the `reviews.groups` block of
+its config, and only CICIDS2017 does (D-060).
+
+**Why they are off.** Whether a shared answer is right depends on the source, not on the rule. The same rule
+has met two of them:
+
+| | CICIDS2017 (E10) | Wikipedia edits (E11) |
+|---|---|---|
+| Events that one question covers | 28.0 | 1.2 |
+| Events decided wrongly, at most 0.1% allowed | 0.10% | 4.73% |
+
+The attack tools of the laboratory network send copies, so one flow of a flood says a lot about the next.
+Two edits that change as many bytes, by authors with as many edits, need not have anything else in common. A
+mistake also costs more with groups: it counts for every event that the question covers, and nobody notices
+it before labels arrive.
+
+CICIDS2017 has not passed the test below. E10 measured the rule on the days on which it was made, so its
+groups stand on weaker ground than those of a new source would.
+
+**How to test a source:**
+
+1. **Look for copies.** Groups help where a program sends the same event again and again, as in a flood, a
+   scan, or a script that tries passwords. If one question covers hardly more than one event, as on
+   Wikipedia, stop here: groups would save next to nothing.
+2. **Write the rule down first.** Add the `groups` block to the config of the source, without `enabled`. Its
+   `columns` are inputs that say how large or how long an event is and that a copy hardly changes. Choose
+   them on some labelled days, and do not use these days again.
+3. **Measure it once, on other days.** Take the labelled events that would go to review and group them
+   without a limit on questions. The label of the event with which a group asks is the answer. Count the
+   events that it decides and whose own label is another one. `shared_answers` in
+   `src/driftguard/benchmark/wikipedia_eval.py` does this for a recorded stream with the rule of the live
+   stack. The days need many thousands of such events, because 0.1% of 1,000 events is a single one.
+4. **Decide.** At most 0.1% of these events may be decided wrongly. Look at the attacks among them as well:
+   each is one that an answer about another event has called normal.
+5. **Switch it on.** Store the result in `results`, name it in
+   `test_groups_are_on_only_where_a_result_shows_that_shared_answers_hold`, which refuses the switch without
+   one, and set `enabled: true`. Then restart `consumer` and `reviews`.
+
+Test again when the columns, the review limit, or the kind of traffic change.

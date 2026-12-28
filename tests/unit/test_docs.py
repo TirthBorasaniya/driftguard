@@ -207,6 +207,21 @@ def test_the_strategy_of_the_kubernetes_chart_did_worst_of_those_that_retrain():
     assert said.format(*pairs[1], alarms) in decisions
 
 
+def test_what_the_docs_say_about_groups_on_two_sources_is_in_their_results():
+    flows, edits = (
+        json.loads((REPO_ROOT / "results" / f"{name}.json").read_text())["metrics"]
+        for name in ("e10_review_groups", "e11_wikipedia")
+    )
+    way, shared = flows["ways"][flows["in_use"]], edits["shared_answers"]
+    covers = way["events_per_question"], shared["decided"] / shared["questions"]
+    wrong = way["wrong"]["value"], shared["share_wrong"]
+    table = (REPO_ROOT / "docs" / "review-groups.md").read_text()
+    assert "| {:.1f} | {:.1f} |".format(*covers) in table
+    assert f"at most {flows['most_wrong']:.1%} allowed | {wrong[0]:.2%} | {wrong[1]:.2%} |" in table
+    said = "decides {:.2%} of the events wrongly on CICIDS2017 (E10) and {:.2%} on Wikipedia edits"
+    assert said.format(*wrong) in (REPO_ROOT / "DECISIONS.md").read_text()
+
+
 def test_the_limits_of_rules_in_the_text_are_those_of_the_settings():
     rules = load_config(REPO_ROOT / "configs" / "rules.yaml")
     past, silent, ends = rules["past_days"], rules["silent"], rules["ends"]

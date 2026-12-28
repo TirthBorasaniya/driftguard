@@ -12,7 +12,7 @@ Until then the suspicious part of the traffic goes to people, who answer on a re
   wrong decisions without losing on another one. The replaced model stays in shadow for 14 days and comes
   back if it is better after all.
 - **People where the model is weak.** They see parts of the traffic in which errors pile up, and events
-  just below the threshold. Near-identical events share one question.
+  just below the threshold. On CICIDS2017 near-identical events share one question.
 - **Rules that have to prove themselves.** A reviewer can write a rule. It runs over past traffic, is checked
   silently on live traffic, and then decides a share of the events that meet it.
 
@@ -324,7 +324,9 @@ _Source: `results/e10_review_groups.json` (git `c56291e`)._
 
 The limit in questions stays, because it needs fewer answers on each day and finds no less of the unknown
 attacks. The last column shows its price: a mistake counts for the whole group. The rule was made on these
-three days, so this is no test of it. It is on for CICIDS2017 only, and on Wikipedia edits it failed (E11).
+three days, so this is no test of it, and on Wikipedia edits it failed (E11). Groups are therefore off by
+default and on for CICIDS2017 only (D-060).
+[docs/review-groups.md](docs/review-groups.md#groups-on-another-source) says how to test another source.
 
 ### Unknown attacks (E9)
 
