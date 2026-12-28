@@ -10,7 +10,14 @@ from sqlalchemy.exc import DataError, OperationalError
 
 from driftguard.common.clock import DAY_MS
 from driftguard.decisions.live import LiveLog
-from driftguard.decisions.tables import decisions, labels, migrate, progress, reviews
+from driftguard.decisions.tables import (
+    decisions,
+    labels,
+    migrate,
+    progress,
+    reviews,
+    rule_hits,
+)
 from driftguard.decisions.writer import DECISIONS, LABELS, DecisionWriter
 from driftguard.recovery.parts import BANDS, HELD_PART, part_of
 
@@ -45,6 +52,7 @@ def _prediction(number, at_ms=0, **changes):
         "review_question": 1,
         "review_details": None,
         "review_threshold": None,
+        "rule_hits": [],
         **changes,
     }
 
@@ -198,7 +206,7 @@ def test_records_that_cannot_be_read_or_belong_to_another_source_are_skipped(log
     old = {
         name: value
         for name, value in _prediction(3).items()
-        if name not in ("segment", "unusual") and not name.startswith("review")
+        if name not in ("segment", "unusual") and not name.startswith(("review", "rule"))
     }
     poll = [
         _message("predictions", b"poison"),
@@ -215,6 +223,16 @@ def test_records_that_cannot_be_read_or_belong_to_another_source_are_skipped(log
     }
     log.add_labels(np.array(["e2", "e3"]), np.array([1, 1]), np.array([5, 5]))
     assert log.labelled(0, 10).keys.tolist() == ["e2"]  # an unknown segment is not judged
+
+
+def test_the_rules_that_an_event_has_met_are_stored_with_its_decision_and_only_once(log):
+    silent, live = ({"rule": n, "version": 1, "decided": n == 2} for n in (1, 2))
+    met = _message("predictions", _prediction(1, 50, rule_hits=[silent, live]))
+    poll = [met, _message("predictions", _prediction(2, 60)), met]
+    writer, _ = _writer(log, poll, [met])
+    writer.run()
+    rows = [(r.event_id, r.rule, r.version, r.event_time, r.decided) for r in _all(log, rule_hits)]
+    assert sorted(rows) == [("e1", 1, 1, 50, 0), ("e1", 2, 1, 50, 1)]
 
 
 # ----- finished days -----

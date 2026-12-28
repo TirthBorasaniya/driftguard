@@ -83,6 +83,16 @@ def label_schema() -> dict:
 
 def prediction_schema() -> dict:
     """Build the prediction log schema."""
+    # a rule that the event has met, and whether it decided the event or only would have
+    hit = {
+        "type": "record",
+        "name": "RuleHit",
+        "fields": [
+            {"name": "rule", "type": "int"},
+            {"name": "version", "type": "int"},
+            {"name": "decided", "type": "boolean"},
+        ],
+    }
     return {
         "type": "record",
         "name": "Prediction",
@@ -108,6 +118,7 @@ def prediction_schema() -> dict:
             {"name": "review_question", "type": ["null", "int"], "default": None},
             # what a reviewer sees of the event, as JSON
             {"name": "review_details", "type": ["null", "string"], "default": None},
+            {"name": "rule_hits", "type": {"type": "array", "items": hit}, "default": []},
         ],
     }
 

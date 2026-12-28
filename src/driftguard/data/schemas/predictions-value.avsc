@@ -118,6 +118,31 @@
         "string"
       ],
       "default": null
+    },
+    {
+      "name": "rule_hits",
+      "type": {
+        "type": "array",
+        "items": {
+          "type": "record",
+          "name": "RuleHit",
+          "fields": [
+            {
+              "name": "rule",
+              "type": "int"
+            },
+            {
+              "name": "version",
+              "type": "int"
+            },
+            {
+              "name": "decided",
+              "type": "boolean"
+            }
+          ]
+        }
+      },
+      "default": []
     }
   ]
 }

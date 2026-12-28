@@ -8,7 +8,14 @@ import numpy as np
 from sqlalchemy import Connection, Engine, Table, case, select
 
 from driftguard.decisions.reviews import send_to_review
-from driftguard.decisions.tables import decisions, insert, labels, progress, take_turn
+from driftguard.decisions.tables import (
+    decisions,
+    insert,
+    labels,
+    progress,
+    rule_hits,
+    take_turn,
+)
 
 # ============= Records =============
 
@@ -158,6 +165,12 @@ class SqlDecisionLog:
         self.repeats += len(rows) - len(added)
         return set(added)
 
+    def _hit(self, prediction: dict[str, Any], hit: dict[str, Any]) -> dict[str, Any]:
+        """A rule that the event of a prediction has met, as a row."""
+        event = {name: prediction[name] for name in ("event_id", "event_time")}
+        met = {"rule": hit["rule"], "version": hit["version"], "decided": int(hit["decided"])}
+        return {"source": self.source, **event, **met}
+
     def store(
         self,
         predictions: list[dict[str, Any]],
@@ -171,7 +184,8 @@ class SqlDecisionLog:
         ----------
         predictions : list of dict
             Records of `predictions.v1`. An event with `review` set joins the review queue together
-            with its decision, so a repeated event never enters it a second time.
+            with its decision, and so do the rules that it has met, so a repeated event never
+            enters or counts a second time.
         label_records : list of dict
             Records of the label topic.
         positions : mapping
@@ -194,9 +208,13 @@ class SqlDecisionLog:
             change = {"change": take_turn(connection, self.source)}
             added = self._insert(connection, decisions, [row | change for row in rows])
             self.repeats += len(predictions) - len(first)
-            held = [p for p in first.values() if p["review"] and p["event_id"] in added]
+            new = [p for p in first.values() if p["event_id"] in added]
+            held = [p for p in new if p["review"]]
             if held:
                 send_to_review(connection, self.source, held)
+            hits = [self._hit(p, hit) for p in new for hit in p["rule_hits"]]
+            if hits:
+                connection.execute(rule_hits.insert(), hits)
             self._insert(
                 connection,
                 labels,

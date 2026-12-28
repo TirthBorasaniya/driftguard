@@ -97,6 +97,7 @@ class DecisionWriter:
                 record["review_question"] = record.get("review_question") or 1
                 for name in ("unusual", "review_details", "review_threshold"):
                     record.setdefault(name, None)
+                record.setdefault("rule_hits", [])
             rows.append((stream, message.partition(), record))
         return rows
 

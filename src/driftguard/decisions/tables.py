@@ -168,6 +168,19 @@ rule_changes = Table(
     Column("changed_at", BigInteger, nullable=False),
     Column("event_ms", BigInteger, nullable=False),
 )
+# events that met a rule while they were scored
+rule_hits = Table(
+    "rule_hits",
+    metadata,
+    Column("event_id", String(128), primary_key=True),
+    Column("rule", Integer, primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("source", String(32), nullable=False),
+    Column("event_time", BigInteger, nullable=False),
+    # 1 if the rule decided the event, 0 if it only would have
+    Column("decided", Integer, nullable=False),
+    Index("ix_rule_hits_rule", "source", "rule", "version", "event_time"),
+)
 # windows in which the drift signals passed their limits
 drift_events = Table(
     "drift_events",
