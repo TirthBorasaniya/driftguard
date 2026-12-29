@@ -103,22 +103,38 @@ def test_build_context_allows_exactly_what_the_image_copies():
     sources = {source.split("/")[0] for copy in copies for source in copy.split()[:-1]}
     assert rules[0] == "*" and {rule[1:] for rule in rules if rule.startswith("!")} == sources
     assert "**/.*" in rules  # hidden files never enter the image, at any depth
-    # what somebody has installed or built on another system stays out
-    assert {"web/node_modules", "web/dist"} <= set(rules)
+    # what somebody has installed or built on another system stays out, and so does the public demo
+    assert {"web/node_modules", "web/dist", "web/demo"} <= set(rules)
 
 
-def test_the_image_builds_the_review_screen_with_the_node_that_tests_it():
-    """And without letting a package run its own scripts."""
+def _workflow(name):
+    return yaml.safe_load((ROOT / ".github" / "workflows" / f"{name}.yml").read_text())
+
+
+def test_the_review_screen_is_built_with_the_node_that_tests_it():
+    """In the image and for the demo, and without letting a package run its own scripts."""
     (version,) = re.findall(r"^FROM node:([\d.]+)-", DOCKERFILE, re.M)
-    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
-    steps = workflow["jobs"]["review-screen"]["steps"]
-    (setup,) = (step["with"] for step in steps if "setup-node" in step.get("uses", ""))
-    assert setup["node-version"] == version
-    installs = re.findall(r"npm (?:ci|install).*", DOCKERFILE + str(steps))
-    assert len(installs) == 2 and all("--ignore-scripts" in line for line in installs)
+    jobs = _workflow("ci")["jobs"]["review-screen"], _workflow("demo")["jobs"]["build"]
+    steps = [step for job in jobs for step in job["steps"]]
+    setups = [step["with"] for step in steps if "setup-node" in step.get("uses", "")]
+    assert [setup["node-version"] for setup in setups] == [version, version]
+    commands = "\n".join([DOCKERFILE, *(step.get("run", "") for step in steps)])
+    installs = re.findall(r"npm (?:ci|install).*", commands)
+    assert len(installs) == 3 and all("--ignore-scripts" in line for line in installs)
     # where the review service looks for the page
     assert "COPY --from=web /web/dist ./web/dist" in DOCKERFILE
     assert PAGE == ROOT / "web" / "dist"
+
+
+def test_the_demo_is_published_from_main_and_only_by_the_job_that_may():
+    workflow = _workflow("demo")
+    build, publish = workflow["jobs"]["build"], workflow["jobs"]["publish"]
+    # YAML reads the key `on` as true
+    assert workflow[True]["push"]["branches"] == ["main"]
+    assert workflow["permissions"] == {"contents": "read"} and "permissions" not in build
+    assert publish["permissions"] == {"pages": "write", "id-token": "write"}
+    assert publish["needs"] == "build" and all("run" not in step for step in publish["steps"])
+    assert build["steps"][-1]["with"] == {"path": "web/demo/dist"}
 
 
 def test_every_package_of_the_review_screen_is_pinned():

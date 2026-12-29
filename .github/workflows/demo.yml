@@ -1,0 +1,51 @@
+name: demo
+
+# the public demo of the review screen on GitHub Pages; the page source in the settings of the
+# repository has to be "GitHub Actions"
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/demo.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.0"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install packages without running their scripts
+        run: npm ci --ignore-scripts
+      - name: Lint, types, and tests
+        run: npm run check && npm test
+      - name: Build
+        run: npm run build:demo
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/demo/dist
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
