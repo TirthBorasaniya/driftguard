@@ -10,6 +10,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:demo": "tsc && vite build demo",
+    "demo": "npm run build:demo && vite preview demo",
     "check": "biome ci . && tsc",
     "format": "biome check --write .",
     "test": "vitest run"

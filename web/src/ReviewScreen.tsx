@@ -17,8 +17,8 @@ const REMEMBERED = 5;
 
 interface Props {
   session: SignedIn;
-  /** Called with a reason when nobody is signed in any more. */
-  onLeave: (why: string) => void;
+  /** Called with a reason when nobody is signed in any more; missing where nobody signs in. */
+  onLeave?: (why: string) => void;
 }
 
 /** A line about what just happened, with a way back to the question. */
@@ -59,7 +59,7 @@ export function ReviewScreen({ session, onLeave }: Props) {
 
   const fail = useCallback(
     (error: unknown) => {
-      if (error instanceof ApiError && error.status === 401) {
+      if (onLeave && error instanceof ApiError && error.status === 401) {
         onLeave("Your session has ended. Sign in again.");
       } else if (error instanceof ApiError && error.status > 0 && error.status < 500) {
         setNotice({ text: explain(error) });
@@ -189,12 +189,12 @@ export function ReviewScreen({ session, onLeave }: Props) {
   useKeys(keysOn, actions);
 
   const leave = () => {
-    api.signOut().then(() => onLeave("You have signed out."), fail);
+    api.signOut().then(() => onLeave?.("You have signed out."), fail);
   };
 
   return (
     <div className={`screen ${openId === null ? "" : "opened"}`}>
-      <Header session={session} rules={false} onSignOut={leave}>
+      <Header session={session} rules={false} onSignOut={onLeave && leave}>
         <button type="button" className="keys" onClick={() => setHelp(true)}>
           Keys
         </button>

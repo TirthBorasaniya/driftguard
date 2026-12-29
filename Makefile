@@ -42,7 +42,7 @@ clean:
 	find . -path ./.venv -prune -o -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null; true
 	rm -rf .pytest_cache .ruff_cache .tmp/pytest
 
-.PHONY: web web-check api-types
+.PHONY: web web-check web-demo api-types
 
 web/node_modules: web/package-lock.json
 	cd web && npm ci --ignore-scripts
@@ -54,6 +54,10 @@ web: web/node_modules
 
 web-check: web/node_modules
 	cd web && npm run check && npm test
+
+# the public demo on this machine, at the address that it prints
+web-demo: web/node_modules
+	cd web && npm run demo
 
 api-types:
 	$(PY) scripts/generate_api_types.py

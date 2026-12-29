@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "files": { "includes": ["**", "!dist", "!src/api-types.ts"] },
+  "files": { "includes": ["**", "!**/dist", "!src/api-types.ts"] },
   "formatter": { "indentStyle": "space", "lineWidth": 100 },
   "linter": { "rules": { "style": { "noDescendingSpecificity": "off" } } }
 }

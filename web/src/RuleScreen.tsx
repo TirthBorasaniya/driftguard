@@ -13,8 +13,8 @@ const NEW = "new";
 
 interface Props {
   session: SignedIn;
-  /** Called with a reason when nobody is signed in any more. */
-  onLeave: (why: string) => void;
+  /** Called with a reason when nobody is signed in any more; missing where nobody signs in. */
+  onLeave?: (why: string) => void;
 }
 
 interface ListProps {
@@ -78,7 +78,7 @@ export function RuleScreen({ session, onLeave }: Props) {
 
   const fail = useCallback(
     (error: unknown) => {
-      if (error instanceof ApiError && error.status === 401) {
+      if (onLeave && error instanceof ApiError && error.status === 401) {
         onLeave("Your session has ended. Sign in again.");
       } else if (error instanceof ApiError && error.status > 0 && error.status < 500) {
         setNotice(explain(error));
@@ -160,12 +160,12 @@ export function RuleScreen({ session, onLeave }: Props) {
   };
 
   const leave = () => {
-    api.signOut().then(() => onLeave("You have signed out."), fail);
+    api.signOut().then(() => onLeave?.("You have signed out."), fail);
   };
 
   return (
     <div className={`screen ${openId === null ? "" : "opened"}`}>
-      <Header session={session} rules={true} onSignOut={leave} />
+      <Header session={session} rules={true} onSignOut={onLeave && leave} />
       <p className="notice" role="status">
         {notice}
       </p>

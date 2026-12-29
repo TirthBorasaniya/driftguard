@@ -16,5 +16,6 @@
 **/*.egg-info
 web/node_modules
 web/dist
+web/demo
 
 !README.md

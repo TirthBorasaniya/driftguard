@@ -5,7 +5,8 @@ import { RULES } from "./hooks";
 interface Props {
   session: SignedIn;
   rules: boolean;
-  onSignOut: () => void;
+  /** Missing where nobody signs in, as in the demo. */
+  onSignOut?: () => void;
   children?: ReactNode;
 }
 
@@ -29,9 +30,11 @@ export function Header({ session, rules, onSignOut, children }: Props) {
         {session.name}, {session.role}
       </p>
       {children}
-      <button type="button" onClick={onSignOut}>
-        Sign out
-      </button>
+      {onSignOut && (
+        <button type="button" onClick={onSignOut}>
+          Sign out
+        </button>
+      )}
     </header>
   );
 }

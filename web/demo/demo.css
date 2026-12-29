@@ -1,0 +1,55 @@
+/* The label keeps its place at the top, and the screen takes the rest of the window. */
+#root {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+#root > .screen {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.demo {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.6rem;
+  padding: 0.4rem 1rem;
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.demo a {
+  margin-left: auto;
+  color: inherit;
+}
+
+.demo a:focus-visible {
+  outline-color: currentColor;
+}
+
+/* here the page scrolls as a whole, and what gets the focus stops below the label */
+@media (max-width: 899px) {
+  html {
+    scroll-padding-top: 4rem;
+  }
+
+  #root {
+    height: auto;
+    min-height: 100dvh;
+  }
+}
+
+@media (max-width: 599px) {
+  .demo span {
+    display: none;
+  }
+
+  .demo a {
+    margin-left: 0;
+  }
+}

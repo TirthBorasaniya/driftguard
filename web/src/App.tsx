@@ -28,9 +28,14 @@ function Opening({ onKnown }: { onKnown: (session: SignedIn | null) => void }) {
   );
 }
 
+interface Props {
+  /** Who looks at a page on which nobody signs in or out, such as the demo. */
+  guest?: SignedIn;
+}
+
 /** The page: questions or rules for somebody who has signed in, or the form to do so. */
-export function App() {
-  const [session, setSession] = useState<SignedIn | null>();
+export function App({ guest }: Props) {
+  const [session, setSession] = useState<SignedIn | null | undefined>(guest);
   const [note, setNote] = useState("");
   const rules = useRulesPage();
   const leave = useCallback((why: string) => {
@@ -44,5 +49,5 @@ export function App() {
     return <SignIn note={note} onSignedIn={setSession} />;
   }
   const Screen = rules ? RuleScreen : ReviewScreen;
-  return <Screen session={session} onLeave={leave} />;
+  return <Screen session={session} onLeave={guest ? undefined : leave} />;
 }

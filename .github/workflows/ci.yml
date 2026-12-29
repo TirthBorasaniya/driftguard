@@ -47,8 +47,8 @@ jobs:
         run: npm run check
       - name: Tests
         run: npm test
-      - name: Build
-        run: npm run build
+      - name: Build the screen and its demo
+        run: npm run build && npm run build:demo
 
   k8s-manifests:
     runs-on: ubuntu-latest

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="The review screen of DriftGuard with made-up data: nothing to sign in to, nothing to change."
+    />
+    <!-- as for the real page, and without any connection: the page has all of its data -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>DriftGuard review: demo with made-up data</title>
+  </head>
+  <body>
+    <noscript>This demo needs JavaScript.</noscript>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>
