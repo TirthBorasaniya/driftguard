@@ -279,8 +279,11 @@ description of the API, and CI fails if the file is not current.
   click cannot answer two. An answer can be changed, and the log keeps both.
 - **Reach.** Everything works with the keyboard alone and on a phone, and colours follow the light or dark
   setting of the system. No state is told by colour alone.
+- **Demo.** `web/demo` starts the same `App` as a static page. `service.ts` answers what the screen asks from
+  the made-up data in `data.ts`, inside the browser, and the page's content security policy forbids every
+  connection. The visitor is a viewer, so nothing can be answered or written. The image does not contain it.
 
-See D-052 and D-053.
+See D-052, D-053, and D-061.
 
 ## Unknown-attack detector
 

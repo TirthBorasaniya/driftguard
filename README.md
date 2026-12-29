@@ -3,7 +3,8 @@
 DriftGuard scores network flows from Kafka, stores one decision per event, and compares it with the label
 that arrives later. When the labelled errors pass a limit, it names the traffic type behind them and
 trains a new model. That model serves only after it has beaten the current one on the same live events.
-Until then the suspicious part of the traffic goes to people, who answer on a review screen.
+Until then the suspicious part of the traffic goes to people, who answer on a review screen
+([demo with made-up data](https://tirthborasaniya.github.io/driftguard/)).
 
 - **One decision per event.** A consumer that crashes and scores a batch twice leaves one decision per
   event in the log.
@@ -96,7 +97,10 @@ the choices with their alternatives.
 
 ## Review screen
 
-The pictures show the synthetic traffic of the demo. A burst of 1,200 similar attacks has a score just below
+**[Open the demo](https://tirthborasaniya.github.io/driftguard/)**: the real screen with made-up data, read-only
+and without an account. It is a static page and asks no server.
+
+The pictures show the synthetic traffic of `make demo`. A burst of 1,200 similar attacks has a score just below
 the threshold and waits for one answer:
 
 <picture>
@@ -391,7 +395,7 @@ worth their cost (E11), which says nothing about unknown attacks.
 | Path | Contents |
 |---|---|
 | `src/driftguard` | Services, strategies (`recovery`), decision log and review API (`decisions`), rules of reviewers (`rules`), experiments (`benchmark`) |
-| `web` | Review screen: React, TypeScript, Vite |
+| `web` | Review screen: React, TypeScript, Vite. `web/demo` is its public demo |
 | `configs` | Settings of the services, sources, and experiments |
 | `results` | One JSON file per experiment |
 | `tests` | Unit tests, and integration and end-to-end tests for the running stack |

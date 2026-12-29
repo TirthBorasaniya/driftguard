@@ -146,6 +146,15 @@ review for its score.
   trained before has none. The next retraining brings such a model, a new first model at once:
   `docker compose run --rm bootstrap python scripts/bootstrap.py --o-force-champion`.
 
+## Public demo
+
+https://tirthborasaniya.github.io/driftguard/ shows the review screen with made-up data (D-061). The workflow
+`demo` publishes it after a push to `main` that changes `web/`, once lint and tests have passed. The
+repository needs this setting first: **Settings**, **Pages**, **Build and deployment**, Source: **GitHub
+Actions**. Without it the job `publish` fails. The workflow can also be started by hand under **Actions**.
+
+`make web-demo` builds the page and serves it on this machine. Its data is in `web/demo/data.ts`.
+
 ## Unknown-attack detector
 
 It is switched off (DECISIONS D-046). To try it on a source, add the source to `sources` in
